@@ -117,7 +117,7 @@ namespace OldWounds
             List<string> lines = new List<string>(3);
             if (!gameShowsCause)
             {
-                string text = !sentence.NullOrEmpty() ? Sentence(sentence) : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
+                string text = !string.IsNullOrWhiteSpace(sentence) ? Sentence(sentence) : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
                 lines.Add("Cause".Translate().RawText + ": " + text);
             }
             // A part lost as the pawn was downed: what downed them.

@@ -280,7 +280,9 @@ ritual inside a job) wins over a broad outer one (a bill).
    With the debug view on, the block goes before vanilla's debug text.
    Any other visible condition with vanilla's sentence gets what a wound
    from before the mod gets (4.7), from vanilla's fields alone: the
-   sentence once the log drops the entry, and "On record for". Vanilla
+   sentence once the log drops the entry, and "On record for". Only a
+   condition whose def can never be hidden gets it (4.6, item 6). A
+   sentence of spaces only counts as none, for wounds too. Vanilla
    writes one on the psychic shock a shock lance adds
    (`CompTargetEffect_PsychicShock`), and through `AssociateWithLog` on
    every hediff a damage's result holds: the eye conditions a melee kick
@@ -290,8 +292,16 @@ ritual inside a job) wins over a broad outer one (a bill).
    with no sentence get nothing: a quill from a porcupine's defense
    (`CompPorcupine` adds it directly), toxic buildup, Anomaly's dark
    psychic shock, a psychic shock from neural heat. Nothing is saved for
-   these, and no other mod's condition needs support: any with a sentence
-   is shown.
+   these. Another mod's condition with a sentence is shown by the same
+   rule, which reads only the def; a mod with its own rules on what a
+   condition discloses, beyond the def's visibility, may still need
+   support of its own.
+
+   A tooltip another mod's prefix replaced, by skipping
+   `Hediff.GetTooltip`, or emptied is that mod's, and gets nothing:
+   Harmony runs postfixes when a prefix skips the original, so the
+   postfix takes `__runOriginal`. A mod that removes text in a postfix of
+   its own is not detected.
    Pre-existing and unrecorded causes say so: "unknown, from before Mara was
    first seen" (the pawn's name as it is now), "not recorded". A brain lost as
    its owner was downed says what downed them on a line of its own: "Downed
@@ -390,6 +400,16 @@ mod must not weaken that.
    operation made it emerge: never the implant's source or anything else about
    the infection, and never the doctor. It isn't "found wounded" either, a
    label only for the named refugee and quest callers.
+6. **A condition that can be hidden gets no sentence.** A condition that
+   isn't a wound has no cause, so no hidden marker (2) to say it was hidden
+   when its sentence was written; a sentence naming a hidden source would
+   tell it once the condition shows. Rather than save a marker for these,
+   only a condition whose def can never be hidden gets the game's sentence
+   (4.5): no stage with `becomeVisible` false, a class whose `Visible` is
+   `Hediff`'s or `HediffWithComps`', and no comp overriding
+   `CompDisallowVisible`. None of vanilla's conditions with a sentence can
+   be hidden. A mod that hides a condition by patching `Visible` is not
+   detected.
 
 Tests for these run in the Anomaly-only and all-expansions configurations
 (section 6).
@@ -625,6 +645,9 @@ reproduced these in the game. Each was checked against the build since.
 | The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
 | A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
 | A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): any visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved. Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. A porcupine quill, which only surgery removes, could get a cause of its own: **open**, phase 2. |
+| A condition that was hidden when its sentence was written reveals it once it shows (a later review; another mod's condition) | **Fixed** (4.6, item 6): only a condition whose def can never be hidden gets the game's sentence, with nothing saved. Tested with a test def whose first stage is hidden. |
+| Another mod's tooltip prefix that skips the game's method has its text added to (a later review) | **Fixed** (4.5): the postfix takes `__runOriginal`, and leaves an empty tooltip alone. Tested with a prefix replacing and emptying a wound's and a psychic shock's tooltips. |
+| A sentence of spaces only gives an empty cause line (a later review) | **Fixed** (4.5): it counts as none. |
 | The README's example isn't what a logged wound shows | **Fixed:** the README says when the mod's own line shows. |
 | Source fields the game sets late don't rebuild a cause | **Kept.** Vanilla's own label shows them (4.5). |
 | A wound with no known place is dated at longitude 0 | **Open**, minor: only a pawn with no world tile. |

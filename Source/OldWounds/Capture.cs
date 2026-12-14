@@ -24,6 +24,59 @@ namespace OldWounds
         /// </summary>
         internal static bool Eligible(Hediff hediff) => hediff is Hediff_Injury || hediff is Hediff_MissingPart;
 
+        /// <summary>Per condition def, whether one of its conditions can ever be hidden.</summary>
+        private static readonly Dictionary<HediffDef, bool> canBeHidden = new Dictionary<HediffDef, bool>();
+
+        /// <summary>
+        /// Whether a condition that isn't a wound gets the game's sentence (section 4.5): one that is visible, has a
+        /// sentence and can never be hidden. A condition that can be hidden may have been when the sentence was written,
+        /// and nothing is saved for these to tell, so a sentence naming a hidden source would reveal it once the
+        /// condition shows (section 4.6).
+        /// </summary>
+        internal static bool ShowsSentence(Hediff hediff) =>
+            hediff.Visible && !string.IsNullOrWhiteSpace(hediff.combatLogText) && hediff.def != null && !CanBeHidden(hediff.def);
+
+        /// <summary>
+        /// Whether a condition of this def can be hidden, as the game decides it: a stage that doesn't make it visible, a
+        /// class that overrides <see cref="Hediff.Visible"/> beyond <see cref="HediffWithComps"/>, or a comp that
+        /// overrides <see cref="HediffComp.CompDisallowVisible"/>. None of the game's conditions with a sentence can.
+        /// </summary>
+        private static bool CanBeHidden(HediffDef def)
+        {
+            if (canBeHidden.TryGetValue(def, out bool known))
+            {
+                return known;
+            }
+            bool hidden = false;
+            if (def.stages != null)
+            {
+                foreach (HediffStage stage in def.stages)
+                {
+                    hidden |= stage != null && !stage.becomeVisible;
+                }
+            }
+            try
+            {
+                Type visibleBy = def.hediffClass?.GetProperty(nameof(Hediff.Visible), Type.EmptyTypes)?.GetGetMethod()?.DeclaringType;
+                hidden |= visibleBy != typeof(Hediff) && visibleBy != typeof(HediffWithComps);
+                if (def.comps != null)
+                {
+                    foreach (HediffCompProperties comp in def.comps)
+                    {
+                        Type disallowBy = comp?.compClass?.GetMethod(nameof(HediffComp.CompDisallowVisible), Type.EmptyTypes)?.DeclaringType;
+                        hidden |= comp?.compClass != null && disallowBy != typeof(HediffComp);
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // A class reflection can't read, as one that hides Visible with a new property: assume it can hide.
+                hidden = true;
+            }
+            canBeHidden[def] = hidden;
+            return hidden;
+        }
+
         /// <summary>After <see cref="HediffSet.AddDirect"/>: records the cause of the hediff it added.</summary>
         internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo)
         {

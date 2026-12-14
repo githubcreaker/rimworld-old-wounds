@@ -1000,7 +1000,154 @@ namespace OWTest
             string sandTip = sand != null ? Tip(sand, ivy) : "";
             Check(sand != null && sand.Visible && !sandTip.Contains("Cause:") && !sandTip.Contains("On record for") && Cause(sand) == null,
                 "sand in Ivy's eyes with no sentence gets nothing from Old Wounds", sand != null ? Describe(sand) + "\n" + sandTip : "no sand");
+            // A sentence of spaces only, and one changed within the tick.
+            shock.combatLogText = "   ";
+            tip = Tip(shock, ivy);
+            Check(!tip.Contains("Cause:") && !tip.Contains("On record for"), "a psychic shock whose sentence is only spaces gets nothing from Old Wounds", tip);
+            shock.combatLogText = "Zed changed the sentence.";
+            tip = Tip(shock, ivy);
+            Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed changed the sentence."), "a sentence changed within the tick shows at once", tip);
+            HiddenConditionChecks(ivy);
+            WithheldTooltipChecks(ivy, zed, shock);
+            if (ModsConfig.OdysseyActive)
+            {
+                QuillChecks(map, ivy);
+            }
+            else
+            {
+                Log.Message(P + "SKIP the porcupine quill checks: they need Odyssey");
+            }
             Check(ActionContexts.Depth == 0, "no action frame is left open after Ivy's conditions");
+        }
+
+        /// <summary>
+        /// A condition of a def that can be hidden, as another mod's hidden infection, gets nothing, before and after it
+        /// shows: its sentence may name a source the player never saw. The def is the test's own, so the condition is
+        /// removed before the game is saved.
+        /// </summary>
+        private void HiddenConditionChecks(Pawn ivy)
+        {
+            HediffDef secretDef = new HediffDef
+            {
+                defName = "OWTest_Secret",
+                label = "secret condition",
+                hediffClass = typeof(HediffWithComps),
+                initialSeverity = 0.1f,
+                maxSeverity = 1f,
+                stages = new List<HediffStage> { new HediffStage { becomeVisible = false }, new HediffStage { minSeverity = 0.5f } },
+            };
+            Hediff secret = HediffMaker.MakeHediff(secretDef, ivy);
+            ivy.health.AddHediff(secret);
+            try
+            {
+                secret.combatLogText = "Ivy caught it from a secret person.";
+                string tip = Tip(secret, ivy);
+                Check(!secret.Visible && !tip.Contains("Cause:") && !tip.Contains("On record for"),
+                    "a hidden condition with a sentence gets nothing from Old Wounds", tip);
+                secret.Severity = 0.6f;
+                tip = Tip(secret, ivy);
+                Check(secret.Visible && !tip.Contains("Cause:") && !tip.Contains("On record for") && Cause(secret) == null,
+                    "a condition that was hidden when its sentence was written gets nothing once it shows", tip);
+            }
+            finally
+            {
+                ivy.health.RemoveHediff(secret);
+            }
+        }
+
+        private static Hediff withheld;
+        private static string withheldText;
+
+        /// <summary>
+        /// A tooltip another mod's prefix replaces, as a mod that masks a condition, or empties, is left as it is: Harmony
+        /// runs Old Wounds' postfix even when a prefix skips the game's method.
+        /// </summary>
+        private void WithheldTooltipChecks(Pawn ivy, Pawn zed, Hediff shock)
+        {
+            BodyPartRecord leg = PartNamed(ivy, "Leg");
+            ivy.TakeDamage(Plain(DamageDefOf.Cut, 3f, zed, leg));
+            Hediff cut = ivy.health.hediffSet.hediffs.OfType<Hediff_Injury>().FirstOrDefault(h => h.Part == leg && Cause(h)?.Attacker == "Zed");
+            if (!Check(cut != null, "Zed's cut on Ivy's leg has a cause", "no cut"))
+            {
+                return;
+            }
+            Harmony harmony = new Harmony("owtest.withhold");
+            System.Reflection.MethodInfo original = AccessTools.Method(typeof(Hediff), nameof(Hediff.GetTooltip));
+            try
+            {
+                harmony.Patch(original, prefix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(Withhold))));
+                foreach ((Hediff hediff, string what) in new[] { (cut, "Zed's cut"), (shock, "the psychic shock") })
+                {
+                    withheld = hediff;
+                    withheldText = "Condition withheld";
+                    string tip = hediff.GetTooltip(ivy, false);
+                    Check(tip == "Condition withheld", "a tooltip another mod's prefix replaced on " + what + " is left as that mod made it", tip);
+                    withheldText = "";
+                    tip = hediff.GetTooltip(ivy, false);
+                    Check(tip == "", "a tooltip another mod's prefix emptied on " + what + " stays empty", tip);
+                }
+            }
+            finally
+            {
+                harmony.Unpatch(original, HarmonyPatchType.Prefix, harmony.Id);
+                withheld = null;
+            }
+            string after = Tip(cut, ivy);
+            Check(after.Contains("Cause: Zed (") || after.Contains("just now"), "Zed's cut shows its cause again once the prefix is gone", after);
+        }
+
+        /// <summary>The test prefix: replaces the chosen condition's tooltip and skips the game's method, as another mod could.</summary>
+        private static bool Withhold(Hediff __instance, ref string __result)
+        {
+            if (__instance != withheld)
+            {
+                return true;
+            }
+            __result = withheldText;
+            return false;
+        }
+
+        /// <summary>
+        /// Odyssey's porcupine quills. One from a porcupine's scratch gets the melee hit's sentence, as the game's melee
+        /// attack writes it, and keeps it once the log drops it. One the porcupine's defense leaves in Jun as she hits it
+        /// has no sentence, and gets nothing: Jun, as a second quill on a part merges into the first, which keeps its
+        /// sentence.
+        /// </summary>
+        private void QuillChecks(Map map, Pawn ivy)
+        {
+            Pawn porcupine = PawnGenerator.GeneratePawn(PawnKindDef.Named("Porcupine"));
+            GenSpawn.Spawn(porcupine, CellFinder.RandomClosewalkCellNear(ivy.Position, map, 3), map);
+            try
+            {
+                BodyPartRecord leg = PartNamed(ivy, "Leg");
+                ManeuverDef scratch = DefDatabase<ManeuverDef>.AllDefs.First(m => m.requiredCapacity?.defName == "PorcupineScratch");
+                BattleLogEntry_MeleeCombat entry = new BattleLogEntry_MeleeCombat(scratch.combatLogRulesHit, true, porcupine, ivy,
+                    ImplementOwnerTypeDefOf.Bodypart, "left claw", null, null, scratch.logEntryDef);
+                Find.BattleLog.Add(entry);
+                DamageWorker.DamageResult result = ivy.TakeDamage(new DamageInfo(DefDatabase<DamageDef>.GetNamed("PorcupineScratch"), 2f, 0f, -1f, porcupine, leg));
+                result.AssociateWithLog(entry);
+                Hediff quill = result.hediffs?.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
+                string sentence = quill != null ? Strip(quill.combatLogText) : null;
+                if (Check(quill != null && quill.Visible && !sentence.NullOrEmpty(), "a porcupine's scratch leaves a quill in Ivy's leg with the game's sentence",
+                        quill != null ? Describe(quill) : "no quill"))
+                {
+                    quill.combatLogEntry = null;
+                    string tip = Tip(quill, ivy);
+                    Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && tip.Contains("On record for") && Cause(quill) == null,
+                        "the quill from the scratch still shows the game's sentence once the log drops it", tip);
+                    Sample("a porcupine quill from a scratch, the log entry gone", tip);
+                }
+                Pawn jun = MakeColonist("Jun", map);
+                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Blunt, 1f, 0f, -1f, jun));
+                Hediff defense = jun.health.hediffSet.hediffs.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
+                string defenseTip = defense != null ? Tip(defense, jun) : "";
+                Check(defense != null && defense.Visible && defense.combatLogText.NullOrEmpty() && !defenseTip.Contains("Cause:") && !defenseTip.Contains("On record for"),
+                    "a quill the porcupine's defense leaves in Jun has no sentence and gets nothing", defense != null ? Describe(defense) + "\n" + defenseTip : "no quill");
+            }
+            finally
+            {
+                porcupine.Destroy();
+            }
         }
 
         private static Pawn armTarget;

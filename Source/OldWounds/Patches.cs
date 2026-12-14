@@ -74,16 +74,20 @@ namespace OldWounds
         /// <summary>
         /// Display: the cause under the game's own text in a wound's tooltip (section 4.5). Any other condition the player
         /// can see, such as a psychic shock, gets only the fallback a wound from before the mod gets: the game's battle
-        /// log sentence, where it has one, still shown once the log drops it, and how long the game has had it.
+        /// log sentence, where it has one, still shown once the log drops it, and how long the game has had it, unless it
+        /// can be hidden (Capture.ShowsSentence). A tooltip another mod's prefix replaced, or one left empty, is that
+        /// mod's: Harmony runs this postfix even when a prefix skips the game's method, and the block would tell what
+        /// that mod withheld.
         /// </summary>
         [HarmonyPatch(typeof(Hediff), nameof(Hediff.GetTooltip))]
         private static class Hediff_GetTooltip
         {
-            private static void Postfix(Hediff __instance, bool showHediffsDebugInfo, ref string __result)
+            private static void Postfix(Hediff __instance, bool showHediffsDebugInfo, bool __runOriginal, ref string __result)
             {
                 try
                 {
-                    if (!__instance.Visible || !Capture.Eligible(__instance) && __instance.combatLogText.NullOrEmpty())
+                    if (!__runOriginal || __result.NullOrEmpty() || !__instance.Visible
+                        || !Capture.Eligible(__instance) && !Capture.ShowsSentence(__instance))
                     {
                         return;
                     }
