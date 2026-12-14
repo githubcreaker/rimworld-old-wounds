@@ -37,10 +37,12 @@ namespace OldWounds
                 return;
             }
             // Merged into a wound the pawn had: that wound keeps its first cause and gains this one as the latest. A
-            // merge while the pawn is being made is part of the old wound, so it isn't counted.
+            // merge while the pawn is being made is part of the old wound, so it isn't counted. Nor is one where either
+            // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one.
             if (WoundCauses.TakeMerge(hediff, out Hediff receiver))
             {
-                if (WoundCauses.TryGet(receiver, out WoundCause first) && first.evidence != Evidence.Hidden && set.hediffs.Contains(receiver))
+                if (hediff.Visible && receiver.Visible && WoundCauses.TryGet(receiver, out WoundCause first) && first.evidence != Evidence.Hidden
+                    && set.hediffs.Contains(receiver))
                 {
                     WoundCause latest = Record(pawn, hediff, dinfo, report: false);
                     if (latest.evidence != Evidence.PreExisting)
@@ -198,13 +200,27 @@ namespace OldWounds
             {
                 cause.weaponDef = weapon.defName;
                 cause.weaponLabel = weapon.label;
-                // The damage reports a quality of Normal when the weapon has none, so it counts only for one that has.
                 if (weapon.HasComp(typeof(CompQuality)))
                 {
-                    cause.quality = (int)dinfo.WeaponQuality;
+                    cause.quality = Quality(instigator, weapon, dinfo);
                 }
             }
             return instigator != null || weapon != null;
+        }
+
+        /// <summary>
+        /// The weapon's quality, or -1 for unknown. The damage carries it only where the game sets it, as for a
+        /// bullet's own hit but not for its extra damage, and says Normal otherwise; the weapon in the attacker's hands
+        /// says it for certain. So: that weapon's, if it is the one; else the damage's, unless Normal, which could be
+        /// either.
+        /// </summary>
+        private static int Quality(Thing instigator, ThingDef weapon, DamageInfo dinfo)
+        {
+            if (instigator is Pawn pawn && pawn.equipment?.Primary is ThingWithComps held && held.def == weapon && held.TryGetQuality(out QualityCategory quality))
+            {
+                return (int)quality;
+            }
+            return dinfo.WeaponQuality != QualityCategory.Normal ? (int)dinfo.WeaponQuality : -1;
         }
 
         private static void Describe(WoundCause cause, Thing instigator)

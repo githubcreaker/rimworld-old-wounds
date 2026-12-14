@@ -120,7 +120,7 @@ namespace OldWounds
         {
             private static void Prefix(Bill_Medical __instance, Pawn billDoer, out int __state)
             {
-                __state = -1;
+                __state = 0;
                 try
                 {
                     Pawn patient = __instance.GiverPawn;
@@ -218,12 +218,12 @@ namespace OldWounds
         {
             try
             {
-                return pawn != null ? ActionContexts.Push(context, pawn) : -1;
+                return pawn != null ? ActionContexts.Push(context, pawn) : 0;
             }
             catch (Exception e)
             {
                 WoundCauses.ReportOnce("exposure", e);
-                return -1;
+                return 0;
             }
         }
     }

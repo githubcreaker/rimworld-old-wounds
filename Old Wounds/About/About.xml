@@ -21,6 +21,9 @@
 	<loadAfter>
 		<li>brrainz.harmony</li>
 	</loadAfter>
+	<incompatibleWith>
+		<li>Tixiv.WhoShotMyLegOff</li>
+	</incompatibleWith>
 	<description>Shows how each wound, scar and missing body part came about, in its tooltip on the health tab: who or what caused it, with which weapon, when, where and at what age.
 
 The game forgets most of this. It names an injury's cause only while the fight is still in the battle log, which drops old fights, and operations, frostbite and heat burns get no cause at all. Old Wounds records the cause when the injury happens, for combat, operations (and whether they failed), and exposure to cold, heat, burning ground and vacuum, and keeps it with the injury in your save.
@@ -33,7 +36,7 @@ Wounds from before you added the mod show what the game still knows, such as the
 
 In the mod's settings you choose how the line saying when and where reads: the date, the time since, or both, with the time since in two units, the largest or as a decimal; the age and the place; their order; and what goes between them. Names and the time since are in the game's own colors for them, which you can turn off. A change applies at once to every wound.
 
-Inspired by Tixiv's "Who shot my leg off?". Old Wounds is written from scratch and contains none of that mod's code. The two do only two things the same way, as any mod that shows a wound's cause and age must: they read the battle log's sentence and the time the game added the wound, which the game itself keeps on each wound. The rest is Old Wounds' own.
+Inspired by Tixiv's "Who shot my leg off?". Old Wounds is written from scratch and contains none of that mod's code. The two do only two things the same way, as any mod that shows a wound's cause and age must: they read the battle log's sentence and the time the game added the wound, which the game itself keeps on each wound. The rest is Old Wounds' own. Don't use the two together yet: both add to a wound's tooltip, which then says how long ago twice, or gives the game's sentence twice. Making them work together is planned.
 
 Requires Harmony.</description>
 </ModMetaData>

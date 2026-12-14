@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Xml;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
@@ -438,6 +440,7 @@ namespace OWTest
             burns = cal.health.hediffSet.hediffs.Where(h => h.def.defName == "Burn" && h.Part == leg).ToList();
             Check(burns.Count == 2 && Cause(burns[1]) is WoundCause second && second.Attacker == "Zed" && second.Merges == 0 && Cause(burns[0])?.Merges == 1,
                 "after the burn is tended, Zed's next burn is a wound of its own", string.Join("; ", burns.Select(Describe)));
+            MergeWeaponChecks(cal, vex, zed, rifle);
 
             // The game's own battle log sentence: shown by the game while the log keeps the fight, then by the mod.
             Pawn dee = MakeColonist("Dee", map);
@@ -499,6 +502,7 @@ namespace OWTest
             tip = groundBurn != null ? Tip(groundBurn, eve) : "";
             Check(tip.Contains("Cause: burning ground (" + ground.label + ")"), "its tooltip names the ground", tip);
             Check(ActionContexts.Depth == 0, "no action frame is left open");
+            SkippedPrefixChecks(eve, mara);
 
             // An attacker without a name: a wild animal is what it was, and not in the color for names.
             PawnKindDef animalKind = DefDatabase<PawnKindDef>.GetNamedSilentFail("Rat")
@@ -571,6 +575,117 @@ namespace OWTest
             Check(tip.Contains("assault rifle (" + good + ")"), "and with it changed back, the old one", tip);
         }
 
+        /// <summary>
+        /// Merges where the later injuries hit with other weapons, on Cal's other leg, whose burn's label names Vex's
+        /// incendiary launcher: each later weapon shows unless it is the one the label names; a weapon's quality comes
+        /// from the attacker's hands, and is unknown, not Normal, when the damage doesn't say it; and a burn the player
+        /// isn't shown, merging in, changes nothing (DESIGN.md, section 4.6).
+        /// </summary>
+        private void MergeWeaponChecks(Pawn cal, Pawn vex, Pawn zed, ThingDef rifle)
+        {
+            BodyPartRecord leg = cal.RaceProps.body.AllParts.Last(p => p.def.defName == "Leg");
+            ThingDef launcher = ThingDef.Named("Gun_IncendiaryLauncher");
+            ThingDef revolver = ThingDef.Named("Gun_Revolver");
+            string legendary = Strip(QualityCategory.Legendary.GetLabel());
+            cal.TakeDamage(Plain(DamageDefOf.Burn, 2f, vex, leg, launcher));
+            Hediff_Injury burn = cal.health.hediffSet.hediffs.OfType<Hediff_Injury>().FirstOrDefault(h => h.def.defName == "Burn" && h.Part == leg);
+            if (!Check(burn != null && burn.sourceDef == launcher, "Vex's incendiary launcher burns Cal's other leg, and the burn's label names it",
+                burn != null ? Describe(burn) : "no burn"))
+            {
+                return;
+            }
+            string tip = Tip(burn, cal);
+            Check(tip.Contains("Cause: Vex (") && !tip.Contains("with incendiary launcher"), "its cause line doesn't name the launcher again", tip);
+
+            // Zed holds a legendary assault rifle, and his burn's damage doesn't say its quality, as a bullet's extra damage doesn't.
+            ThingWithComps held = (ThingWithComps)ThingMaker.MakeThing(rifle);
+            held.TryGetComp<CompQuality>()?.SetQuality(QualityCategory.Legendary, null);
+            zed.equipment.AddEquipment(held);
+            try
+            {
+                cal.TakeDamage(Plain(DamageDefOf.Burn, 2f, zed, leg, rifle));
+            }
+            finally
+            {
+                zed.equipment.DestroyAllEquipment();
+            }
+            WoundCause cause = Cause(burn);
+            tip = Tip(burn, cal);
+            Check(cause?.Last != null && cause.Last.WeaponDef == rifle.defName && cause.Last.quality == (int)QualityCategory.Legendary
+                && tip.Contains("Made worse since: Zed (") && tip.Contains("), with assault rifle (" + legendary + ")"),
+                "Zed's burn merges in, and the tooltip names his assault rifle, with the quality of the one in his hands", tip);
+
+            // A burn from a revolver with no attacker: the weapon is all there is, and its quality isn't known.
+            cal.TakeDamage(Plain(DamageDefOf.Burn, 2f, null, leg, revolver));
+            tip = Tip(burn, cal);
+            Check(cause?.Last != null && cause.Last.WeaponDef == revolver.defName && cause.Last.quality < 0
+                && tip.IndexOf("Made worse 2 times since, the last: revolver", StringComparison.OrdinalIgnoreCase) >= 0
+                && tip.IndexOf("revolver (", StringComparison.OrdinalIgnoreCase) < 0,
+                "a revolver's burn with no attacker reads as the revolver, with no quality", tip);
+
+            // Zed again, with the launcher the label names: no need to name it.
+            cal.TakeDamage(Plain(DamageDefOf.Burn, 2f, zed, leg, launcher));
+            tip = Tip(burn, cal);
+            string lastLine = tip.Split('\n').FirstOrDefault(l => l.StartsWith("Made worse 3 times since", StringComparison.Ordinal)) ?? "";
+            Check(cause?.Merges == 3 && lastLine.Contains("the last: Zed (") && !lastLine.Contains(", with "),
+                "Zed's burn with the launcher the label names reads as Zed's alone", tip);
+
+            // A burn the player isn't shown, as a mod's could be, merges in: nothing about it shows. Its severity does, in
+            // the game's own lines, so only the mod's are compared.
+            string before = ModLines(tip);
+            HiddenBurn hidden = new HiddenBurn { def = HediffDef.Named("Burn"), pawn = cal, loadID = Find.UniqueIDsManager.GetNextHediffID() };
+            hidden.Part = leg;
+            hidden.PostMake();
+            hidden.Severity = 1f;
+            cal.health.AddHediff(hidden, leg, Plain(DamageDefOf.Burn, 1f, vex, leg, revolver));
+            bool merged = !cal.health.hediffSet.hediffs.Contains(hidden);
+            if (!merged)
+            {
+                // Not saved: the game couldn't load its class without the harness.
+                cal.health.RemoveHediff(hidden);
+            }
+            tip = Tip(burn, cal);
+            Check(merged && cause?.Merges == 3 && cause.Last?.WeaponDef == launcher.defName && ModLines(tip) == before,
+                "a hidden burn merges in, and the wound records nothing of it: the same count, the same last cause, the same tooltip", tip);
+        }
+
+        /// <summary>
+        /// Another mod's prefix that skips a method the mod frames, as one returning false does: Harmony then skips the
+        /// mod's prefix too, but runs its finalizer, which must leave the frames around it alone (DESIGN.md, section 4.4).
+        /// </summary>
+        private void SkippedPrefixChecks(Pawn patient, Pawn doctor)
+        {
+            HediffGiver_Heat giver = patient.RaceProps.hediffGiverSets?.SelectMany(s => s.hediffGivers).OfType<HediffGiver_Heat>().FirstOrDefault();
+            if (!Check(giver != null, "a human has the game's heat check, to run inside an operation"))
+            {
+                return;
+            }
+            int token = ActionContexts.Push(WoundContext.Operation, patient, doctor, "test operation");
+            Harmony harmony = new Harmony("owtest.skip");
+            System.Reflection.MethodInfo original = AccessTools.Method(typeof(HediffGiver_Heat), nameof(HediffGiver_Heat.OnIntervalPassed));
+            try
+            {
+                giver.OnIntervalPassed(patient, null);
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, out ActionContexts.Frame frame) && frame.operation == "test operation",
+                    "the heat check inside an operation pushes and pops its own frame, and leaves the operation's", "depth " + ActionContexts.Depth);
+                harmony.Patch(original, prefix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(SkipOriginal))) { priority = Priority.First });
+                giver.OnIntervalPassed(patient, null);
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, out frame) && frame.operation == "test operation",
+                    "with another mod's prefix skipping the heat check, the operation's frame is still there", "depth " + ActionContexts.Depth);
+            }
+            finally
+            {
+                harmony.Unpatch(original, HarmonyPatchType.Prefix, harmony.Id);
+                ActionContexts.PopTo(token);
+            }
+            Check(ActionContexts.Depth == 0, "the operation's frame pops", "depth " + ActionContexts.Depth);
+        }
+
+        private static bool SkipOriginal() => false;
+
+        // The mod's lines of a tooltip: from its cause line on.
+        private static string ModLines(string tip) => tip.IndexOf("Cause:", StringComparison.Ordinal) is int at && at >= 0 ? tip.Substring(at) : "";
+
         private void PreExistingChecks(Faction enemy)
         {
             Pawn old = null;
@@ -598,6 +713,12 @@ namespace OWTest
             string tip = wounds.Count > 0 ? Tip(wounds[0], old) : "";
             Check(tip.Contains("Cause: unknown, from before " + old.LabelShort + " was first seen") && !HasTimeSince(tip),
                 "its tooltip says the cause is unknown, without a date", tip);
+            if (old.Name is NameTriple name && wounds.Count > 0)
+            {
+                old.Name = new NameTriple(name.First, "Renamed", name.Last);
+                string renamed = Tip(wounds[0], old);
+                Check(renamed.Contains("from before Renamed was first seen"), "renamed, in the same tick, the pawn has its new name there", renamed);
+            }
             Find.WorldPawns.PassToWorld(old, PawnDiscardDecideMode.Discard);
         }
 
@@ -653,11 +774,24 @@ namespace OWTest
             }
             string text = File.ReadAllText(path);
             MatchCollection nodes = Regex.Matches(text, "<oldWounds>.*?</oldWounds>", RegexOptions.Singleline);
-            int bytes = nodes.Sum(m => m.Length);
-            Log.Message(P + "the save has " + nodes.Count + " oldWounds nodes, " + bytes + " bytes in all, of " + text.Length + " (" + (100.0 * bytes / text.Length).ToString("0.0")
-                + "%)");
-            Check(nodes.Count >= expected.Count(s => !s.EndsWith("|none", StringComparison.Ordinal)), "the save holds a cause for each test wound that has one");
-            Check(!text.Contains("OWTest.OWTestComponent"), "the save names no class of the harness");
+            long bytes = nodes.Sum(m => (long)Encoding.UTF8.GetByteCount(m.Value));
+            long fileBytes = new FileInfo(path).Length;
+            Log.Message(P + "the save has " + nodes.Count + " oldWounds nodes, " + bytes + " bytes in all, of " + fileBytes + " ("
+                + (100.0 * bytes / fileBytes).ToString("0.0") + "%)");
+            // Each test wound's own node, found by its load ID: with a cause node where it has a cause, without where not.
+            XmlDocument doc = new XmlDocument();
+            doc.LoadXml(text);
+            Dictionary<string, XmlNode> hediffNodes = doc.SelectNodes("//hediffs/li[loadID]").Cast<XmlNode>().GroupBy(n => n["loadID"].InnerText)
+                .ToDictionary(g => g.Key, g => g.First());
+            List<string> wrong = expected.Where(line =>
+            {
+                string loadID = line.Split('|')[3];
+                bool hasCause = !line.EndsWith("|none", StringComparison.Ordinal);
+                return !hediffNodes.TryGetValue(loadID, out XmlNode node) || (node["oldWounds"] != null) != hasCause;
+            }).ToList();
+            Check(expected.Count > 0 && wrong.Count == 0, "each test wound's node in the save has a cause where the wound has one, and none where not",
+                string.Join("; ", wrong));
+            Check(!text.Contains("Class=\"OWTest."), "the save names no class of the harness");
         }
 
         // ----- main: the time line's settings
@@ -1314,16 +1448,20 @@ namespace OWTest
                 foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(h => h is Hediff_Injury || h is Hediff_MissingPart))
                 {
                     string head = ((NameTriple)pawn.Name).Nick + "|" + h.def.defName + "|" + (h.Part?.Label ?? "body") + "|" + h.loadID;
-                    WoundCause c = Cause(h);
-                    lines.Add(c == null ? head + "|none" : head + "|" + c.Evidence + "|" + c.Context + "|" + c.Attacker + "|" + c.AttackerNamed + "|" + c.attackerDetails + "|" + c.WeaponDef + "|"
-                        + c.quality + "|" + c.bodyWeapon + "|" + c.damageDef + "|" + c.Doctor + "|" + c.Failed + "|" + c.Operation + "|" + c.terrainDef + "|" + c.Tick + "|"
-                        + c.absTick + "|" + c.hasLongitude + "|" + c.longitude.ToString("R") + "|" + c.age + "|" + c.Place + "|" + c.tile + "|" + c.Merges + "|"
-                        + c.Last?.Attacker + "|" + c.Last?.Tick);
+                    lines.Add(head + "|" + Fields(Cause(h)));
                 }
             }
             lines.Sort(StringComparer.Ordinal);
             return lines;
         }
+
+        /// <summary>Every field a cause saves, and the latest merged cause's, in one line, or "none".</summary>
+        private static string Fields(WoundCause c) => c == null ? "none" : string.Join("|", new object[]
+        {
+            c.evidence, c.context, c.tick, c.absTick, c.hasLongitude, c.longitude.ToString("R"), c.age, c.place, c.tile, c.attacker, c.attackerNamed,
+            c.attackerDetails, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.damageDef, c.damageLabel, c.operation, c.doctor, c.failed,
+            c.terrainDef, c.terrainLabel, c.merges,
+        }) + (c.last != null ? "|last:" + Fields(c.last) : "");
 
         private static int ErrorCount() => Log.Messages.Count(m => m.type == LogMessageType.Error);
 
@@ -1386,5 +1524,11 @@ namespace OWTest
             Log.Message(OWTestComponent.P + "loading the colony " + name);
             GameDataSaveLoader.LoadGame(name);
         }
+    }
+
+    /// <summary>A burn the player isn't shown, as another mod's could be: for the harness's merge check.</summary>
+    public class HiddenBurn : Hediff_Injury
+    {
+        public override bool Visible => false;
     }
 }

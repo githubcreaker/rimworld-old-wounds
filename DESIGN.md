@@ -153,8 +153,11 @@ and a list view to read the result.
   instigator may be a pawn, an animal, a turret or a trap, with or without a
   faction. An attacker hidden from the player is "an unseen attacker", with
   no identity (section 4.6).
-- With what: weapon def name, with quality only when the weapon reports it
-  (`DamageInfo` defaults to Normal); tool or body part used; damage def.
+- With what: weapon def name, with its quality only when known: from the
+  weapon in the attacker's hands, if it is that weapon, else from the
+  `DamageInfo` unless it says Normal, which it says when nothing set it (a
+  bullet's extra damage doesn't); otherwise none; tool or body part used;
+  damage def.
 - A note: the operation, ritual or exposure.
 - For merged injuries: the first cause, the most recent one and a count.
 
@@ -170,7 +173,9 @@ damageResult)`, which every normal addition passes through. It reads the
 
 - If the hediff is in the list after the call, the cause is attached to it.
 - If it merged, a postfix on `TryMergeWith` has noted the receiver. The
-  receiver keeps its first cause and gains a contribution.
+  receiver keeps its first cause and gains a contribution, unless either wound
+  isn't `Visible` (section 4.6). A receiver with no cause, from before the
+  mod, gains nothing: the later hit is lost.
 - If the addition was rejected, nothing is kept.
 
 The "shot off" case needs no special handling this way. In one call,
@@ -222,11 +227,14 @@ stay explained after recruitment.
 
 #### Action contexts
 
-Contexts are frames on a stack scoped to the current game, the patient and
-the action. A frame is popped only by the code that pushed it, in a Harmony
+Contexts are frames on a stack scoped to the current game, the patient and the
+action. A frame is popped only by the code that pushed it, in a Harmony
 finalizer, so an exception or a skipped original still pops it and the
-original exception is preserved. A specific inner frame (a ritual inside a
-job) wins over a broad outer one (a bill).
+original exception is preserved. The prefix hands the finalizer a token, the
+frame's place counted from 1: when another mod's prefix skips the method,
+Harmony skips this prefix too, as it takes the pawn, but still runs the
+finalizer, which then gets 0 and pops nothing. A specific inner frame (a
+ritual inside a job) wins over a broad outer one (a bill).
 
 | Context | Source | How known |
 |---|---|---|
@@ -263,20 +271,21 @@ job) wins over a broad outer one (a bill).
    > 12th of Septober, 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope
 
    The weapon is left out where the injury's own label already names it
-   ("Gunshot (revolver)"). With the debug view on, the block goes before
-   vanilla's debug text. Pre-existing and unrecorded causes say so:
-   "unknown, from before Mara was first seen", "not recorded". The display
-   also reads vanilla's fields at draw time,
-   so values set after the addition (a metalhorror's emergence fills the
-   source fields after the damage returns) still show. It never parses
-   translated text and never changes `GetCombatLogInfo`, which also drives
-   log navigation. Immutable fragments are cached per cause. The whole
-   block is kept too, for the last 16 wounds shown (the health tab shows a
-   tooltip for each wound in a row), until the tick, the game's cause line,
-   the cause or its merges, the language, a quality label or the settings
-   change: the game asks for a tooltip's text several times a frame, so the
-   elapsed time is recomputed once a frame while the game runs, and not at
-   all while it's paused.
+   ("Gunshot (revolver)"), unless the cause hit with something else, as a
+   later injury merged into it can. With no attacker, the weapon is the cause.
+   With the debug view on, the block goes before vanilla's debug text.
+   Pre-existing and unrecorded causes say so: "unknown, from before Mara was
+   first seen" (the pawn's name as it is now), "not recorded". The display
+   also reads vanilla's fields at draw time, so values set after the addition
+   (a metalhorror's emergence fills the source fields after the damage
+   returns) still show. It never parses translated text and never changes
+   `GetCombatLogInfo`, which also drives log navigation. Immutable fragments
+   are cached per cause. The whole block is kept too, for the last 16 wounds
+   shown (the health tab shows a tooltip for each wound in a row), until the
+   tick, the game's cause line, the cause or its merges, the language, a
+   quality label, the patient's name or the settings change: the game asks for
+   a tooltip's text several times a frame, so the elapsed time is recomputed
+   once a frame while the game runs, and not at all while it's paused.
 
 2. **Row click** is vanilla's: jump to the Log tab while the entry is alive.
    There is no history view, since there is no history.
@@ -333,6 +342,7 @@ mod must not weaken that.
 1. **Hidden conditions get nothing.** A hediff that isn't `Visible` gets no
    cause recorded or shown, and no dev log. The metalhorror implant is not a
    wound and is excluded anyway; its `ImplantSource` is never read or stored.
+   A hidden injury merging into a visible one adds nothing to it.
 2. **Late discovery shows only the discovery.** A wound added while it
    isn't `Visible` gets a hidden marker instead of a cause, so once it is
    visible it shows no cause and no date: never its hidden onset, source or
@@ -375,10 +385,13 @@ vanilla's fields at draw time:
   `modDependencies` and `loadAfter`, unlike Same Room Lovin', which uses it
   optionally. The missing-dependency message is not tested yet.
 - Prefixes, postfixes and finalizers. No transpilers.
-- If "Who shot my leg off?" (`packageId` `Tixiv.WhoShotMyLegOff`) is active,
-  the mod keeps capturing but drops its own cause and elapsed lines where
-  that mod already shows them. The 1.7 port (Workshop 3852896621) is
-  unverified.
+- Not built yet (phase 3): coexistence with "Who shot my leg off?"
+  (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
+  says how long ago twice while the battle log has the fight, and gives the
+  game's sentence twice once it has dropped it, so the README asks players to
+  use one of the two. The plan: keep capturing, but drop the mod's own cause
+  and elapsed lines where that mod shows them. Its 1.7 port (Workshop
+  3852896621) is untested.
 - **Cost**, measured with `Tests/InGame/run.sh --perf` (the tests'
   [README](Tests/InGame/README.md#the-benchmark) has the method and the
   figures): in a battle of 40 colonists against 80 raiders, 5,000 ticks, Old
@@ -527,11 +540,14 @@ Departures from the proposal above, each now described where it applies:
 - Existing saves show "On record for", not a date (4.7).
 - Not built yet: coexistence with "Who shot my leg off?" (phase 3).
 
-Since then, the time line's settings (4.5), from phase 3. A wound less than
-an hour old now reads "just now", not "0 hours ago". Then the decimal time
-since and the highlighting of names and the time since (4.5); causes
-recorded before it don't know whether their attacker was a name, so it
-stays gray.
+Since then, the time line's settings (4.5), from phase 3. A wound less than an
+hour old now reads "just now", not "0 hours ago". Then the decimal time since
+and the highlighting of names and the time since (4.5); causes recorded before
+it don't know whether their attacker was a name, so it stays gray. Then the
+fixes from a review of the build (appendix B): merges with a hidden injury,
+the weapon of a later merged injury, a renamed pawn's pre-existing wounds,
+weapon quality when the damage doesn't say it, and frames under another mod's
+skipping prefix.
 
 ## Appendix A: review disposition
 
@@ -551,3 +567,27 @@ stays gray.
 | Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labeled as inferred. |
 | Run all 32 DLC configurations | **Replaced:** Core, all, and each expansion alone. |
 | Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. |
+
+## Appendix B: implementation review
+
+A review of the first release's build (commit `76375a9`, 2026-12-14)
+reproduced these in the game. Each was checked against the build since.
+
+| Review finding | Disposition |
+|---|---|
+| A hidden injury merging into a visible one shows its cause | **Fixed.** No vanilla injury does it, as only injuries of one def merge; a mod's could. A merge where either wound isn't `Visible` adds nothing (4.4, 4.6). Tested with a hidden burn. |
+| A metalhorror emerging during a surgical inspection is credited to the operation | **Accepted, open.** The emergence wounds the host inside the operation's frame, naming no attacker. It needs a frame of its own, with its own wording (4.6). |
+| A later hit merging into a wound from before the mod is lost | **Accepted, open.** The receiver has no cause to add it to (4.4). It needs a cause that keeps "On record for" for the wound and dates the hits since. |
+| A Deathless pawn's missing brain reads as a direct hit | **Accepted, open.** The context table's "brain lost on death" row isn't built. |
+| "Who shot my leg off?" doubles the tooltip | **Known**, phase 3. Section 4.8 described coexistence as built; it now says it isn't, and the README asks players to use one of the two. |
+| Another mod's skipping prefix pops an outer frame | **Fixed** (4.4, action contexts). Tested with a skipping prefix on the heat check inside an operation. |
+| A later merged injury's weapon is left out | **Fixed** (4.5). Tested with three later burns: another weapon, a weapon with no attacker, and the label's own. |
+| A renamed pawn's pre-existing wound keeps the old name | **Fixed** (4.5). Tested within one tick. |
+| The damage says Normal quality when nothing set it | **Fixed** (4.3). Tested with a legendary rifle in the attacker's hands, and a revolver with no attacker. |
+| The README's example isn't what a logged wound shows | **Fixed:** the README says when the mod's own line shows. |
+| Source fields the game sets late don't rebuild a cause | **Kept.** Vanilla's own label shows them (4.5). |
+| A wound with no known place is dated at longitude 0 | **Open**, minor: only a pawn with no world tile. |
+| The tests check less than they say | **Fixed:** the save check finds each test wound's node by its load ID and counts bytes, not characters, and the load compares every field a cause saves, the latest merged cause's included. The expiry check still drops the log entry by hand. |
+| The cause's save version isn't read | **Kept** until the format changes. |
+| A duplicated pawn's copied wounds are dated at the copy | **Open**, phase 2 (duplicates). |
+| No performance benchmark | **Since measured:** section 4.8. |

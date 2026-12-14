@@ -17,7 +17,9 @@ Cause: Vex (pirate gunner, Red Fang Band), with assault rifle (good)
 12th of Septober, 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope
 ```
 
-- **Combat:** the attacker, what it was and its faction then, and the weapon with its quality, or what an animal or an unarmed attacker hit with. An injury's own label already names its weapon, as "Gunshot (assault rifle)", so its cause line doesn't repeat it. While the battle log still has the fight, the game shows its own cause line, and the mod adds only the date and place. Once the log has dropped it, the mod shows the game's sentence itself.
+That cause line is the mod's own record. Most combat wounds also get a sentence from the game: shots, melee hits, beams, fire, traps and explosions each write one to the battle log. While the log has the fight, the game shows that sentence as its own cause line, and the mod adds the date, age and place under it. Once the log has dropped the fight, the mod shows the game's sentence as the cause. The mod's own cause line is for wounds the game wrote no sentence for, and for each later injury merged into a wound.
+
+- **Combat:** the attacker, what it was and its faction then, and the weapon with its quality where it's known, or what an animal or an unarmed attacker hit with. An injury's own label already names its weapon, as "Gunshot (assault rifle)", so its cause line doesn't repeat it, unless a later injury merged into it hit with something else.
 - **Operations:** the operation, the doctor, and whether it failed.
 - **Exposure:** extreme cold, extreme heat, burning ground (and which), or vacuum.
 - **Burns and other wounds that merge:** the first cause, and how many times later injuries made the wound worse, with the latest.
@@ -26,7 +28,7 @@ Cause: Vex (pirate gunner, Red Fang Band), with assault rifle (good)
 
 A cause lasts as long as its wound. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it. Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see when it struck is "an unseen attacker", with nothing more about it.
 
-Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year").
+Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, isn't recorded yet.
 
 ## Settings
 
@@ -44,6 +46,8 @@ A preview shows the line on example wounds as you change it, under an example ca
 ## Adding and removing it
 
 It's safe to add to a game in progress: wounds from then on get their causes. It's safe to remove too: the game ignores the causes in a save without the mod, with no error, and its next save drops them. The in-game tests check both.
+
+Don't use it together with Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) yet: both add to a wound's tooltip, which then says how long ago twice, or gives the game's sentence twice. Making the two work together is planned.
 
 ## Building
 

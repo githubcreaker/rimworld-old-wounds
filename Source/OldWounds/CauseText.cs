@@ -19,18 +19,20 @@ namespace OldWounds
     internal static class CauseText
     {
         /// <summary>
-        /// The blocks last built, for the wounds whose tooltips are up: the game asks for a tooltip's text several times each
-        /// frame it draws it, and the health tab shows one tooltip for each wound in a row, as "Gunshot x3". Each block is kept
-        /// with everything it was built from, and built again once any of that changes: the game's tick, which moves how long
-        /// ago; the game's own cause line, which goes once the battle log drops the fight; the cause and its merges; the
-        /// language; the quality labels, which a mod can recolor; and the settings. So a tooltip is built once while the game
-        /// is paused, and once a frame while it runs. The wound is held weakly, so that a kept block never keeps a game that
-        /// has ended.
+        /// The blocks last built, for the wounds whose tooltips are up: the game asks for a tooltip's text several
+        /// times each frame it draws it, and the health tab shows one tooltip for each wound in a row, as "Gunshot x3".
+        /// Each block is kept with everything it was built from, and built again once any of that changes: the game's
+        /// tick, which moves how long ago; the game's own cause line, which goes once the battle log drops the fight;
+        /// the cause and its merges; the language; the quality labels, which a mod can recolor; the patient's name,
+        /// which a wound from before the pawn was first seen gives; and the settings. So a tooltip is built once while
+        /// the game is paused, and once a frame while it runs. The wound is held weakly, so that a kept block never
+        /// keeps a game that has ended.
         /// </summary>
         private sealed class Kept
         {
             internal int id;
             internal readonly System.WeakReference hediff = new System.WeakReference(null);
+            internal Name patientName;
             internal int tick;
             internal bool gameShowsCause;
             internal string sentence;
@@ -67,12 +69,13 @@ namespace OldWounds
             int merges = cause?.merges ?? 0;
             WoundCause last = cause?.last;
             LoadedLanguage language = LanguageDatabase.activeLanguage;
+            Name patientName = hediff.pawn?.Name;
             int id = RuntimeHelpers.GetHashCode(hediff);
             foreach (Kept k in kept)
             {
                 if (k.id == id && k.tick == tick && k.settings == stamp && stamp >= 0 && k.cause == cause && k.merges == merges && k.last == last
                     && k.gameShowsCause == gameShowsCause && (object)k.sentence == sentence && k.language == language && k.quality == quality
-                    && k.lastQuality == lastQuality && k.separator == settings.separator && k.hediff.Target == hediff)
+                    && k.lastQuality == lastQuality && k.separator == settings.separator && k.patientName == patientName && k.hediff.Target == hediff)
                 {
                     return k.block;
                 }
@@ -84,6 +87,7 @@ namespace OldWounds
                 nextKept = (nextKept + 1) % kept.Length;
                 slot.id = id;
                 slot.hediff.Target = hediff;
+                slot.patientName = patientName;
                 slot.tick = tick;
                 slot.gameShowsCause = gameShowsCause;
                 slot.sentence = sentence;
@@ -178,8 +182,11 @@ namespace OldWounds
             // The game's label for the weapon's quality, which a mod such as Quality Colors colors, and can recolor while
             // the game runs.
             string quality = cause.quality >= 0 ? ((QualityCategory)cause.quality).GetLabel() : null;
+            // A wound from before the pawn was first seen names the pawn as it is now called, as the player can rename it.
+            Pawn pawn = cause.evidence == Evidence.PreExisting ? hediff?.pawn : null;
+            string patient = pawn?.LabelShort;
             if (cause.cachedLanguage == LanguageDatabase.activeLanguage && cause.cachedDescription != null && cause.cachedNames == names
-                && cause.cachedQuality == quality)
+                && cause.cachedQuality == quality && cause.cachedPatient == patient)
             {
                 return cause.cachedDescription;
             }
@@ -187,9 +194,8 @@ namespace OldWounds
             switch (cause.evidence)
             {
                 case Evidence.PreExisting:
-                    Pawn pawn = hediff?.pawn;
-                    string patient = pawn == null ? "?" : pawn.Name != null && !pawn.Name.Numerical ? Name(pawn.LabelShort) : pawn.LabelShort;
-                    text = "OldWounds.PreExisting".Translate(patient.Named("PAWN")).RawText;
+                    string named = pawn == null ? "?" : pawn.Name != null && !pawn.Name.Numerical ? Name(patient) : patient;
+                    text = "OldWounds.PreExisting".Translate(named.Named("PAWN")).RawText;
                     break;
                 case Evidence.Contextual:
                     text = ContextText(cause);
@@ -206,6 +212,7 @@ namespace OldWounds
             cause.cachedDescription = text;
             cause.cachedNames = names;
             cause.cachedQuality = quality;
+            cause.cachedPatient = patient;
             return text;
         }
 
@@ -248,18 +255,40 @@ namespace OldWounds
             {
                 attacker = "OldWounds.AttackerDetails".Translate(attacker.Named("NAME"), cause.attackerDetails.Named("DETAILS")).RawText;
             }
-            // An injury's own label already names its weapon, as "Gunshot (revolver)", so the line names it only for a
-            // missing part, or an injury whose label doesn't.
-            string weapon = null;
-            if (!(hediff is Hediff_Injury injury && (injury.sourceDef != null || injury.sourceHediffDef != null)))
-            {
-                weapon = WeaponText(cause);
-            }
             if (attacker.NullOrEmpty())
             {
-                return weapon ?? "OldWounds.Unrecorded".Translate().RawText;
+                return WeaponText(cause) ?? "OldWounds.Unrecorded".Translate().RawText;
             }
+            // An injury's own label already names its weapon, as "Gunshot (revolver)", so the line names it only where the
+            // label doesn't: on a missing part, or for a later injury merged into the wound with another weapon.
+            string weapon = LabelNames(hediff, cause) ? null : WeaponText(cause);
             return weapon.NullOrEmpty() ? attacker : "OldWounds.AttackerWithWeapon".Translate(attacker.Named("ATTACKER"), weapon.Named("WEAPON")).RawText;
+        }
+
+        /// <summary>
+        /// Whether the wound's own label names what this cause hit with: the game puts in brackets the weapon, the
+        /// attacker's body part it hit with, or the hediff that is its weapon, as an implanted claw, from the damage that
+        /// made the wound. A later injury that merged into it may have hit with something else.
+        /// </summary>
+        private static bool LabelNames(Hediff hediff, WoundCause cause)
+        {
+            if (!(hediff is Hediff_Injury injury))
+            {
+                return false;
+            }
+            if (injury.sourceHediffDef != null)
+            {
+                return cause.weaponDef == null && cause.bodyWeapon == injury.sourceHediffDef.label;
+            }
+            if (injury.sourceDef == null)
+            {
+                return false;
+            }
+            if (cause.weaponDef != null)
+            {
+                return cause.weaponDef == injury.sourceDef.defName;
+            }
+            return cause.bodyWeapon != null && cause.bodyWeapon == (injury.sourceToolLabel ?? injury.sourceBodyPartGroup?.LabelShort);
         }
 
         private static string WeaponText(WoundCause cause)

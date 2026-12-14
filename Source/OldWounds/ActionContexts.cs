@@ -7,7 +7,9 @@ namespace OldWounds
     /// The actions a wound can happen during (DESIGN.md, "Action contexts"): an operation, or exposure to cold, heat,
     /// burning ground or vacuum. A patch pushes a frame for its patient as the action starts and pops it, in a Harmony
     /// finalizer, as the action ends, whether it returned or threw. The capture takes the innermost frame for the
-    /// wounded pawn. Frames are structs in an array, as the exposure frames are pushed for every pawn at every health
+    /// wounded pawn. The prefix gives the finalizer a token, the frame's place counted from 1, as Harmony skips the
+    /// prefix when another mod's prefix before it skips the method, but runs the finalizer, which then gets 0: nothing
+    /// to pop. Frames are structs in an array, as the exposure frames are pushed for every pawn at every health
     /// interval: pushing and popping one allocates nothing.
     /// </summary>
     internal static class ActionContexts
@@ -25,7 +27,7 @@ namespace OldWounds
         [ThreadStatic] private static Frame[] stack;
         [ThreadStatic] private static int depth;
 
-        /// <summary>Pushes a frame and returns its index, which the finalizer gives back to <see cref="PopTo"/>.</summary>
+        /// <summary>Pushes a frame and returns its token, which the finalizer gives back to <see cref="PopTo"/>.</summary>
         internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, string operation = null)
         {
             if (stack == null)
@@ -37,12 +39,16 @@ namespace OldWounds
                 Array.Resize(ref stack, depth * 2);
             }
             stack[depth] = new Frame { context = context, patient = patient, doctor = doctor, operation = operation };
-            return depth++;
+            return ++depth;
         }
 
-        /// <summary>Pops the frame at index and any pushed after it, which only a missing finalizer would leave.</summary>
-        internal static void PopTo(int index)
+        /// <summary>
+        /// Pops the frame <see cref="Push"/> gave this token for and any pushed after it, which only a missing finalizer
+        /// would leave. A token of 0 or less, from a prefix that didn't run or pushed nothing, pops nothing.
+        /// </summary>
+        internal static void PopTo(int token)
         {
+            int index = token - 1;
             if (index < 0 || stack == null)
             {
                 return;
