@@ -29,7 +29,7 @@ namespace OWTest
         internal const string SaveName = "OWTest_Colony";
         internal const string RemovedSaveName = "OWTest_Removed";
         private const string LastName = "Testwound";
-        private static readonly string[] Scenarios = { "main", "load", "reinstall" };
+        private static readonly string[] Scenarios = { "main", "load", "reinstall", "preview" };
 
         // Every key the mod translates: all must exist in English.
         private static readonly string[] Keys =
@@ -78,6 +78,7 @@ namespace OWTest
         private int clickPhase;
         private Vector2 clickAt;
         private string shots;
+        private Pawn previewPawn;
 
         public OWTestComponent(Game game)
         {
@@ -103,7 +104,7 @@ namespace OWTest
                             return;
                         }
                         // A few ticks first, so that the game's own tickAdded, which reinstall falls back to, is above 0.
-                        while (scenario == "main" && Find.TickManager.TicksGame < 10)
+                        while ((scenario == "main" || scenario == "preview") && Find.TickManager.TicksGame < 10)
                         {
                             Find.TickManager.DoSingleTick();
                         }
@@ -134,6 +135,12 @@ namespace OWTest
                             case "reinstall":
                                 ReinstallChecks();
                                 break;
+                            case "preview":
+                                GenCommandLine.TryGetCommandLineArg("owtestshots", out shots);
+                                previewPawn = PreviewScene();
+                                frames = 0;
+                                step = 20;
+                                return;
                         }
                         Finish(null);
                         return;
@@ -182,6 +189,45 @@ namespace OWTest
                             "closing the page writes the settings, as the clicks left them");
                         Finish(null);
                         return;
+                    case 20:
+                        // The preview's scene: the colonist's health tab open, once the inspect pane has her tabs.
+                        if (++frames == 5 && previewPawn != null)
+                        {
+                            Check(InspectPaneUtility.OpenTab(typeof(ITab_Pawn_Health)) != null, "the colonist's health tab opens");
+                        }
+                        if (frames < 40)
+                        {
+                            return;
+                        }
+                        // First the scene alone, to find the wound's row in; then with the mouse on the row given with
+                        // -owpreviewmouse=x,y (in the screenshot's pixels, from its top left), once its tooltip is up.
+                        if (shots != null)
+                        {
+                            Shot("preview-scene.png");
+                        }
+                        Log.Message(P + "screen: " + Screen.width + " x " + Screen.height + ", UI " + UI.screenWidth + " x " + UI.screenHeight + " at " + Prefs.UIScale
+                            + ", window " + Screen.windowWidth + " x " + Screen.windowHeight);
+                        if (GenCommandLine.TryGetCommandLineArg("owpreviewmouse", out string at) && at.Split(',') is string[] xy && xy.Length == 2
+                            && float.TryParse(xy[0], out float x) && float.TryParse(xy[1], out float y))
+                        {
+                            Vector2 mouse = new Vector2(x, UI.screenHeight * Prefs.UIScale - y);
+                            SynchronizationContext.Current?.Post(_ => EngineInput.QueueMouseMove(mouse), null);
+                            frames = 0;
+                            step = 21;
+                            return;
+                        }
+                        Finish(null);
+                        return;
+                    case 21:
+                        if (++frames == 120 && shots != null)
+                        {
+                            Shot("preview-tooltip.png");
+                        }
+                        if (frames == 125)
+                        {
+                            Finish(null);
+                        }
+                        return;
                     case 10:
                         if (++frames == 30)
                         {
@@ -228,6 +274,9 @@ namespace OWTest
         {
             Check(LoadedModManager.RunningModsListForReading.Any(m => string.Equals(m.PackageId, "githubcreaker.OldWounds", StringComparison.OrdinalIgnoreCase)),
                 "Old Wounds is loaded");
+            Texture2D preview = ModLister.GetActiveModWithIdentifier("githubcreaker.OldWounds", ignorePostfix: true)?.PreviewImage;
+            Check(preview != null && preview.width == 1280 && preview.height == 720, "Old Wounds' preview image loads, 1280 x 720",
+                preview == null ? "none" : preview.width + " x " + preview.height);
             foreach ((Type type, string method) in Patched)
             {
                 HarmonyLib.Patches info = Harmony.GetPatchInfo(AccessTools.Method(type, method));
@@ -842,6 +891,80 @@ namespace OWTest
             string path = Path.Combine(GenCommandLine.TryGetCommandLineArg("owtestshots", out string folder) ? folder : GenFilePaths.SaveDataFolderPath, name);
             ScreenCapture.CaptureScreenshot(path);
             Log.Message(P + "screenshot: " + path);
+        }
+
+        // ----- preview: a scene for the Workshop's preview image, made with run.sh --preview
+
+        // A colonist who lost her left leg to a raider's rifle at New Hope, with scars from the same fight higher up;
+        // then the game's clock moves on a year and a half, so the wounds' tooltips say how long ago. The leg's row is
+        // the health tab's last, as it lists the lowest parts last, so its tooltip covers no other row. Selected, with
+        // the camera on her, and dev mode off, as a player has it.
+        private Pawn PreviewScene()
+        {
+            Map map = Find.CurrentMap;
+            Faction enemy = Find.FactionManager.FirstFactionOfDef(FactionDefOf.Pirate) ?? Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false);
+            if (!Check(enemy != null, "the world has an enemy faction for the scene"))
+            {
+                return null;
+            }
+            enemy.Name = "Red Fang Band";
+            if (map.Parent is Settlement home)
+            {
+                home.Name = "New Hope";
+            }
+            PawnKindDef gunner = DefDatabase<PawnKindDef>.GetNamedSilentFail("Mercenary_Gunner") ?? MemberKind(enemy);
+            Pawn vex = PawnGenerator.GeneratePawn(new PawnGenerationRequest(gunner, enemy, forceGenerateNewPawn: true, canGeneratePawnRelations: false, forceNoGear: true));
+            vex.Name = new NameTriple("Vex", "Vex", "Moreau");
+            Find.WorldPawns.PassToWorld(vex, PawnDiscardDecideMode.KeepForever);
+
+            Pawn hana = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Colonist, Faction.OfPlayer, forceGenerateNewPawn: true,
+                canGeneratePawnRelations: false, fixedBiologicalAge: 34f, fixedChronologicalAge: 34f, fixedGender: Gender.Female));
+            hana.Name = new NameTriple("Hana", "Hana", "Ito");
+            hana.health.Reset();
+            GenSpawn.Spawn(hana, CellFinder.RandomClosewalkCellNear(map.Center, map, 4), map);
+
+            ThingDef rifle = ThingDef.Named("Gun_AssaultRifle");
+            BodyPartRecord leg = PartNamed(hana, "Leg");
+            float damage = hana.health.hediffSet.GetPartHealth(leg) + 2f * leg.def.GetMaxHealth(hana);
+            DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, vex, leg, rifle, weaponQuality: QualityCategory.Good);
+            shot.SetAllowDamagePropagation(false);
+            hana.TakeDamage(shot);
+            Hediff_MissingPart missingLeg = MissingPart(hana, leg);
+            Check(missingLeg != null && Cause(missingLeg)?.Attacker == "Vex", "Vex's shot takes Hana's leg off");
+            if (missingLeg != null)
+            {
+                missingLeg.IsFresh = false;
+            }
+            Scar(hana, hana.RaceProps.body.AllParts.Last(p => p.def.defName == "Arm"), "Gunshot", DamageDefOf.Bullet, vex, rifle);
+            Scar(hana, PartNamed(hana, "Head"), "Cut", DamageDefOf.Cut, vex, null);
+
+            // A year, two quadrums, three days and five hours on.
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + SettingsWindow.SampleTicksAgo);
+            Prefs.DevMode = false;
+            // Half as large again, so the tooltip reads in the preview image: run.sh --preview opens a window large enough
+            // for it. Set here, as the game takes no scale from Prefs.xml for a window of that size.
+            Prefs.UIScale = 1.5f;
+            foreach (Letter letter in Find.LetterStack.LettersListForReading.ToList())
+            {
+                Find.LetterStack.RemoveLetter(letter);
+            }
+            Find.Selector.ClearSelection();
+            Find.Selector.Select(hana, playSound: false);
+            CameraJumper.TryJump(new GlobalTargetInfo(hana), CameraJumper.MovementMode.Cut);
+            if (missingLeg != null)
+            {
+                Log.Message(P + "the missing leg's tooltip: " + Tip(missingLeg, hana).Replace("\n", " / "));
+            }
+            return hana;
+        }
+
+        // A healed scar, from an attack with the given damage and weapon.
+        private static void Scar(Pawn pawn, BodyPartRecord part, string injury, DamageDef damage, Pawn attacker, ThingDef weapon)
+        {
+            Hediff_Injury scar = (Hediff_Injury)HediffMaker.MakeHediff(HediffDef.Named(injury), pawn, part);
+            scar.Severity = 4f;
+            pawn.health.AddHediff(scar, part, new DamageInfo(damage, 4f, 0f, -1f, attacker, part, weapon, weaponQuality: QualityCategory.Good));
+            scar.TryGetComp<HediffComp_GetsPermanent>().IsPermanent = true;
         }
 
         // ----- load: the colony main saved, with the mod

@@ -53,8 +53,12 @@ die() {
 usage() {
   cat <<EOF
 usage: Tests/InGame/run.sh [--headless] [--shots DIR] [--config NAME ...]
+       Tests/InGame/run.sh --preview DIR [--mouse X,Y] [--config NAME]
   --headless     start the game with no window
   --shots DIR    save screenshots of the settings page, from each configuration's main scenario, in DIR/<config>/
+  --preview DIR  instead of the tests, stage the scene for the Workshop preview and save a screenshot of it in
+                 DIR/<config>/ (core unless --config names another); with --mouse, a second one with the mouse at X,Y
+                 (in the first one's pixels, from its top left), to show a tooltip
   --config NAME  run only this configuration; give it again for more. NAME is core (no expansion), all, or one of:
                  $DLCS (that expansion alone). By default all seven run.
 EOF
@@ -63,14 +67,25 @@ EOF
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 window_arg=()
+screen_width=1280 screen_height=800
 shots_dir=
+preview=0
+mouse=
 configs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --headless) window_arg=(-Headless) ;;
-    --shots)
-      [ -n "${2:-}" ] || { usage >&2; die "--shots needs a folder"; }
+    --shots | --preview)
+      [ -n "${2:-}" ] || { usage >&2; die "$1 needs a folder"; }
+      if [ "$1" = --preview ]; then
+        preview=1
+      fi
       shots_dir=$2
+      shift
+      ;;
+    --mouse)
+      case "${2:-}" in [0-9]*,[0-9]*) ;; *) usage >&2; die "--mouse needs X,Y" ;; esac
+      mouse=$2
       shift
       ;;
     --config)
@@ -86,6 +101,17 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ "$preview" = 1 ]; then
+  [ ${#window_arg[@]} -eq 0 ] || die "--preview needs the game's window: leave out --headless"
+  [ ${#configs[@]} -le 1 ] || die "--preview takes one configuration"
+  [ ${#configs[@]} -eq 1 ] || configs=(core)
+  SCENARIOS=(preview)
+  # Room for the tests' layout, 1280 x 800, drawn half as large again, at the scale the harness sets, so the tooltip
+  # reads in the preview image.
+  screen_width=1920 screen_height=1200
+elif [ -n "$mouse" ]; then
+  die "--mouse goes with --preview"
+fi
 if [ ${#configs[@]} -eq 0 ]; then
   read -r -a configs <<<"$ALL_CONFIGS"
 fi
@@ -238,16 +264,16 @@ cp "$ROOT/Tests/InGame/Plain/bin/OWTestPlain.dll" "$PLAIN_COPY/Assemblies/"
 cp -RH "$HARMONY_DIR" "$HARMONY_COPY"
 rm -f "$HARMONY_COPY/About/PublishedFileId.txt"
 
-# Before each launch: a 1280 x 800 window, muted, still running when it isn't the front window, no learning helper, and
-# dev mode, as Less Rebuff's tests set them.
+# Before each launch: a 1280 x 800 window (1920 x 1200 for --preview), muted, still running when it isn't the front
+# window, no learning helper, and dev mode, as Less Rebuff's tests set them.
 write_prefs() {
   mkdir -p "$SAVEDATA/Config"
-  cat >"$SAVEDATA/Config/Prefs.xml" <<'EOF'
+  cat >"$SAVEDATA/Config/Prefs.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <PrefsData>
   <volumeMaster>0</volumeMaster>
-  <screenWidth>1280</screenWidth>
-  <screenHeight>800</screenHeight>
+  <screenWidth>$screen_width</screenWidth>
+  <screenHeight>$screen_height</screenHeight>
   <uiScale>1</uiScale>
   <ignoreSystemScaling>True</ignoreSystemScaling>
   <adaptiveTrainingEnabled>False</adaptiveTrainingEnabled>
@@ -327,11 +353,14 @@ for config in "${configs[@]}"; do
     write_mods_config "$dlcs" "$mods"
     # main starts a quick-test colony; the others start at the main menu, where a test mod loads the saved colony.
     start_arg=()
-    if [ "$scenario" = main ]; then
+    if [ "$scenario" = main ] || [ "$scenario" = preview ]; then
       start_arg=(-quicktest)
       if [ -n "$shots_dir" ]; then
         mkdir -p "$shots_dir/$config"
         start_arg+=(-owtestshots="$shots_dir/$config")
+      fi
+      if [ -n "$mouse" ]; then
+        start_arg+=(-owpreviewmouse="$mouse")
       fi
     fi
     parent=$(builds_on "$scenario")

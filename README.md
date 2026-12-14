@@ -63,6 +63,8 @@ It mirrors the `Old Wounds` folder into `Mods/OldWounds` (`-p:RimWorldModFolderN
 
 `About/Manifest.xml` tells mod managers, such as Fluffy's Mod Manager, the mod's version and where to check for a newer one; the game itself doesn't read it. For a new version, change its `version` together with `modVersion` in `About/About.xml`.
 
+`About/Preview.png` is the image the game's mod list and the Steam Workshop show. It is made from a scene in the game, as [Tests/InGame/README.md](Tests/InGame/README.md#the-workshop-preview) explains.
+
 ## Tests
 
 The in-game tests run the mod in RimWorld itself, with no expansion, with all five, and with each alone: see [Tests/InGame/README.md](Tests/InGame/README.md).
