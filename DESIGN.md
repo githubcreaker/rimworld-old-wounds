@@ -257,7 +257,7 @@ job) wins over a broad outer one (a bill).
    Otherwise it shows the saved cause, once:
 
    > Cause: Vex (pirate gunner, Red Fang Band), with revolver (good)
-   > 12th of Septober, 5502 (1 year, 3 days ago) · age 34 · at New Hope
+   > 12th of Septober, 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope
 
    The weapon is left out where the injury's own label already names it
    ("Gunshot (revolver)"). With the debug view on, the block goes before
@@ -272,6 +272,33 @@ job) wins over a broad outer one (a bill).
 
 2. **Row click** is vanilla's: jump to the Log tab while the entry is alive.
    There is no history view, since there is no history.
+
+3. **Settings** (Options > Mod options) decide how the time line reads:
+   which of its three parts it shows (when, the age then, where), in what
+   order, and what goes between them, by default the translation's " · ".
+   The "when" part is the date with the time since, the time since with the
+   date, the date only or the time since only, kept as one part so its
+   brackets stay with it. The time since gives the two largest units, as
+   vanilla writes periods, or the largest only; under an hour it is "just
+   now", where vanilla would write "0 hours". "On record for" follows the
+   time since. The line's first letter is made a capital, whichever part
+   comes first.
+
+   The settings are display only: a cause keeps raw ticks, the longitude and
+   the age (section 4.3), and the line is built from them when drawn, so a
+   change applies to every wound at once, old ones included, and nothing
+   about it is saved with a game. They're kept in RimWorld's Config folder.
+   The separator is saved in brackets, since the game reads XML without its
+   whitespace, which would empty a separator of spaces.
+
+   The page offers switches, arrows and a separator field, not a free-form
+   template such as `{DATE} ({AGO} ago) · age {AGE}`, for three reasons.
+   Each part is a translated phrase with its own word order ("{PERIOD} ago"
+   is "vor {PERIOD}" in German), which a template typed in one language
+   would break in another. A part with nothing to show, such as the place of
+   a pawn hurt off any map, would leave a template's separator dangling,
+   unless it had a syntax for optional parts. And a mistyped token would
+   break the tooltip, while a list of parts can't be set wrong.
 
 Compact Hediffs calls `Hediff.GetTooltip` per hediff, so the block shows
 there too. Nice Health Tab is unverified.
@@ -347,8 +374,8 @@ vanilla's fields at draw time:
    outcomes, generated pawns and exposure.
 2. **More attribution:** rituals, refugees and quests, disease inference,
    Anomaly entities and duplicated pawns.
-3. **Extras:** settings, translations, coexistence with "Who shot my leg
-   off?".
+3. **Extras:** settings (the time line's are built: section 4.5),
+   translations, coexistence with "Who shot my leg off?".
 
 ## 6. Testing
 
@@ -443,6 +470,8 @@ Workshop itself, and check the package id, before publishing.
 6. The merged hit's vanilla sentence is not passed on to the receiver
    (section 4.4). The merge's own capture covers it.
 7. Existing saves get "On record for <period>", not a date (section 4.7).
+8. The time line's settings are switches, an order and a separator, not a
+   free-form template (section 4.5).
 
 ## 10. First release
 
@@ -459,6 +488,9 @@ Departures from the proposal above, each now described where it applies:
   phase 2 (4.6).
 - Existing saves show "On record for", not a date (4.7).
 - Not built yet: coexistence with "Who shot my leg off?" (phase 3).
+
+Since then, the time line's settings (4.5), from phase 3. A wound less than
+an hour old now reads "just now", not "0 hours ago".
 
 ## Appendix A: review disposition
 

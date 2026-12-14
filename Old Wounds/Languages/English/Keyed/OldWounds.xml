@@ -31,9 +31,15 @@
 	<OldWounds.Unrecorded>not recorded</OldWounds.Unrecorded>
 	<OldWounds.UnrecordedDamage>not recorded ({DAMAGE})</OldWounds.UnrecordedDamage>
 
-	<!-- When and where: {DATE} as the game writes a date, {PERIOD} how long ago, such as "1 year, 2 quadrums". The parts
-	     are joined with OldWounds.Separator. -->
-	<OldWounds.DateAgo>{DATE} ({PERIOD} ago)</OldWounds.DateAgo>
+	<!-- When and where, as the settings page arranges it. {DATE} is as the game writes a date, {SINCE} how long ago, as
+	     OldWounds.Ago or OldWounds.JustNow below. The parts are joined with OldWounds.Separator, unless the player sets
+	     their own, and the line's first letter is made a capital. -->
+	<OldWounds.DateAndSince>{DATE} ({SINCE})</OldWounds.DateAndSince>
+	<OldWounds.SinceAndDate>{SINCE} ({DATE})</OldWounds.SinceAndDate>
+	<!-- {PERIOD} as the game writes a period, such as "1 year, 2 quadrums", or "1 year". -->
+	<OldWounds.Ago>{PERIOD} ago</OldWounds.Ago>
+	<!-- Less than an hour ago. -->
+	<OldWounds.JustNow>just now</OldWounds.JustNow>
 	<OldWounds.Age>age {AGE}</OldWounds.Age>
 	<OldWounds.Place>at {PLACE}</OldWounds.Place>
 	<OldWounds.Separator> · </OldWounds.Separator>
@@ -43,7 +49,39 @@
 	<OldWounds.MergedOnce>Made worse since: {CAUSE}</OldWounds.MergedOnce>
 	<OldWounds.MergedMany>Made worse {COUNT} times since, the last: {CAUSE}</OldWounds.MergedMany>
 
-	<!-- A wound from before the mod was added, when the game knows only how long it has had it. -->
+	<!-- A wound from before the mod was added, when the game knows only how long it has had it. {PERIOD} as above, or
+	     OldWounds.LessThanAnHour. -->
 	<OldWounds.OnRecord>On record for {PERIOD}</OldWounds.OnRecord>
+	<OldWounds.LessThanAnHour>less than an hour</OldWounds.LessThanAnHour>
+
+	<!-- The settings page, in Options > Mod options. -->
+	<OldWounds.Settings.Intro>Each wound's tooltip says, under its cause, when and where it happened. Choose what that line shows and in what order. A change applies at once to every wound, including those already recorded.</OldWounds.Settings.Intro>
+	<OldWounds.Settings.Time>When</OldWounds.Settings.Time>
+	<OldWounds.Settings.Age>Age then</OldWounds.Settings.Age>
+	<OldWounds.Settings.Place>Where</OldWounds.Settings.Place>
+	<OldWounds.Settings.DateAndSince>Date (time since)</OldWounds.Settings.DateAndSince>
+	<OldWounds.Settings.SinceAndDate>Time since (date)</OldWounds.Settings.SinceAndDate>
+	<OldWounds.Settings.DateOnly>Date only</OldWounds.Settings.DateOnly>
+	<OldWounds.Settings.SinceOnly>Time since only</OldWounds.Settings.SinceOnly>
+	<OldWounds.Settings.MoveUp>Move up</OldWounds.Settings.MoveUp>
+	<OldWounds.Settings.MoveDown>Move down</OldWounds.Settings.MoveDown>
+	<!-- How precisely the line says how long ago. {EXAMPLE} is a period as the game writes it, such as "1 year, 2
+	     quadrums". -->
+	<OldWounds.Settings.Precision>Time since:</OldWounds.Settings.Precision>
+	<OldWounds.Settings.TwoUnits>Two units, as "{EXAMPLE}"</OldWounds.Settings.TwoUnits>
+	<OldWounds.Settings.OneUnit>Largest unit only, as "{EXAMPLE}"</OldWounds.Settings.OneUnit>
+	<OldWounds.Settings.Separator>Between parts:</OldWounds.Settings.Separator>
+	<OldWounds.Settings.SeparatorTip>What goes between the parts. Spaces count: put them around it to keep the parts apart.</OldWounds.Settings.SeparatorTip>
+	<OldWounds.Settings.SeparatorDefault>Default</OldWounds.Settings.SeparatorDefault>
+	<OldWounds.Settings.SeparatorDefaultTip>Use the separator that comes with the language.</OldWounds.Settings.SeparatorDefaultTip>
+	<OldWounds.Settings.Preview>Preview</OldWounds.Settings.Preview>
+	<OldWounds.Settings.PreviewOld>A wound from a while back:</OldWounds.Settings.PreviewOld>
+	<OldWounds.Settings.PreviewFresh>A wound from moments ago:</OldWounds.Settings.PreviewFresh>
+	<OldWounds.Settings.PreviewBeforeMod>A wound from before Old Wounds was added:</OldWounds.Settings.PreviewBeforeMod>
+	<!-- In the preview, where the settings leave the line out. -->
+	<OldWounds.Settings.NoLine>(no line)</OldWounds.Settings.NoLine>
+	<!-- The place the preview's example wound happened at. -->
+	<OldWounds.Settings.SamplePlace>New Hope</OldWounds.Settings.SamplePlace>
+	<OldWounds.Settings.Reset>Reset to defaults</OldWounds.Settings.Reset>
 
 </LanguageData>

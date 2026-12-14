@@ -56,9 +56,10 @@ namespace OldWounds
                 // Saved before the mod: the game knows only when it added the wound, which for a pawn it made is when it
                 // made the pawn, so this says how long it has been on record, not when it happened.
                 int ticks = Find.TickManager.TicksGame - hediff.tickAdded;
-                if (ticks >= 0)
+                string onRecord = ticks >= 0 ? TimeLine.OnRecord(TimeLine.Settings, ticks) : null;
+                if (onRecord != null)
                 {
-                    lines.Add("OldWounds.OnRecord".Translate(ticks.ToStringTicksToPeriodVerbose().Named("PERIOD")).ToString());
+                    lines.Add(onRecord);
                 }
             }
             if (lines.Count == 0)
@@ -170,7 +171,7 @@ namespace OldWounds
             return cause.bodyWeapon;
         }
 
-        /// <summary>The date, how long ago, the age and the place, joined: the date and age only where known.</summary>
+        /// <summary>When and where, as the settings have it (<see cref="TimeLine"/>), or null for nothing.</summary>
         internal static string WhenLine(WoundCause cause)
         {
             if (cause.tick < 0 || Find.TickManager == null)
@@ -184,18 +185,7 @@ namespace OldWounds
                 cause.cachedDate = GenDate.DateFullStringAt(cause.absTick, location);
             }
             int ago = Mathf.Max(0, Find.TickManager.TicksGame - cause.tick);
-            string separator = "OldWounds.Separator".Translate();
-            StringBuilder line = new StringBuilder();
-            line.Append("OldWounds.DateAgo".Translate(cause.cachedDate.Named("DATE"), ago.ToStringTicksToPeriodVerbose().Named("PERIOD")));
-            if (cause.age >= 0)
-            {
-                line.Append(separator).Append("OldWounds.Age".Translate(cause.age.Named("AGE")));
-            }
-            if (!cause.place.NullOrEmpty())
-            {
-                line.Append(separator).Append("OldWounds.Place".Translate(cause.place.Named("PLACE")));
-            }
-            return line.ToString();
+            return TimeLine.Format(TimeLine.Settings, cause.cachedDate, ago, cause.age, cause.place);
         }
 
         /// <summary>Drops what was cached for another language, as after the player changes it.</summary>

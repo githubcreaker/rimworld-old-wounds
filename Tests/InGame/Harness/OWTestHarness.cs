@@ -3,18 +3,22 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
 using RimWorld.Planet;
+using UnityEngine;
 using Verse;
+using EngineInput = UnityEngine.InputSystem.InputSystem;
+using EngineMouse = UnityEngine.InputSystem.Mouse;
 
 namespace OWTest
 {
     /// <summary>
     /// In-game tests for Old Wounds (see Tests/InGame/README.md). Inert unless the game is started with -owtest=main, load
     /// or reinstall. main starts a quick-test colony, wounds test pawns in each way the mod records, checks the causes
-    /// and the tooltips, and saves the colony. load loads that colony and checks that every cause came back as saved.
+    /// and the tooltips, saves the colony, then checks the time line's settings and clicks the settings page. load loads that colony and checks that every cause came back as saved.
     /// reinstall loads the colony that the loader without the mod (Tests/InGame/Plain) saved again, and checks the
     /// fallback for wounds saved without the mod. Each check is logged as "[OWTEST] PASS ..." or, as a warning,
     /// "[OWTEST] FAIL ...", then one "[OWTEST] RESULT" line, and the game quits.
@@ -33,9 +37,20 @@ namespace OWTest
             "OldWounds.AttackerDetails", "OldWounds.AttackerWithWeapon", "OldWounds.UnseenAttacker", "OldWounds.OperationBy",
             "OldWounds.Operation", "OldWounds.FailedOperationBy", "OldWounds.FailedOperation", "OldWounds.ExtremeCold",
             "OldWounds.ExtremeHeat", "OldWounds.BurningGroundOf", "OldWounds.BurningGround", "OldWounds.Vacuum",
-            "OldWounds.PreExisting", "OldWounds.Unrecorded", "OldWounds.UnrecordedDamage", "OldWounds.DateAgo", "OldWounds.Age",
-            "OldWounds.Place", "OldWounds.Separator", "OldWounds.MergedOnce", "OldWounds.MergedMany", "OldWounds.OnRecord",
+            "OldWounds.PreExisting", "OldWounds.Unrecorded", "OldWounds.UnrecordedDamage", "OldWounds.DateAndSince",
+            "OldWounds.SinceAndDate", "OldWounds.Ago", "OldWounds.JustNow", "OldWounds.Age", "OldWounds.Place", "OldWounds.Separator",
+            "OldWounds.MergedOnce", "OldWounds.MergedMany", "OldWounds.OnRecord", "OldWounds.LessThanAnHour",
+            "OldWounds.Settings.Intro", "OldWounds.Settings.Time", "OldWounds.Settings.Age", "OldWounds.Settings.Place",
+            "OldWounds.Settings.DateAndSince", "OldWounds.Settings.SinceAndDate", "OldWounds.Settings.DateOnly",
+            "OldWounds.Settings.SinceOnly", "OldWounds.Settings.MoveUp", "OldWounds.Settings.MoveDown", "OldWounds.Settings.Precision",
+            "OldWounds.Settings.TwoUnits", "OldWounds.Settings.OneUnit", "OldWounds.Settings.Separator",
+            "OldWounds.Settings.SeparatorTip", "OldWounds.Settings.SeparatorDefault", "OldWounds.Settings.SeparatorDefaultTip", "OldWounds.Settings.Preview",
+            "OldWounds.Settings.PreviewOld", "OldWounds.Settings.PreviewFresh", "OldWounds.Settings.PreviewBeforeMod",
+            "OldWounds.Settings.NoLine", "OldWounds.Settings.SamplePlace", "OldWounds.Settings.Reset",
         };
+
+        // Dialog_ModSettings gives the mod its window's contents below a 40 high title, inside the window's margin.
+        private static readonly Vector2 PageOffset = new Vector2(Window.StandardMargin, Window.StandardMargin + 40f);
 
         // The methods the mod patches.
         private static readonly (Type type, string method)[] Patched =
@@ -48,15 +63,26 @@ namespace OWTest
 
         private readonly bool active;
         private readonly string scenario;
+        // With -headless the game draws no window, so the settings page can't be checked.
+        private readonly bool headless;
         private int step;
         private int frames;
         private int checks;
         private int failures;
         private int errorsBefore;
+        // The settings page's clicks, after main's checks.
+        private Dialog_ModSettings dialog;
+        private SynchronizationContext mainThread;
+        private PageClick[] clicks;
+        private int clickIndex;
+        private int clickPhase;
+        private Vector2 clickAt;
+        private string shots;
 
         public OWTestComponent(Game game)
         {
             active = GenCommandLine.TryGetCommandLineArg("owtest", out scenario) && Scenarios.Contains(scenario);
+            headless = GenCommandLine.CommandLineArgPassed("headless");
         }
 
         private static string ExpectFile => Path.Combine(GenFilePaths.SaveDataFolderPath, "owtest-expect.txt");
@@ -90,7 +116,18 @@ namespace OWTest
                         {
                             case "main":
                                 MainChecks();
-                                break;
+                                if (headless)
+                                {
+                                    Log.Message(P + "SKIP the settings page: with -headless the game draws no window");
+                                    break;
+                                }
+                                // Then the settings page, over the next frames.
+                                GenCommandLine.TryGetCommandLineArg("owtestshots", out shots);
+                                dialog = new Dialog_ModSettings(LoadedModManager.GetMod<OldWoundsMod>());
+                                Find.WindowStack.Add(dialog);
+                                frames = 0;
+                                step = 1;
+                                return;
                             case "load":
                                 LoadChecks();
                                 break;
@@ -98,6 +135,51 @@ namespace OWTest
                                 ReinstallChecks();
                                 break;
                         }
+                        Finish(null);
+                        return;
+                    case 1:
+                        // A screenshot of the page, for a person to look at, with -owtestshots=<folder>.
+                        if (++frames == 20 && shots != null)
+                        {
+                            Shot("settings-page.png");
+                        }
+                        if (frames < 30)
+                        {
+                            return;
+                        }
+                        PageChecks();
+                        clicks = PageClicks();
+                        clickIndex = clickPhase = 0;
+                        mainThread = SynchronizationContext.Current;
+                        step = 2;
+                        return;
+                    case 2:
+                        if (!ClickStep())
+                        {
+                            return;
+                        }
+                        // The mouse leaves the window, then the window closes, which writes the settings.
+                        mainThread?.Post(_ => EngineInput.QueueMouseMove(new Vector2(-1f, -1f)), null);
+                        frames = 0;
+                        step = 3;
+                        return;
+                    case 3:
+                        if (++frames < 3)
+                        {
+                            return;
+                        }
+                        dialog.Close(doCloseSound: false);
+                        frames = 0;
+                        step = 4;
+                        return;
+                    case 4:
+                        if (++frames < 3)
+                        {
+                            return;
+                        }
+                        OldWoundsMod mod = LoadedModManager.GetMod<OldWoundsMod>();
+                        Check(!Find.WindowStack.IsOpen(dialog) && File.Exists(SettingsFile(mod)) && ReadSettings(mod).IsDefault,
+                            "closing the page writes the settings, as the clicks left them");
                         Finish(null);
                         return;
                     case 10:
@@ -201,8 +283,8 @@ namespace OWTest
             string tip = Tip(missingArm, bob);
             Check(tip.Contains("Cause: Vex (") && tip.Contains(enemy.Name) && tip.Contains("with " + rifle.label + " (good)"),
                 "the missing arm's tooltip names Vex, the faction and the good assault rifle", tip);
-            Check(tip.Contains(expectedDate) && tip.Contains("age " + bob.ageTracker.AgeBiologicalYears) && tip.Contains("at " + place),
-                "the missing arm's tooltip gives the date, Bob's age and the place", tip);
+            Check(tip.Contains(expectedDate + " (just now) · age " + bob.ageTracker.AgeBiologicalYears + " · at " + place),
+                "the missing arm's tooltip gives the date, just now, Bob's age and the place, as the mod ships", tip);
             Check(CountOf(tip, "Cause:") == 1, "the missing arm's tooltip has one cause line", tip);
             string debugTip = Strip(missingArm.GetTooltip(bob, true));
             string debug = Strip(missingArm.DebugString()).TrimEndNewlines().TrimEnd();
@@ -248,6 +330,11 @@ namespace OWTest
                 "each wound from it records Mara's failed operation", string.Join("; ", fromFailure.Select(Describe)));
             tip = fromFailure.Count > 0 ? Tip(fromFailure[0], ann) : "";
             Check(tip.Contains("Cause: failed operation by Mara: "), "their tooltip says the operation failed", tip);
+            if (ann.Dead)
+            {
+                // The game's failed operations can kill: a stab to the torso can reach the heart.
+                Log.Message(P + "Ann died of the failed operation, as a patient can");
+            }
 
             // Merges (section 6, test 3): two burns on one leg, from Vex then Zed, are one wound.
             Pawn cal = MakeColonist("Cal", map);
@@ -336,6 +423,9 @@ namespace OWTest
             // Anomaly: an attacker the player can't see stays unseen.
             UnseenChecks(enemy, dee);
 
+            // The time line's settings, on plain values and on Cal's merged burn.
+            SettingsChecks(map, place);
+
             // The colony is saved, with what load must find again.
             SaveColony(map);
         }
@@ -347,7 +437,8 @@ namespace OWTest
             {
                 Pawn p = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
                     canGeneratePawnRelations: false, fixedBiologicalAge: 75f, fixedChronologicalAge: 80f));
-                if (p.health.hediffSet.hediffs.Any(h => h is Hediff_Injury || h is Hediff_MissingPart))
+                // A wound that gets a cause: a missing part under an added one, as a peg leg's, gets none (DESIGN.md, 4.4).
+                if (p.health.hediffSet.hediffs.Any(h => h is Hediff_Injury || (h is Hediff_MissingPart && Cause(h) != null)))
                 {
                     old = p;
                 }
@@ -361,10 +452,10 @@ namespace OWTest
                 return;
             }
             List<Hediff> wounds = old.health.hediffSet.hediffs.Where(h => h is Hediff_Injury || (h is Hediff_MissingPart && Cause(h) != null)).ToList();
-            Check(wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting && c.Tick < 0),
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting && c.Tick < 0),
                 "each wound the pawn was made with is recorded as older than the pawn's arrival, with no time", string.Join("; ", wounds.Select(Describe)));
-            string tip = Tip(wounds[0], old);
-            Check(tip.Contains("Cause: unknown, from before " + old.LabelShort + " was first seen") && !tip.Contains(" ago)"),
+            string tip = wounds.Count > 0 ? Tip(wounds[0], old) : "";
+            Check(tip.Contains("Cause: unknown, from before " + old.LabelShort + " was first seen") && !HasTimeSince(tip),
                 "its tooltip says the cause is unknown, without a date", tip);
             Find.WorldPawns.PassToWorld(old, PawnDiscardDecideMode.Discard);
         }
@@ -428,6 +519,331 @@ namespace OWTest
             Check(!text.Contains("OWTest.OWTestComponent"), "the save names no class of the harness");
         }
 
+        // ----- main: the time line's settings
+
+        private void SettingsChecks(Map map, string place)
+        {
+            OldWoundsSettings live = OldWoundsMod.Settings;
+            Check(live != null && live.IsDefault, "the time line's settings start as the mod ships them");
+
+            // On plain values: the preview's example wound, from 1 year, 2 quadrums, 3 days and 5 hours ago.
+            string date = GenDate.DateFullStringAt(SettingsWindow.SampleAbsTicks, Vector2.zero);
+            int ago = SettingsWindow.SampleTicksAgo;
+            Check(date == "12th of Septober, 5502" && ago.ToStringTicksToPeriodVerbose() == "1 year, 2 quadrums", "the example wound is from the 12th of Septober, 5502, a year and two quadrums ago",
+                date + "; " + ago.ToStringTicksToPeriodVerbose());
+            OldWoundsSettings s = new OldWoundsSettings();
+            Expect(s, date, ago, 34, "Hope", date + " (1 year, 2 quadrums ago) · age 34 · at Hope", "as the mod ships");
+            Expect(s, date, 600, 34, "Hope", date + " (just now) · age 34 · at Hope", "under an hour ago, as the mod ships");
+            Expect(s, date, ago, -1, null, date + " (1 year, 2 quadrums ago)", "with no age or place known");
+            s.timeStyle = TimeStyle.SinceAndDate;
+            Expect(s, date, ago, 34, "Hope", "1 year, 2 quadrums ago (" + date + ") · age 34 · at Hope", "time since (date)");
+            s.timeStyle = TimeStyle.DateOnly;
+            Expect(s, date, ago, 34, "Hope", date + " · age 34 · at Hope", "date only");
+            s.timeStyle = TimeStyle.SinceOnly;
+            Expect(s, date, ago, 34, "Hope", "1 year, 2 quadrums ago · age 34 · at Hope", "time since only");
+            Expect(s, date, 600, 34, "Hope", "Just now · age 34 · at Hope", "time since only, under an hour ago, which starts the line with a capital");
+            s.precision = SincePrecision.OneUnit;
+            Expect(s, date, ago, 34, "Hope", "1 year ago · age 34 · at Hope", "the largest unit only");
+            int days = 3 * GenDate.TicksPerDay + 5 * GenDate.TicksPerHour;
+            Expect(s, date, days, -1, null, "3 days ago", "the largest unit only, of 3 days and 5 hours");
+            Expect(s, date, 5 * GenDate.TicksPerHour + 400, -1, null, "5 hours ago", "the largest unit only, of 5 hours");
+            s.precision = SincePrecision.TwoUnits;
+            Expect(s, date, days, -1, null, "3 days, 5 hours ago", "two units, of 3 days and 5 hours");
+
+            s.Reset();
+            Check(s.IsDefault, "Reset puts every setting back");
+            s.Move(2, -1);
+            s.Move(0, 1);
+            Check(s.order.SequenceEqual(new[] { TimeLinePart.Place, TimeLinePart.Time, TimeLinePart.Age }), "the parts move up and down", string.Join(", ", s.order));
+            s.Move(0, -1);
+            s.Move(2, 1);
+            s.Move(5, -1);
+            Check(s.order.SequenceEqual(new[] { TimeLinePart.Place, TimeLinePart.Time, TimeLinePart.Age }), "a part can't move past either end", string.Join(", ", s.order));
+            s.separator = " | ";
+            Expect(s, date, ago, 34, "Hope", "At Hope | " + date + " (1 year, 2 quadrums ago) | age 34", "in another order, with another separator");
+            s.SetShown(TimeLinePart.Time, false);
+            Expect(s, date, ago, 34, "Hope", "At Hope | age 34", "without the time");
+            Expect(s, date, ago, 34, null, "Age 34", "without the time, at no known place");
+            s.SetShown(TimeLinePart.Age, false);
+            s.SetShown(TimeLinePart.Place, false);
+            Expect(s, date, ago, 34, "Hope", null, "with every part off");
+
+            s.Reset();
+            Check(TimeLine.OnRecord(s, ago) == "On record for 1 year, 2 quadrums", "a wound from before the mod is on record for its time, as the mod ships", TimeLine.OnRecord(s, ago));
+            Check(TimeLine.OnRecord(s, 100) == "On record for less than an hour", "and for less than an hour", TimeLine.OnRecord(s, 100));
+            s.precision = SincePrecision.OneUnit;
+            Check(TimeLine.OnRecord(s, ago) == "On record for 1 year", "and to the largest unit only", TimeLine.OnRecord(s, ago));
+            s.timeStyle = TimeStyle.DateOnly;
+            Check(TimeLine.OnRecord(s, ago) == null, "with date only, there is no time on record to give");
+            s.timeStyle = TimeStyle.SinceOnly;
+            s.showTime = false;
+            Check(TimeLine.OnRecord(s, ago) == null, "with the time off, nor then");
+
+            // On a wound: Cal's merged burn has two time lines, which both follow the settings.
+            Pawn cal = TestPawn(map, "Cal");
+            Hediff burn = cal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && Cause(h)?.Merges == 1);
+            Check(burn != null, "Cal still has the merged burn");
+            if (burn != null && live != null)
+            {
+                try
+                {
+                    live.order = new List<TimeLinePart> { TimeLinePart.Place, TimeLinePart.Time, TimeLinePart.Age };
+                    live.timeStyle = TimeStyle.SinceOnly;
+                    live.showAge = false;
+                    live.separator = " | ";
+                    string tip = Tip(burn, cal);
+                    // Whole lines: a faction's name, as "The Savage Tigers", can hold "age ".
+                    string[] lines = tip.Split('\n').Select(l => l.Trim()).ToArray();
+                    Check(lines.Count(l => l == "At " + place + " | just now") == 2 && !lines.Any(l => l.Contains(" · ")),
+                        "with the settings changed, both of the merged burn's time lines follow them at once", tip);
+                    live.showTime = live.showPlace = false;
+                    tip = Tip(burn, cal);
+                    // The cause, then what made it worse, and nothing after.
+                    lines = tip.Split('\n').Select(l => l.Trim()).ToArray();
+                    int cause = Array.FindIndex(lines, l => l.StartsWith("Cause: Vex (", StringComparison.Ordinal));
+                    Check(cause >= 0 && cause + 1 < lines.Length && lines[cause + 1].StartsWith("Made worse since: Zed (", StringComparison.Ordinal)
+                        && lines.Skip(cause + 2).All(l => l.Length == 0),
+                        "with every part off, the causes stay and the time lines go", tip);
+                }
+                finally
+                {
+                    live.Reset();
+                }
+            }
+
+            // The settings file: written and read again as the game does at startup.
+            OldWoundsMod mod = LoadedModManager.GetMod<OldWoundsMod>();
+            if (live == null || mod == null)
+            {
+                return;
+            }
+            try
+            {
+                live.order = new List<TimeLinePart> { TimeLinePart.Place, TimeLinePart.Age, TimeLinePart.Time };
+                live.showAge = false;
+                live.timeStyle = TimeStyle.SinceAndDate;
+                live.precision = SincePrecision.OneUnit;
+                foreach (string separator in new[] { " / ", "  ", "[x]", "" })
+                {
+                    live.separator = separator;
+                    mod.WriteSettings();
+                    OldWoundsSettings read = ReadSettings(mod);
+                    Check(Same(read, live), "the settings come back from their file, with the separator \"" + separator + "\"", Show(read) + " / " + Show(live));
+                }
+                live.Reset();
+                mod.WriteSettings();
+                OldWoundsSettings defaults = ReadSettings(mod);
+                Check(defaults.IsDefault && defaults.separator == null, "settings as the mod ships them come back so, following the language's separator", Show(defaults));
+
+                // A file another version wrote: a part twice, one missing, and a separator without the brackets.
+                string path = SettingsFile(mod);
+                File.WriteAllText(path, "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<SettingsBlock>\n  <ModSettings Class=\"OldWounds.OldWoundsSettings\">\n"
+                    + "    <order><li>Place</li><li>Place</li></order>\n    <separator>plain</separator>\n  </ModSettings>\n</SettingsBlock>\n");
+                OldWoundsSettings odd = ReadSettings(mod);
+                Check(odd.order.SequenceEqual(new[] { TimeLinePart.Place, TimeLinePart.Time, TimeLinePart.Age }) && odd.separator == "plain",
+                    "a file with a part twice and one missing gives each part once, and takes a separator without brackets as it is", Show(odd));
+            }
+            finally
+            {
+                live.Reset();
+                mod.WriteSettings();
+            }
+        }
+
+        private void Expect(OldWoundsSettings s, string date, int ago, int age, string place, string expected, string what)
+        {
+            string line = TimeLine.Format(s, date, ago, age, place);
+            Check(line == expected, "the time line reads right: " + what, (line ?? "null") + " / expected " + (expected ?? "null"));
+        }
+
+        private static string SettingsFile(OldWoundsMod mod) =>
+            Path.Combine(GenFilePaths.ConfigFolderPath, GenText.SanitizeFilename("Mod_" + mod.Content.FolderName + "_" + nameof(OldWoundsMod) + ".xml"));
+
+        // As the game reads them when it makes the mod.
+        private static OldWoundsSettings ReadSettings(OldWoundsMod mod) => LoadedModManager.ReadModSettings<OldWoundsSettings>(mod.Content.FolderName, nameof(OldWoundsMod));
+
+        private static bool Same(OldWoundsSettings a, OldWoundsSettings b) => Show(a) == Show(b);
+
+        private static string Show(OldWoundsSettings s) =>
+            string.Join(",", s.order) + " time=" + s.showTime + " age=" + s.showAge + " place=" + s.showPlace + " " + s.timeStyle + " " + s.precision
+            + " separator=" + (s.separator == null ? "null" : "\"" + s.separator + "\"");
+
+        // The page as the open window drew it last.
+        private void PageChecks()
+        {
+            Check(Find.WindowStack.IsOpen(dialog), "the settings window opened and stayed open for 30 frames");
+            Vector2 size = SettingsWindow.LastSize;
+            Check(SettingsWindow.LastHeight > 0f && SettingsWindow.LastHeight <= size.y, "the page fits its window",
+                "used " + SettingsWindow.LastHeight + " of " + size.y);
+            List<string> outside = SettingsWindow.LastControls.Where(c => c.Value.xMin < 0f || c.Value.yMin < 0f || c.Value.xMax > size.x || c.Value.yMax > size.y)
+                .Select(c => c.Key).ToList();
+            Check(SettingsWindow.LastControls.Count == 14 && outside.Count == 0, "the page's 14 controls are inside it",
+                SettingsWindow.LastControls.Count + " controls; outside: " + string.Join(", ", outside));
+            string date = GenDate.DateFullStringAt(SettingsWindow.SampleAbsTicks, Vector2.zero);
+            string[] expected =
+            {
+                date + " (1 year, 2 quadrums ago) · age 34 · at New Hope", date + " (just now) · age 34 · at New Hope", "On record for 1 year, 2 quadrums",
+            };
+            Check(SettingsWindow.LastPreview.SequenceEqual(expected), "the preview shows the example wounds as the mod ships",
+                string.Join(" / ", SettingsWindow.LastPreview));
+        }
+
+        private sealed class PageClick
+        {
+            internal string control;
+            internal string what;
+            // Null when the click did what it should, else what is wrong.
+            internal Func<string> verify;
+            // A screenshot to take after it, with -owtestshots.
+            internal string shot;
+        }
+
+        private PageClick[] PageClicks()
+        {
+            OldWoundsSettings s = OldWoundsMod.Settings;
+            string date = GenDate.DateFullStringAt(SettingsWindow.SampleAbsTicks, Vector2.zero);
+            return new[]
+            {
+                new PageClick
+                {
+                    control = "down.0", what = "the first row's down arrow",
+                    verify = () => s.order.SequenceEqual(new[] { TimeLinePart.Age, TimeLinePart.Time, TimeLinePart.Place }) ? null : string.Join(", ", s.order),
+                },
+                new PageClick
+                {
+                    control = "show.Place", what = "the Where switch",
+                    verify = () => !s.showPlace ? null : "still shown",
+                },
+                new PageClick
+                {
+                    control = "precision", what = "the time since button",
+                    verify = () => Find.WindowStack.WindowOfType<FloatMenu>() is FloatMenu ? null : "no menu opened",
+                    shot = "settings-page-changed.png",
+                },
+                new PageClick
+                {
+                    control = "style", what = "the time style button",
+                    verify = () => Find.WindowStack.WindowOfType<FloatMenu>() is FloatMenu ? null : "no menu opened",
+                },
+                new PageClick
+                {
+                    control = "show.Time", what = "the When switch",
+                    verify = () => !s.showTime ? null : "still shown",
+                },
+                new PageClick
+                {
+                    control = "style", what = "the time style button, dimmed with the time off",
+                    verify = () => Find.WindowStack.WindowOfType<FloatMenu>() == null && !s.showTime ? null : "a menu opened",
+                },
+                new PageClick
+                {
+                    control = "reset", what = "the reset button",
+                    verify = () => s.IsDefault && SettingsWindow.LastPreview.FirstOrDefault() == date + " (1 year, 2 quadrums ago) · age 34 · at New Hope"
+                        ? null : Show(s) + "; preview: " + string.Join(" / ", SettingsWindow.LastPreview),
+                },
+            };
+        }
+
+        // The clicks, one step a frame, through the game's own input, as a player's mouse gives it: the mouse goes to the
+        // control's center and presses, then lets go. Each frame the engine runs what was posted to the main thread, then
+        // reads the mouse's buttons, then updates the game, so each change is posted from here for the next frame. After
+        // the release the page gets a few frames to take it and draw again. A menu a click opened is closed after its
+        // check, so it doesn't take the next click. Returns true once every click is done, or one wasn't taken.
+        private bool ClickStep()
+        {
+            if (clickIndex >= clicks.Length)
+            {
+                return true;
+            }
+            PageClick click = clicks[clickIndex];
+            switch (clickPhase)
+            {
+                case 0:
+                    if (mainThread == null || !SettingsWindow.LastControls.TryGetValue(click.control, out Rect control))
+                    {
+                        Check(false, "the harness can click " + click.what, mainThread == null ? "no main-thread context to post to" : "the page drew no " + click.control);
+                        clickIndex = clicks.Length;
+                        return true;
+                    }
+                    Vector2 down = clickAt = MouseAt(control);
+                    mainThread.Post(_ =>
+                    {
+                        EngineInput.QueueMouseMove(down);
+                        EngineInput.QueueMouseButton(0, true, down);
+                    }, null);
+                    clickPhase = 1;
+                    frames = 0;
+                    return false;
+                case 1:
+                    if (EngineMouse.current.leftButton.isPressed)
+                    {
+                        Vector2 up = clickAt;
+                        mainThread.Post(_ => EngineInput.QueueMouseButton(0, false, up), null);
+                        clickPhase = 2;
+                        frames = 0;
+                    }
+                    else if (++frames > 60)
+                    {
+                        Check(false, "the game took the click on " + click.what, "the mouse button was never down after 60 frames");
+                        clickIndex = clicks.Length;
+                        return true;
+                    }
+                    return false;
+                case 2:
+                    if (EngineMouse.current.leftButton.isPressed)
+                    {
+                        if (++frames > 60)
+                        {
+                            Check(false, "the game took the click on " + click.what, "the mouse button was still down after 60 frames");
+                            clickIndex = clicks.Length;
+                            return true;
+                        }
+                        return false;
+                    }
+                    clickPhase = 3;
+                    frames = 0;
+                    return false;
+                case 3:
+                    if (++frames < 3)
+                    {
+                        return false;
+                    }
+                    string wrong = click.verify();
+                    Check(wrong == null, "clicking " + click.what + " on the settings page does what it says", wrong);
+                    if (click.shot != null && shots != null)
+                    {
+                        Shot(click.shot);
+                    }
+                    clickPhase = 4;
+                    frames = 0;
+                    return false;
+                default:
+                    if (++frames < 3)
+                    {
+                        return false;
+                    }
+                    Find.WindowStack.TryRemove(typeof(FloatMenu), doCloseSound: false);
+                    clickIndex++;
+                    clickPhase = 0;
+                    return false;
+            }
+        }
+
+        // The center of a control of the open settings page, given from the page's corner, as the game's input takes the
+        // mouse: in the game window's pixels, from its bottom left corner.
+        private Vector2 MouseAt(Rect control)
+        {
+            Vector2 ui = dialog.windowRect.position + PageOffset + control.center;
+            return new Vector2(ui.x * Prefs.UIScale, (UI.screenHeight - ui.y) * Prefs.UIScale);
+        }
+
+        private static void Shot(string name)
+        {
+            string path = Path.Combine(GenCommandLine.TryGetCommandLineArg("owtestshots", out string folder) ? folder : GenFilePaths.SaveDataFolderPath, name);
+            ScreenCapture.CaptureScreenshot(path);
+            Log.Message(P + "screenshot: " + path);
+        }
+
         // ----- load: the colony main saved, with the mod
 
         private void LoadChecks()
@@ -447,7 +863,7 @@ namespace OWTest
             Pawn bob = TestPawn(map, "Bob");
             Hediff missing = bob != null ? MissingPart(bob, PartNamed(bob, "Arm").parent) : null;
             string tip = missing != null ? Tip(missing, bob) : "";
-            Check(tip.Contains("Cause: operation by Mara: ") && tip.Contains(" ago)"), "Bob's missing shoulder still shows Mara's operation, with its date", tip);
+            Check(tip.Contains("Cause: operation by Mara: ") && HasTimeSince(tip), "Bob's missing shoulder still shows Mara's operation, with its date", tip);
             Pawn cal = TestPawn(map, "Cal");
             Hediff merged = cal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && Cause(h)?.Merges == 1);
             tip = merged != null ? Tip(merged, cal) : "";
@@ -479,19 +895,35 @@ namespace OWTest
         /// <summary>After a load, a new wound is recorded as before.</summary>
         private void NewWoundCheck(Map map)
         {
-            Pawn ann = TestPawn(map, "Ann");
-            Pawn vex = Find.WorldPawns.AllPawnsAliveOrDead.FirstOrDefault(p => (p.Name as NameTriple)?.Nick == "Vex" && (p.Name as NameTriple)?.Last == LastName);
-            if (!Check(ann != null && vex != null, "Ann and Vex are in the loaded colony"))
+            // An attacker made now: the game may have reused main's, a free world pawn, for a pawn of its own since. The cut
+            // goes to Bob, whom the checks before this need too: Ann may have died in main's failed operation.
+            Pawn bob = TestPawn(map, "Bob");
+            Faction enemy = Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false);
+            Check(enemy != null, "the loaded world has an enemy faction");
+            if (!Check(bob != null, "Bob is in the loaded colony", Whereabouts("Bob")) || enemy == null)
             {
                 return;
             }
-            List<Hediff> before = ann.health.hediffSet.hediffs.ToList();
-            ann.TakeDamage(Plain(DamageDefOf.Cut, 2f, vex, PartNamed(ann, "Leg")));
-            Hediff cut = ann.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
-            Check(Cause(cut) is WoundCause c && c.Attacker == "Vex" && c.Tick == Find.TickManager.TicksGame, "a new cut from Vex is recorded", cut != null ? Describe(cut) : "no cut");
+            Pawn ivo = MakeAttacker("Ivo", enemy);
+            List<Hediff> before = bob.health.hediffSet.hediffs.ToList();
+            bob.TakeDamage(Plain(DamageDefOf.Cut, 2f, ivo, PartNamed(bob, "Leg")));
+            Hediff cut = bob.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
+            Check(Cause(cut) is WoundCause c && c.Attacker == "Ivo" && c.Tick == Find.TickManager.TicksGame, "a new cut from Ivo is recorded", cut != null ? Describe(cut) : "no cut");
         }
 
         // ----- Helpers
+
+        // Where the test pawns with this name are, alive or dead, for a check's detail.
+        private static string Whereabouts(string name)
+        {
+            List<Pawn> found = PawnsFinder.AllMapsWorldAndTemporary_AliveOrDead.Where(p => (p.Name as NameTriple)?.Nick == name && (p.Name as NameTriple)?.Last == LastName).ToList();
+            List<Corpse> corpses = Find.Maps.SelectMany(m => m.listerThings.ThingsInGroup(ThingRequestGroup.Corpse)).OfType<Corpse>()
+                .Where(c => (c.InnerPawn?.Name as NameTriple)?.Nick == name).ToList();
+            return name + ": " + (found.Count == 0 ? "nowhere" : string.Join(", ", found.Select(p => (p.Dead ? "dead" : p.Downed ? "downed" : "alive")
+                + (p.Spawned ? " on " + p.Map : " unspawned in " + p.ParentHolder) + (p.Faction != Faction.OfPlayer ? ", of " + p.Faction?.Name : "")
+                + (p.Dead ? ", killed by " + p.health.hediffSet.hediffs.Where(h => h.CauseDeathNow()).Select(h => h.LabelCap).ToCommaList() : ""))))
+                + (corpses.Count > 0 ? "; corpses: " + corpses.Count : "");
+        }
 
         private static WoundCause Cause(Hediff hediff) => WoundCauses.TryGet(hediff, out WoundCause cause) ? cause : null;
 
@@ -570,6 +1002,9 @@ namespace OWTest
         private static string Tip(Hediff hediff, Pawn pawn) => Strip(hediff.GetTooltip(pawn, false));
 
         private static string Strip(string text) => text == null ? null : Regex.Replace(text, "<[^>]+>", "");
+
+        // Whether a tooltip says how long ago, as the mod ships: "(just now)" or "(... ago)".
+        private static bool HasTimeSince(string tip) => tip != null && Regex.IsMatch(tip, @"\((just now|[^()]+ ago)\)");
 
         private static int CountOf(string text, string part) => text == null ? 0 : Regex.Matches(text, Regex.Escape(part)).Count;
 

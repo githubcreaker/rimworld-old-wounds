@@ -28,6 +28,17 @@ A cause lasts as long as its wound. When a wound heals, a scar is cured or a los
 
 Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year").
 
+## Settings
+
+In Options > Mod options > Old Wounds, choose how the line under the cause reads:
+
+- **Which parts it shows, and in what order:** when, the pawn's age then, and where. Each has a switch, and arrows move it up or down.
+- **How it gives the time:** the date with the time since, as above; the time since with the date in brackets; the date only; or the time since only. A wound less than an hour old was hurt "just now".
+- **How precisely it gives the time since:** two units, as "1 year, 2 quadrums", or the largest only, as "1 year".
+- **What goes between the parts:** " · " in English, or anything you type.
+
+A preview shows the line on example wounds as you change it. The settings change only how the line reads: each wound keeps its date and times as numbers, so a change applies at once to every wound, including those recorded before it. They're kept in RimWorld's own settings folder, not in saves. The line of a wound from before the mod was added says how long the game has had it, if the settings show the time since.
+
 ## Adding and removing it
 
 It's safe to add to a game in progress: wounds from then on get their causes. It's safe to remove too: the game ignores the causes in a save without the mod, with no error, and its next save drops them. The in-game tests check both.

@@ -52,8 +52,9 @@ die() {
 
 usage() {
   cat <<EOF
-usage: Tests/InGame/run.sh [--headless] [--config NAME ...]
+usage: Tests/InGame/run.sh [--headless] [--shots DIR] [--config NAME ...]
   --headless     start the game with no window
+  --shots DIR    save screenshots of the settings page, from each configuration's main scenario, in DIR/<config>/
   --config NAME  run only this configuration; give it again for more. NAME is core (no expansion), all, or one of:
                  $DLCS (that expansion alone). By default all seven run.
 EOF
@@ -62,10 +63,16 @@ EOF
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 window_arg=()
+shots_dir=
 configs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --headless) window_arg=(-Headless) ;;
+    --shots)
+      [ -n "${2:-}" ] || { usage >&2; die "--shots needs a folder"; }
+      shots_dir=$2
+      shift
+      ;;
     --config)
       case " $ALL_CONFIGS " in *" ${2:-} "*) ;; *) usage >&2; die "--config needs one of: $ALL_CONFIGS" ;; esac
       configs+=("$2")
@@ -88,6 +95,11 @@ fi
 case "$WORK" in
   *=*) die "the path of the tests' folder, $WORK, has a \"=\" in it, which the game can't take; set OW_TEST_DIR to another folder." ;;
 esac
+if [ -n "$shots_dir" ]; then
+  mkdir -p "$shots_dir" || die "can't make the screenshots' folder, $shots_dir"
+  shots_dir=$(cd "$shots_dir" && pwd)
+  case "$shots_dir" in *=*) die "the screenshots' folder, $shots_dir, has a \"=\" in it, which the game can't take" ;; esac
+fi
 
 [ -x "$GAME" ] || die "RimWorld 1.7 was not found at $GAME; set RIMWORLD_DIR."
 [ -d "$MODS" ] || die "RimWorld's Mods folder was not found at $MODS."
@@ -315,7 +327,13 @@ for config in "${configs[@]}"; do
     write_mods_config "$dlcs" "$mods"
     # main starts a quick-test colony; the others start at the main menu, where a test mod loads the saved colony.
     start_arg=()
-    [ "$scenario" = main ] && start_arg=(-quicktest)
+    if [ "$scenario" = main ]; then
+      start_arg=(-quicktest)
+      if [ -n "$shots_dir" ]; then
+        mkdir -p "$shots_dir/$config"
+        start_arg+=(-owtestshots="$shots_dir/$config")
+      fi
+    fi
     parent=$(builds_on "$scenario")
     set +e
     # -NoCrashDialog: a crash ends the game instead of waiting for someone to close a dialog. --foreground lets Ctrl-C

@@ -1,4 +1,5 @@
 using HarmonyLib;
+using UnityEngine;
 using Verse;
 
 namespace OldWounds
@@ -11,9 +12,18 @@ namespace OldWounds
     {
         internal const string HarmonyId = "githubcreaker.OldWounds";
 
+        /// <summary>How the time line reads, loaded when the game creates the mod.</summary>
+        internal static OldWoundsSettings Settings { get; private set; }
+
         public OldWoundsMod(ModContentPack content) : base(content)
         {
+            Settings = GetSettings<OldWoundsSettings>();
             new Harmony(HarmonyId).PatchAll(typeof(OldWoundsMod).Assembly);
         }
+
+        /// <summary>The mod's name in Options > Mod options, and the title of its settings window.</summary>
+        public override string SettingsCategory() => "Old Wounds";
+
+        public override void DoSettingsWindowContents(Rect inRect) => SettingsWindow.Draw(inRect, Settings);
     }
 }
