@@ -24,7 +24,7 @@ That cause line is the mod's own record. Most combat wounds also get a sentence 
 - **Exposure:** extreme cold, extreme heat, burning ground (and which), or vacuum.
 - **Burns and other wounds that merge:** the first cause, and how many times later injuries made the wound worse, with the latest.
 - **A metalhorror's emergence** (Anomaly): "a metalhorror emerged", or "a metalhorror emerged during surgical inspection" when an inspection made it emerge. The inspection's own incision is still the operation's, and nothing tells of the infection.
-- **A porcupine's quills** (Odyssey): a quill is a wound too, as only surgery removes it. One from a bite or scratch is the porcupine's. One a porcupine leaves in whoever attacks it reads "injured by a porcupine's quills while attacking it".
+- **A porcupine's quills** (Odyssey): a quill is a wound too, as it doesn't heal on its own and usually takes surgery to remove. One from a bite or scratch is the porcupine's. One a porcupine's defense leaves in whoever damaged it, even with a fire they started, reads "injured by a porcupine's defensive quills", or "an unseen animal's" if the player couldn't see it. More quills on the same part are counted: "Another quill since", "2 more quills since".
 - **A brain destroyed as its owner was downed:** a raider who can't die otherwise, as a deathless one, loses the brain when the game rolls their death. The cause reads "brain destroyed when Joe was downed", then "Downed by:" and whoever downed them.
 - **Wounds a pawn arrived with:** "unknown, from before Vex was first seen", with no date.
 - **Anything else:** "not recorded", still with the date and place. In dev mode, the log names the code that added the wound, once for each place.

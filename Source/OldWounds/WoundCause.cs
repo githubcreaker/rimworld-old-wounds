@@ -42,8 +42,9 @@ namespace OldWounds
         /// </summary>
         Downed,
         /// <summary>
-        /// A quill a porcupine's defense left in the pawn attacking it (Odyssey). The weapon fields name the animal's race,
-        /// whose quills they are.
+        /// A quill a porcupine's defense left in a pawn it took damage from (Odyssey), who may not have been near it, as
+        /// with a fire they started. The weapon fields name the animal's race, whose quills they are, unless it was
+        /// hidden from the player then: <see cref="unseen"/>, with no race.
         /// </summary>
         PorcupineDefense,
     }

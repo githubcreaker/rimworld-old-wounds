@@ -24,10 +24,13 @@
 	<OldWounds.BurningGroundOf>burning ground ({TERRAIN})</OldWounds.BurningGroundOf>
 	<OldWounds.BurningGround>burning ground</OldWounds.BurningGround>
 	<OldWounds.Vacuum>exposure to vacuum</OldWounds.Vacuum>
-	<!-- A quill a porcupine's defense left in the pawn attacking it (Odyssey). ANIMAL is its kind, with an article: "a porcupine". -->
-	<OldWounds.Quills>injured by {ANIMAL}'s quills while attacking it</OldWounds.Quills>
+	<!-- A quill a porcupine's defense left in a pawn it took damage from (Odyssey), who may not have been near it, as with a
+	     fire they started. ANIMAL is its kind, with an article: "a porcupine". -->
+	<OldWounds.Quills>injured by {ANIMAL}'s defensive quills</OldWounds.Quills>
 	<!-- The same, where the animal's kind isn't known. -->
-	<OldWounds.QuillsAny>injured by an animal's quills while attacking it</OldWounds.QuillsAny>
+	<OldWounds.QuillsAny>injured by an animal's defensive quills</OldWounds.QuillsAny>
+	<!-- The same, from an animal the player couldn't see then, as an attacker under OldWounds.UnseenAttacker. -->
+	<OldWounds.QuillsUnseen>injured by an unseen animal's defensive quills</OldWounds.QuillsUnseen>
 
 	<!-- A metalhorror bursting out of its host. {OPERATION} is the operation it emerged during, as the bill named it,
 	     such as "surgical inspection". -->
@@ -72,6 +75,14 @@
 	     OldWounds.MergedOnce. -->
 	<OldWounds.FurtherOnce>Further damage: {CAUSE}</OldWounds.FurtherOnce>
 	<OldWounds.FurtherMany>Further damage recorded {COUNT} times, most recently from {CAUSE}</OldWounds.FurtherMany>
+
+	<!-- In place of OldWounds.MergedOnce, MergedMany, FurtherOnce and FurtherMany on a porcupine quill (Odyssey), which
+	     another quill on the same part joins without hurting more: the quills since the first, on a quill the mod
+	     recorded, or the quills it has seen, on one from before. -->
+	<OldWounds.QuillMergedOnce>Another quill since: {CAUSE}</OldWounds.QuillMergedOnce>
+	<OldWounds.QuillMergedMany>{COUNT} more quills since, the last: {CAUSE}</OldWounds.QuillMergedMany>
+	<OldWounds.QuillFurtherOnce>Another quill: {CAUSE}</OldWounds.QuillFurtherOnce>
+	<OldWounds.QuillFurtherMany>{COUNT} more quills recorded, the last: {CAUSE}</OldWounds.QuillFurtherMany>
 
 	<!-- The settings page, in Options > Mod options. -->
 	<OldWounds.Settings.Intro>Each wound's tooltip says, under its cause, when and where it happened. Choose what that line shows and in what order, and what to highlight. A change applies at once to every wound, including those already recorded.</OldWounds.Settings.Intro>

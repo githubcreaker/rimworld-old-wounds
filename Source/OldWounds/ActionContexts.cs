@@ -22,7 +22,7 @@ namespace OldWounds
             public Pawn doctor;
             public string operation;
             public bool failed;
-            /// <summary>What the context comes from, where it names a thing: the porcupine whose quills they are.</summary>
+            /// <summary>What the context comes from, where it names a thing: the animal whose quills they are.</summary>
             public Thing source;
         }
 
@@ -71,14 +71,16 @@ namespace OldWounds
         /// frame applies only to the brain going missing, which the game does there in place of a death: a missing part
         /// that is a source of consciousness, as the game picks the brain, whatever a race calls it. Anything else added
         /// while the game checks whether the pawn is downed, as a part another mod removes then, belongs to the frame
-        /// around it. A <see cref="WoundContext.PorcupineDefense"/> frame applies only to a quill.
+        /// around it. A <see cref="WoundContext.PorcupineDefense"/> frame applies only to the quill the game adds there:
+        /// one on the core part, as the torso, with no damage. A quill another mod's patch adds there with damage of its
+        /// own, or elsewhere, is not the defense's.
         /// </summary>
-        internal static bool TryFind(Pawn patient, Hediff hediff, out Frame frame)
+        internal static bool TryFind(Pawn patient, Hediff hediff, DamageInfo? dinfo, out Frame frame)
         {
             for (int i = depth - 1; i >= 0; i--)
             {
                 if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
-                    && (stack[i].context != WoundContext.PorcupineDefense || hediff is Hediff_PorcupineQuill))
+                    && (stack[i].context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo)))
                 {
                     frame = stack[i];
                     return true;
@@ -87,6 +89,9 @@ namespace OldWounds
             frame = default;
             return false;
         }
+
+        private static bool IsDefenseQuill(Pawn patient, Hediff hediff, DamageInfo? dinfo) =>
+            hediff is Hediff_PorcupineQuill && !dinfo.HasValue && hediff.Part != null && hediff.Part == patient.RaceProps?.body?.corePart;
 
         private static bool IsBrainLost(Hediff hediff) =>
             hediff is Hediff_MissingPart && hediff.Part?.def.tags?.Contains(BodyPartTagDefOf.ConsciousnessSource) == true;

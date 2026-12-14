@@ -20,8 +20,8 @@ namespace OldWounds
 
         /// <summary>
         /// The wounds that get a cause: injuries, temporary or permanent (vacuum burns among them), missing parts, and
-        /// Odyssey's porcupine quills, which stay until surgery removes them. Not implants, prosthetics, psylinks, diseases,
-        /// drugs or pregnancies.
+        /// Odyssey's porcupine quills, which don't heal on their own and usually take surgery to remove. Not implants,
+        /// prosthetics, psylinks, diseases, drugs or pregnancies.
         /// </summary>
         internal static bool Eligible(Hediff hediff) => hediff is Hediff_Injury || hediff is Hediff_MissingPart || hediff is Hediff_PorcupineQuill;
 
@@ -177,7 +177,7 @@ namespace OldWounds
                 cause.damageLabel = dinfo.Value.Def?.label;
             }
             // The innermost action under way on this pawn wins over the damage it dealt, which names no attacker.
-            if (ActionContexts.TryFind(pawn, hediff, out ActionContexts.Frame frame))
+            if (ActionContexts.TryFind(pawn, hediff, dinfo, out ActionContexts.Frame frame))
             {
                 cause.evidence = Evidence.Contextual;
                 cause.context = frame.context;
@@ -197,8 +197,13 @@ namespace OldWounds
                         }
                         break;
                     case WoundContext.PorcupineDefense:
-                        // The animal's race, as a def with its label, as a weapon is kept.
-                        if (frame.source?.def != null)
+                        // The animal's race, as a def with its label, as a weapon is kept; nothing of it if the player
+                        // couldn't see it, as for an attacker (Attribute).
+                        if (frame.source is Pawn animal && animal.IsHiddenFromPlayer())
+                        {
+                            cause.unseen = true;
+                        }
+                        else if (frame.source?.def != null)
                         {
                             cause.weaponDef = frame.source.def.defName;
                             cause.weaponLabel = frame.source.def.label;

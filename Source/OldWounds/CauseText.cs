@@ -148,10 +148,14 @@ namespace OldWounds
             if (recorded && cause.merges > 0 && cause.last != null)
             {
                 // On a wound from before the mod, "made worse since" would have no since: the count is of what the mod
-                // has seen, and says so.
+                // has seen, and says so. A porcupine quill isn't made worse by another, which hurts no more: it counts
+                // quills.
                 string lastCause = Description(cause.last, hediff);
-                string once = beforeMod ? "OldWounds.FurtherOnce" : "OldWounds.MergedOnce";
-                string many = beforeMod ? "OldWounds.FurtherMany" : "OldWounds.MergedMany";
+                bool quill = hediff is Hediff_PorcupineQuill;
+                string once = quill ? (beforeMod ? "OldWounds.QuillFurtherOnce" : "OldWounds.QuillMergedOnce")
+                    : beforeMod ? "OldWounds.FurtherOnce" : "OldWounds.MergedOnce";
+                string many = quill ? (beforeMod ? "OldWounds.QuillFurtherMany" : "OldWounds.QuillMergedMany")
+                    : beforeMod ? "OldWounds.FurtherMany" : "OldWounds.MergedMany";
                 lines.Add(cause.merges == 1
                     ? Fill(once, lastCause.Named("CAUSE"))
                     : Fill(many, cause.merges.Named("COUNT"), lastCause.Named("CAUSE")));
@@ -279,6 +283,10 @@ namespace OldWounds
                         ? "OldWounds.Emerged".Translate().RawText
                         : Fill("OldWounds.EmergedDuring", cause.operation.Named("OPERATION"));
                 case WoundContext.PorcupineDefense:
+                    if (cause.unseen)
+                    {
+                        return "OldWounds.QuillsUnseen".Translate().RawText;
+                    }
                     string animal = Label<ThingDef>(cause.weaponDef, cause.weaponLabel);
                     return animal.NullOrEmpty()
                         ? "OldWounds.QuillsAny".Translate().RawText

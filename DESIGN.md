@@ -202,7 +202,10 @@ the surviving `MissingPart` itself, so the display reads it there. For a
 merged injury, the sentence is written to the incoming object that never
 joined the list. The mod doesn't pass it on: its own capture of the merge
 already recorded that hit's attacker and weapon, which is what "Made worse
-since" shows.
+since" shows. On a porcupine quill, another quill hurts no more, so the
+merges count quills instead: "Another quill since", "2 more quills since,
+the last", and on a quill from before the mod "Another quill" and "2 more
+quills recorded".
 
 Things capture never sees, and doesn't need to:
 
@@ -249,7 +252,7 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Disease part loss | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
 | Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. Nothing of the implant or its source (section 4.6) | contextual |
 | Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it that is a source of consciousness, as the game picks the brain (`BodyPartTagDefOf.ConsciousnessSource`, whatever a race calls the part): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's, and so does any other part another mod removes during the check | contextual; the attacker observed |
-| Porcupine defense (Odyssey) | A frame on `CompPorcupine.PostPostApplyDamage`, which puts a quill in the torso of a flesh pawn that hits the animal other than with a ranged weapon, with no `DamageInfo` and no sentence. It applies only to a `Hediff_PorcupineQuill` on that pawn: "injured by a porcupine's quills while attacking it", the animal's kind kept as a def with its label. A quill from a bite or scratch is the porcupine's, observed | contextual |
+| Porcupine defense (Odyssey) | A frame on `CompPorcupine.PostPostApplyDamage`, which puts a quill in the torso of the flesh pawn the damage came from, with no `DamageInfo` and no sentence, unless that was a ranged weapon. The pawn may not have been near it: damage with no weapon counts, as from a fire they started, and a blunt hit that stuns is a second hit, so a second quill. The frame applies only to the quill the game adds there: a `Hediff_PorcupineQuill` on that pawn's core part with no `DamageInfo`. One another mod adds there with damage of its own is that damage's, and one elsewhere is not recorded. "injured by a porcupine's defensive quills", the animal's kind kept as a def with its label, or "an unseen animal's" when the player couldn't see it (4.6, item 3). A quill from a bite or scratch is the porcupine's, observed | contextual |
 | Fallback | "not recorded (<damage type>)", plus a dev-mode log naming the call site once per site, except for hidden hediffs | unrecorded |
 
 #### What gets a cause
@@ -259,7 +262,7 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Visible `Hediff_Injury`, temporary or permanent | Implants, prosthetics, psylinks, mechlinks: not wounds |
 | Visible top-level `Hediff_MissingPart` | Diseases, drugs, pregnancy (a Same Room Lovin' pregnancy must stay out) |
 | `VacuumBurn`, explicitly, though it can't scar | Any hediff while it is not `Visible` (section 4.6) |
-| Odyssey's `Hediff_PorcupineQuill`, which stays until surgery removes it | Other conditions: no cause. One with vanilla's sentence is shown as a wound from before the mod (4.5) |
+| Odyssey's `Hediff_PorcupineQuill`, which doesn't heal on its own and usually takes surgery to remove | Other conditions: no cause. One with vanilla's sentence is shown as a wound from before the mod (4.5) |
 
 ### 4.5 Display
 
@@ -385,9 +388,10 @@ mod must not weaken that.
    phase 2.
 3. **Unseen attackers stay unseen.** If the instigator is hidden from the
    player when it strikes (`InvisibilityUtility.IsHiddenFromPlayer`), the
-   cause is "an unseen attacker", with no name, kind or faction. Only a
-   sentence vanilla itself wrote, which the player could already read in the
-   log, is shown as is.
+   cause is "an unseen attacker", with no name, kind or faction. So is an
+   animal whose defense leaves a quill (4.4): "an unseen animal's defensive
+   quills", with no kind. Only a sentence vanilla itself wrote, which the
+   player could already read in the log, is shown as is.
 4. **An operation frame credits only the operation.** `Bill_Medical` calls
    `MetalhorrorUtility.Infect` inside the same method as the operation. The
    implant it adds is hidden and excluded, so the operation is never blamed
@@ -654,7 +658,8 @@ reproduced these in the game. Each was checked against the build since.
 | The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
 | A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
 | A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): a visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved, unless it is of a kind that can be hidden (next row). Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. Porcupine quills were tested here too, until they got a cause of their own (next row). |
-| A porcupine quill, which only surgery removes, has no cause of its own, and one from the porcupine's defense shows nothing (a later note) | **Fixed** (4.4): quills are wounds. One from a bite or scratch is the porcupine's; one from its defense is the defense's, from a frame on `CompPorcupine.PostPostApplyDamage`: "injured by a porcupine's quills while attacking it". Tested with both, a second defense quill merging into the first, and a save and load. |
+| A porcupine quill, which doesn't heal on its own, has no cause of its own, and one from the porcupine's defense shows nothing (a later note) | **Fixed** (4.4): quills are wounds. One from a bite or scratch is the porcupine's; one from its defense is the defense's, from a frame on `CompPorcupine.PostPostApplyDamage`. Tested with both, a second defense quill merging into the first, and a save and load. A healer mech serum, Anomaly's unnatural healing or losing the part can also take a quill, and its cause goes with it. |
+| The defense's quill (a later review): its wording implies a direct attack, an animal the player can't see is named, another mod's quill added during the defense is the defense's, and another quill reads as making it worse | **Fixed** (4.4, 4.5, 4.6 item 3): "injured by a porcupine's defensive quills", as the damage may come from afar, as from a fire; "an unseen animal's" when the player couldn't see it; only a quill on the core part with no damage is the defense's; and the merges count quills. Tested with each: the unseen animal with the game's invisibility comp on a test condition, and the other mod's quills from a test postfix, one with damage of its own on the torso and one with none on an arm. |
 | A condition that was hidden when its sentence was written reveals it once it shows (a later review; another mod's condition) | **Fixed** (4.6, item 6): only a condition whose def can never be hidden gets the game's sentence, with nothing saved, so "Who shot my leg off?" shows the sentence on some conditions Old Wounds doesn't. Tested with a test def whose first stage is hidden. A comp that hides it added at runtime, a def changed after it was first read, or a patch on `Visible` is not detected: **known**, until a mod that does one is reported. |
 | Another mod's tooltip prefix that skips the game's method has its text added to (a later review) | **Fixed** (4.5): the postfix takes `__runOriginal`, and leaves an empty tooltip alone. Tested with a prefix replacing and emptying a wound's and a psychic shock's tooltips. |
 | A sentence of spaces only gives an empty cause line (a later review) | **Fixed** (4.5): it counts as none. |

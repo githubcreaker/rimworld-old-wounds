@@ -43,7 +43,8 @@ namespace OWTest
             "OldWounds.SinceAndDate", "OldWounds.Ago", "OldWounds.JustNow", "OldWounds.Age", "OldWounds.Place", "OldWounds.Separator",
             "OldWounds.MergedOnce", "OldWounds.MergedMany", "OldWounds.OnRecord", "OldWounds.LessThanAnHour",
             "OldWounds.Emerged", "OldWounds.EmergedDuring", "OldWounds.LostWhenDowned", "OldWounds.DownedBy", "OldWounds.FurtherOnce",
-            "OldWounds.FurtherMany", "OldWounds.Quills", "OldWounds.QuillsAny",
+            "OldWounds.FurtherMany", "OldWounds.Quills", "OldWounds.QuillsAny", "OldWounds.QuillsUnseen", "OldWounds.QuillMergedOnce",
+            "OldWounds.QuillMergedMany", "OldWounds.QuillFurtherOnce", "OldWounds.QuillFurtherMany",
             "OldWounds.Settings.Intro", "OldWounds.Settings.Time", "OldWounds.Settings.Age", "OldWounds.Settings.Place",
             "OldWounds.Settings.DateAndSince", "OldWounds.Settings.SinceAndDate", "OldWounds.Settings.DateOnly",
             "OldWounds.Settings.SinceOnly", "OldWounds.Settings.MoveUp", "OldWounds.Settings.MoveDown", "OldWounds.Settings.Precision",
@@ -703,11 +704,11 @@ namespace OWTest
             try
             {
                 giver.OnIntervalPassed(patient, null);
-                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, out ActionContexts.Frame frame) && frame.operation == "test operation",
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, null, out ActionContexts.Frame frame) && frame.operation == "test operation",
                     "the heat check inside an operation pushes and pops its own frame, and leaves the operation's", "depth " + ActionContexts.Depth);
                 harmony.Patch(original, prefix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(SkipOriginal))) { priority = Priority.First });
                 giver.OnIntervalPassed(patient, null);
-                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, out frame) && frame.operation == "test operation",
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, null, out frame) && frame.operation == "test operation",
                     "with another mod's prefix skipping the heat check, the operation's frame is still there", "depth " + ActionContexts.Depth);
             }
             finally
@@ -1120,8 +1121,10 @@ namespace OWTest
         /// <summary>
         /// Odyssey's porcupine quills, which are wounds with a cause. One from a porcupine's scratch is the porcupine's,
         /// with the melee hit's sentence, as the game's melee attack writes it, kept once the log drops it. One the
-        /// porcupine's defense leaves in Jun as she hits it has no sentence and no damage: it is the defense's, and a second
-        /// merges into it. Jun, as a second quill on a part merges into the first.
+        /// porcupine's defense leaves in Jun as she hits it has no sentence and no damage: it is the defense's, and more
+        /// join it, counted as quills. Jun, as a second quill on a part merges into the first. A porcupine the player can't
+        /// see leaves one that names no animal (QuillUnseenCheck), and quills another mod adds there are not the
+        /// defense's (QuillOtherModChecks).
         /// </summary>
         private void QuillChecks(Map map, Pawn ivy)
         {
@@ -1151,23 +1154,32 @@ namespace OWTest
                 }
                 Pawn jun = MakeColonist("Jun", map);
                 List<Hediff> before = jun.health.hediffSet.hediffs.ToList();
-                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Blunt, 1f, 0f, -1f, jun));
+                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
                 List<Hediff> added = jun.health.hediffSet.hediffs.Where(h => !before.Contains(h)).ToList();
                 Hediff defense = added.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
                 string defenseTip = defense != null ? Tip(defense, jun) : "";
-                Check(defense != null && added.Count == 1 && defense.Visible && defense.combatLogText.NullOrEmpty()
+                string defended = "injured by a " + porcupine.def.label + "'s defensive quills";
+                // A cut, as a blunt hit may stun, which the game deals as a second hit from the same attacker: a second quill.
+                Check(defense != null && added.Count == 1 && Cause(defense)?.Merges == 0 && defense.Visible && defense.combatLogText.NullOrEmpty()
                     && Cause(defense) is WoundCause dc && dc.Evidence == Evidence.Contextual && dc.Context == WoundContext.PorcupineDefense
-                    && CountOf(defenseTip, "Cause:") == 1 && defenseTip.Contains("Cause: injured by a " + porcupine.def.label + "'s quills while attacking it")
+                    && dc.WeaponDef == porcupine.def.defName && !dc.Unseen && CountOf(defenseTip, "Cause:") == 1 && defenseTip.Contains("Cause: " + defended)
                     && HasTimeSince(defenseTip) && defenseTip.Contains("at " + map.Parent.LabelCap) && !defenseTip.Contains("On record for"),
                     "a quill the porcupine's defense leaves in Jun is the defense's, dated and placed", defense != null ? Describe(defense) + "\n" + defenseTip : "no quill");
                 Sample("a porcupine quill from its defense", defenseTip);
                 Check(!Log.Messages.Any(m => m.text.StartsWith("[Old Wounds] No cause recorded for " + HediffDefOf.PorcupineQuill.defName, StringComparison.Ordinal)),
                     "no quill is logged as a wound without a cause");
-                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Blunt, 1f, 0f, -1f, jun));
+                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
                 defenseTip = defense != null ? Tip(defense, jun) : "";
                 Check(defense != null && jun.health.hediffSet.hediffs.Count(h => h.def == HediffDefOf.PorcupineQuill) == 1 && Cause(defense)?.Merges == 1
-                    && CountOf(defenseTip, "injured by a " + porcupine.def.label + "'s quills while attacking it") == 2,
-                    "a second quill from the defense merges into Jun's first, and the tooltip says so", defenseTip);
+                    && defenseTip.Contains("Another quill since: " + defended) && !defenseTip.Contains("Made worse"),
+                    "a second quill from the defense joins Jun's first, and the tooltip counts it as another quill, not as worse", defenseTip);
+                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
+                defenseTip = defense != null ? Tip(defense, jun) : "";
+                Check(Cause(defense)?.Merges == 2 && defenseTip.Contains("2 more quills since, the last: " + defended),
+                    "a third makes two more quills since the first", defenseTip);
+                Sample("a porcupine quill from its defense, with two more since", defenseTip);
+                QuillUnseenCheck(map);
+                QuillOtherModChecks(map, porcupine, ivy, defended);
             }
             finally
             {
@@ -1263,6 +1275,108 @@ namespace OWTest
             List<int> notGone = goneLoadIDs.Where(id => hediffNodes.ContainsKey(id.ToString())).ToList();
             Check(goneLoadIDs.Count > 0 && notGone.Count == 0, "the " + goneLoadIDs.Count + " healed and cured wounds have no node in the save",
                 string.Join(", ", notGone));
+        }
+
+        /// <summary>
+        /// A porcupine the player can't see when it is hit, as a mod's invisible creature with the porcupine's defense
+        /// would be: a test condition with the game's invisibility comp hides it, as Anomaly's Horaxian invisibility
+        /// does. The quill it leaves in Kai names no animal.
+        /// </summary>
+        private void QuillUnseenCheck(Map map)
+        {
+            HediffDef cloakDef = new HediffDef
+            {
+                defName = "OWTest_Cloak",
+                label = "test cloak",
+                hediffClass = typeof(HediffWithComps),
+                comps = new List<HediffCompProperties> { new HediffCompProperties_Invisibility { visibleToPlayer = false, fadeDurationTicks = 1 } },
+            };
+            Pawn hidden = PawnGenerator.GeneratePawn(PawnKindDef.Named("Porcupine"));
+            Pawn kai = MakeColonist("Kai", map);
+            GenSpawn.Spawn(hidden, CellFinder.RandomClosewalkCellNear(kai.Position, map, 3), map);
+            try
+            {
+                hidden.health.AddHediff(cloakDef);
+                // Faded out long ago.
+                hidden.mindState.lastBecameVisibleTick = -999999;
+                hidden.mindState.lastBecameInvisibleTick = Find.TickManager.TicksGame - 100000;
+                if (!Check(hidden.IsHiddenFromPlayer(), "a porcupine with the game's invisibility comp is hidden from the player"))
+                {
+                    return;
+                }
+                hidden.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, kai));
+                Hediff quill = kai.health.hediffSet.hediffs.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
+                string tip = quill != null ? Tip(quill, kai) : "";
+                Check(Cause(quill) is WoundCause uc && uc.Context == WoundContext.PorcupineDefense && uc.Unseen && uc.WeaponDef == null
+                    && tip.Contains("Cause: injured by an unseen animal's defensive quills") && HasTimeSince(tip),
+                    "the quill a porcupine the player can't see leaves in Kai names no animal, and is dated",
+                    quill != null ? Describe(quill) + "\n" + tip : "no quill");
+            }
+            finally
+            {
+                // The game keeps a destroyed animal as a world pawn, which is saved: without the test cloak, which no
+                // game could load.
+                foreach (Hediff cloak in hidden.health.hediffSet.hediffs.Where(h => h.def == cloakDef).ToList())
+                {
+                    hidden.health.RemoveHediff(cloak);
+                }
+                hidden.Destroy();
+            }
+        }
+
+        private static Pawn otherModTarget;
+        private static Pawn otherModSource;
+
+        /// <summary>
+        /// The test patch, as another mod's postfix on the porcupine's defense: more quills in the same pawn, one with
+        /// damage of its own from Ivy on the torso, where the defense's goes, and one with none on an arm.
+        /// </summary>
+        private static void OtherModQuills(DamageInfo dinfo)
+        {
+            if (otherModTarget == null || dinfo.Instigator != otherModTarget)
+            {
+                return;
+            }
+            Pawn pawn = otherModTarget;
+            pawn.health.AddHediff(HediffDefOf.PorcupineQuill, pawn.RaceProps.body.corePart,
+                new DamageInfo(DamageDefOf.Stab, 1f, 0f, -1f, otherModSource, pawn.RaceProps.body.corePart));
+            pawn.health.AddHediff(HediffDefOf.PorcupineQuill, PartNamed(pawn, "Arm"));
+        }
+
+        /// <summary>
+        /// Quills another mod's postfix adds while the porcupine's defense runs: only the game's own, with no damage on
+        /// the torso, is the defense's. One with Ivy's damage, merged into it, is Ivy's; one on an arm is not recorded.
+        /// </summary>
+        private void QuillOtherModChecks(Map map, Pawn porcupine, Pawn ivy, string defended)
+        {
+            Pawn uma = MakeColonist("Uma", map);
+            Harmony harmony = new Harmony("owtest.quills");
+            System.Reflection.MethodInfo method = AccessTools.Method(typeof(CompPorcupine), nameof(CompPorcupine.PostPostApplyDamage));
+            try
+            {
+                harmony.Patch(method, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(OtherModQuills))));
+                otherModTarget = uma;
+                otherModSource = ivy;
+                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, uma));
+            }
+            finally
+            {
+                otherModTarget = null;
+                otherModSource = null;
+                harmony.Unpatch(method, HarmonyPatchType.Postfix, harmony.Id);
+            }
+            List<Hediff> quills = uma.health.hediffSet.hediffs.Where(h => h.def == HediffDefOf.PorcupineQuill).ToList();
+            Hediff torso = quills.FirstOrDefault(h => h.Part == uma.RaceProps.body.corePart);
+            Hediff arm = quills.FirstOrDefault(h => h.Part != uma.RaceProps.body.corePart);
+            string ivyName = ((NameTriple)ivy.Name).Nick;
+            Check(quills.Count == 2 && Cause(torso) is WoundCause tc && tc.Context == WoundContext.PorcupineDefense && tc.Merges == 1
+                && tc.Last?.Evidence == Evidence.Observed && tc.Last.Attacker == ivyName,
+                "a quill with Ivy's damage, added in the defense by another mod and merged into its quill in Uma's torso, is Ivy's",
+                string.Join("; ", quills.Select(Describe)));
+            string tip = arm != null ? Tip(arm, uma) : "";
+            Check(Cause(arm) is WoundCause ac && ac.Evidence == Evidence.Unrecorded && !tip.Contains(defended),
+                "a quill another mod adds in the defense on Uma's arm is not the defense's", arm != null ? Describe(arm) + "\n" + tip : "no quill on the arm");
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the porcupine's defense");
         }
 
         // ----- main: healing, cures and exposure

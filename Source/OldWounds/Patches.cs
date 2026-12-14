@@ -243,8 +243,9 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// A porcupine's defense (Odyssey): as it takes damage, it leaves a quill in the pawn attacking it, with no damage
-        /// or log. The class is in the game itself, so the patch applies without Odyssey.
+        /// A porcupine's defense (Odyssey): as it takes damage, it leaves a quill in the flesh pawn the damage came from,
+        /// unless that was a ranged weapon, with no damage or log. The class is in the game itself, so the patch applies
+        /// without Odyssey.
         /// </summary>
         [HarmonyPatch(typeof(CompPorcupine), nameof(CompPorcupine.PostPostApplyDamage))]
         private static class CompPorcupine_PostPostApplyDamage
