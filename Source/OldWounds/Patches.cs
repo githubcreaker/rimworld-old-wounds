@@ -72,6 +72,31 @@ namespace OldWounds
         }
 
         /// <summary>
+        /// A copy of a wound: Anomaly's duplication makes each of the new pawn's conditions, copies the original's state
+        /// into it, then adds it (GameComponent_PawnDuplicator.CopyHediffs). The copy gets the original's cause when it
+        /// is added (Capture.AfterAdd), not one dated at the copy. Every hediff class that overrides CopyFrom in the game
+        /// calls this one.
+        /// </summary>
+        [HarmonyPatch(typeof(Hediff), nameof(Hediff.CopyFrom))]
+        private static class Hediff_CopyFrom
+        {
+            private static void Postfix(Hediff __instance, Hediff other)
+            {
+                try
+                {
+                    if (other != null && other != __instance && Capture.Eligible(__instance))
+                    {
+                        WoundCauses.NoteCopy(__instance, other);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("copy", e);
+                }
+            }
+        }
+
+        /// <summary>
         /// Display: the cause under the game's own text in a wound's tooltip (section 4.5). Any other condition the player
         /// can see, such as a psychic shock, gets only the fallback a wound from before the mod gets: the game's battle
         /// log sentence, where it has one, still shown once the log drops it, and how long the game has had it, unless it

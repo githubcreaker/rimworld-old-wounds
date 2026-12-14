@@ -67,7 +67,7 @@ namespace OWTest
             (typeof(HediffGiver_Hypothermia), "OnIntervalPassed"), (typeof(HediffGiver_Heat), "OnIntervalPassed"),
             (typeof(HediffGiver_Terrain), "OnIntervalPassed"), (typeof(HediffGiver_VacuumBurn), "OnIntervalPassed"),
             (typeof(Hediff_MetalhorrorImplant), "Emerge"), (typeof(Pawn_HealthTracker), "CheckForStateChange"),
-            (typeof(CompPorcupine), "PostPostApplyDamage"),
+            (typeof(CompPorcupine), "PostPostApplyDamage"), (typeof(Hediff), "CopyFrom"),
         };
 
         private readonly bool active;
@@ -552,6 +552,10 @@ namespace OWTest
             // The metalhorror's other cases (Anomaly), and each expansion's own sources.
             MetalhorrorCaseChecks(map, mara);
             ExpansionChecks(map, mara, zed);
+
+            // A wound with no place on the planet, and a duplicated pawn's wounds.
+            NoPlaceCheck(map, zed);
+            DuplicateChecks(map, zed);
 
             // The time line's settings, on plain values and on Cal's merged burn.
             SettingsChecks(map, place);
@@ -1583,12 +1587,108 @@ namespace OWTest
             Check(ActionContexts.Depth == 0, "no action frame is left open after the cold and the heat");
         }
 
+        /// <summary>
+        /// A wound where the pawn is on no tile of the planet, as Nia, taken off the map: no place and no longitude, so no
+        /// date, which would be the place's own; how long ago and the age still show.
+        /// </summary>
+        private void NoPlaceCheck(Map map, Pawn zed)
+        {
+            Pawn nia = MakeColonist("Nia", map);
+            IntVec3 cell = nia.Position;
+            nia.DeSpawn();
+            try
+            {
+                if (!Check(!nia.Tile.Valid && nia.MapHeld == null, "Nia, off the map, is on no tile"))
+                {
+                    return;
+                }
+                Hediff_Injury cut = Wound(nia, zed, "Leg");
+                WoundCause cause = Cause(cut);
+                string tip = cut != null ? Tip(cut, nia) : "";
+                string line = tip.Split('\n').FirstOrDefault(l => l.StartsWith("Just now", StringComparison.Ordinal)) ?? "";
+                Check(cause != null && !cause.hasLongitude && cause.place == null && cause.tick >= 0 && cause.age >= 0
+                    && line == "Just now · age " + cause.age && !HasTimeSince(tip) && !tip.Contains(GenDate.DateFullStringAt(cause.absTick, Vector2.zero)),
+                    "with no place on the planet, Nia's cut has no date, only how long ago and her age", cut != null ? Describe(cut) + "\n" + tip : "no cut");
+                Sample("a wound with no place on the planet", tip);
+            }
+            finally
+            {
+                GenSpawn.Spawn(nia, cell, map);
+            }
+        }
+
+        /// <summary>
+        /// A pawn duplicated as Anomaly's duplication does it (GameComponent_PawnDuplicator, which runs without Anomaly
+        /// too): each copied wound keeps the original's cause, as its own object, with its date, not the copy's. Ora's
+        /// cut from Zed; her burns, one merged into the other; and a cut from before the mod, with no cause, whose copy
+        /// has none either. The duplication is two days later, on the game's clock set forward for it, as a new game's
+        /// clock is near 0. The copy, also named Ora, stays for the save.
+        /// </summary>
+        private void DuplicateChecks(Map map, Pawn zed)
+        {
+            Pawn ora = MakeColonist("Ora", map);
+            Hediff_Injury cut = Wound(ora, zed, "Leg");
+            WoundCause cutCause = Cause(cut);
+            BodyPartRecord arm = PartNamed(ora, "Arm");
+            ora.TakeDamage(Plain(DamageDefOf.Burn, 2f, zed, arm));
+            ora.TakeDamage(Plain(DamageDefOf.Burn, 2f, zed, arm));
+            Hediff burn = ora.health.hediffSet.hediffs.FirstOrDefault(h => h.def == DamageDefOf.Burn.hediff && h.Part == arm);
+            Hediff_Injury old = Wound(ora, zed, "Torso");
+            if (old != null)
+            {
+                OldWounds.WoundCauses.Remove(old);
+            }
+            if (!Check(cutCause != null && Cause(burn)?.Merges == 1 && old != null && Cause(old) == null,
+                "Ora has a cut from Zed, a merged burn and a cut from before the mod", Describe(cut) + "; " + Describe(burn) + "; " + Describe(old)))
+            {
+                return;
+            }
+            System.Reflection.FieldInfo ticks = AccessTools.Field(typeof(TickManager), "ticksGameInt");
+            int now = Find.TickManager.TicksGame;
+            Pawn copy;
+            string tip;
+            string oldTip;
+            Hediff cutCopy;
+            Hediff oldCopy;
+            try
+            {
+                ticks.SetValue(Find.TickManager, now + 2 * GenDate.TicksPerDay);
+                copy = Find.PawnDuplicator.Duplicate(ora);
+                cutCopy = copy.health.hediffSet.hediffs.FirstOrDefault(c => c.def == cut.def && c.Part == cut.Part);
+                tip = cutCopy != null ? Tip(cutCopy, copy) : "";
+                // The game added the copy at the duplication, which is how long it has had it.
+                oldCopy = copy.health.hediffSet.hediffs.FirstOrDefault(c => c.def == old.def && c.Part == old.Part);
+                oldTip = oldCopy != null ? Tip(oldCopy, copy) : "";
+            }
+            finally
+            {
+                ticks.SetValue(Find.TickManager, now);
+            }
+            GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(ora.Position, map, 3), map);
+            Hediff Same(Hediff h) => copy.health.hediffSet.hediffs.FirstOrDefault(c => c.def == h.def && c.Part == h.Part);
+            Hediff burnCopy = Same(burn);
+            Check(Cause(cutCopy) is WoundCause cc && cc != cutCause && Fields(cc) == Fields(cutCause) && tip.Contains("Cause: Zed") && tip.Contains("2 days ago"),
+                "the copy of Ora's cut keeps its cause, Zed's, as its own object, dated two days ago, not at the copy",
+                cutCopy != null ? Describe(cutCopy) + "\n" + tip : "no copy of the cut");
+            Sample("a duplicated pawn's copy of a wound from two days before", tip);
+            Check(Cause(burnCopy) is WoundCause bc && bc != Cause(burn) && Fields(bc) == Fields(Cause(burn)) && bc.Last != null && bc.Last != Cause(burn).Last,
+                "the copy of Ora's merged burn keeps its cause and its merge, as its own objects", Describe(burnCopy));
+            copy.TakeDamage(Plain(DamageDefOf.Burn, 2f, zed, arm));
+            Check(Cause(burnCopy)?.Merges == 2 && Cause(burn)?.Merges == 1, "another burn on the copy counts on the copy alone",
+                Describe(burnCopy) + "; " + Describe(burn));
+            Check(oldCopy != null && Cause(oldCopy) == null && oldTip.Contains("On record for less than an hour"),
+                "the copy of a cut from before the mod has no cause either, and shows how long the game has had it", oldTip);
+            Check(!Log.Messages.Any(m => m.text.StartsWith("[Old Wounds] No cause recorded", StringComparison.Ordinal) && m.text.Contains("Duplicat")),
+                "no copied wound is logged as a wound without a cause");
+        }
+
         // ----- main: the metalhorror's other cases, and each expansion's own sources
 
+        /// <summary>A failure that always happens, with its injuries on one finger and its hand (FingerFailure).</summary>
         private static SurgeryOutcomeEffectDef FailureOutcome(string name) => new SurgeryOutcomeEffectDef
         {
             defName = "OWTest_" + name,
-            outcomes = new List<SurgeryOutcome> { new SurgeryOutcome_Failure { chance = 1f, totalDamage = 6, failure = true, applyEffectsToPart = true } },
+            outcomes = new List<SurgeryOutcome> { new FingerFailure { chance = 1f, totalDamage = 6, failure = true, applyEffectsToPart = true } },
         };
 
         /// <summary>
@@ -1645,7 +1745,8 @@ namespace OWTest
                 && tip.Contains("Cause: failed operation by " + doctorName + ": " + inspection.label)
                 && VisibleTips(lev).IndexOf("metalhorror", StringComparison.OrdinalIgnoreCase) < 0,
                 "a failed inspection's wounds on Lev are the failed operation's, and tell nothing of the metalhorror",
-                string.Join("; ", added.Select(Describe)) + "\n" + tip);
+                string.Join("; ", added.Select(Describe)) + "\n" + tip + "\nLev dead=" + lev.Dead + " downed=" + lev.Downed
+                + " implant visible=" + implant.Visible + "\n" + VisibleTips(lev));
             if (!lev.Dead)
             {
                 lev.health.RemoveHediff(implant);
@@ -2579,6 +2680,19 @@ namespace OWTest
     }
 
     /// <summary>A burn the player isn't shown, as another mod's could be: for the harness's merge check.</summary>
+    /// <summary>
+    /// The game's failure, with its injuries on the patient's first finger and its hand, as for an operation on that
+    /// finger, through the same SurgeryOutcome.ApplyDamage. For an operation on no part, as an inspection, the game
+    /// spreads them over the whole body, each up to a part's full health, past the protection from instant death: they
+    /// can kill, and a dead host's metalhorror emerges.
+    /// </summary>
+    public class FingerFailure : SurgeryOutcome_Failure
+    {
+        public override bool Apply(float quality, RecipeDef recipe, Pawn surgeon, Pawn patient, BodyPartRecord part) =>
+            base.Apply(quality, recipe, surgeon, patient,
+                part ?? patient.health.hediffSet.GetNotMissingParts().FirstOrDefault(p => p.def.defName == "Finger"));
+    }
+
     public class HiddenBurn : Hediff_Injury
     {
         public override bool Visible => false;

@@ -29,7 +29,7 @@ That cause line is the mod's own record. Most combat wounds also get a sentence 
 - **Wounds a pawn arrived with:** "unknown, from before Vex was first seen", with no date.
 - **Anything else:** "not recorded", still with the date and place. In dev mode, the log names the code that added the wound, once for each place.
 
-A cause lasts as long as its wound. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it. Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see when it struck is "an unseen attacker", with nothing more about it.
+A cause lasts as long as its wound. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it. A pawn duplicated by Anomaly's obelisk keeps each wound's cause and date on the copy too. Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see when it struck is "an unseen attacker", with nothing more about it.
 
 Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, is recorded under that, with its date: "Further damage: extreme heat", or "Further damage recorded 3 times, most recently from extreme heat".
 
@@ -40,7 +40,7 @@ Some conditions that aren't wounds get a battle log sentence from the game too: 
 In Options > Mod options > Old Wounds, choose how the line under the cause reads, and what the cause highlights:
 
 - **Which parts it shows, and in what order:** when, the pawn's age then, and where. Each has a switch, and arrows move it up or down.
-- **How it gives the time:** the date with the time since, as above; the time since with the date in brackets; the date only; or the time since only. A wound less than an hour old was hurt "just now".
+- **How it gives the time:** the date with the time since, as above; the time since with the date in brackets; the date only; or the time since only. A wound less than an hour old was hurt "just now". A wound a pawn gets while the game puts it on no tile of the planet has no date, as the date depends on where on the planet it happened: the time since still shows.
 - **How precisely it gives the time since:** two units, as "1 year, 2 quadrums"; the largest only, as "1 year"; or a decimal, as "1.6 years", as the game writes times elsewhere. The decimal has no quadrums: under a year it counts days, as "30 days" or "3.2 days".
 - **What goes between the parts:** " · " in English, or anything you type.
 - **Highlight names:** the names in a cause, such as the attacker's or the doctor's, in the game's color for names, as in its own cause line. An attacker without a name, such as "a warg", isn't highlighted.

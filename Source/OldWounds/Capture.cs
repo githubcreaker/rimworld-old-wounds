@@ -92,6 +92,9 @@ namespace OldWounds
             {
                 return;
             }
+            // A copy of a wound, as on a pawn Anomaly duplicates: the source's cause, with its own date and place, not
+            // one dated now; and none if the source had none, as a wound from before the mod.
+            bool isCopy = WoundCauses.TakeCopy(hediff, out WoundCause copiedCause);
             // Merged into a wound the pawn had: that wound keeps its first cause and gains this one as the latest. A
             // merge while the pawn is being made is part of the old wound, so it isn't counted. Nor is one where either
             // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one.
@@ -106,8 +109,8 @@ namespace OldWounds
                 {
                     return;
                 }
-                WoundCause latest = Record(pawn, hediff, dinfo, report: false);
-                if (latest.evidence == Evidence.PreExisting)
+                WoundCause latest = isCopy ? copiedCause : Record(pawn, hediff, dinfo, report: false);
+                if (latest == null || latest.evidence == Evidence.PreExisting || latest.evidence == Evidence.Hidden)
                 {
                     return;
                 }
@@ -125,6 +128,14 @@ namespace OldWounds
             // when the part's own missing part takes its place.
             if (!set.hediffs.Contains(hediff))
             {
+                return;
+            }
+            if (isCopy)
+            {
+                if (copiedCause != null)
+                {
+                    WoundCauses.Set(hediff, copiedCause);
+                }
                 return;
             }
             // Missing parts the health tab never shows get nothing. The game adds them with no damage: the hand and

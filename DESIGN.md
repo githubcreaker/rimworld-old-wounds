@@ -145,7 +145,15 @@ and a list view to read the result.
 
 - How it is known (principle 2).
 - When: game tick, absolute tick and the place's longitude (for the date),
-  and the pawn's biological age then.
+  and the pawn's biological age then. With no longitude, as for a pawn on no
+  tile of the planet, there is no date, which is the place's own and could
+  be a day out elsewhere: the line gives how long ago and the age.
+- A copy of a wound, as Anomaly's duplication makes for each of the new
+  pawn's conditions (`GameComponent_PawnDuplicator.CopyHediffs`, through
+  `Hediff.CopyFrom`), gets a copy of the original's cause when it is added,
+  as its own object: the same date, place and merges, not the copy's. A
+  copy of a wound with no cause, as from before the mod, gets none, and
+  isn't logged.
 - Where: a place label, plus the tile and its layer when valid. Never the map
   the player happens to be viewing.
 - Who: an instigator snapshot (name, kind, faction at the time), and
@@ -487,7 +495,7 @@ vanilla's fields at draw time:
    existing saves. Contexts: damage with an instigator, operations with
    outcomes, generated pawns and exposure.
 2. **More attribution:** rituals, refugees and quests, disease inference,
-   Anomaly entities and duplicated pawns.
+   Anomaly entities. Duplicated pawns are built (4.3).
 3. **Extras:** settings (the time line's are built: section 4.5),
    translations, coexistence with "Who shot my leg off?".
 
@@ -666,8 +674,8 @@ reproduced these in the game. Each was checked against the build since.
 | A sentence of spaces only gives an empty cause line (a later review) | **Fixed** (4.5): it counts as none. |
 | The README's example isn't what a logged wound shows | **Fixed:** the README says when the mod's own line shows. |
 | Source fields the game sets late don't rebuild a cause | **Kept.** Vanilla's own label shows them (4.5). |
-| A wound with no known place is dated at longitude 0 | **Open**, minor: only a pawn with no world tile. |
+| A wound with no known place is dated at longitude 0 | **Fixed** (4.3): with no longitude, the line has no date, only how long ago and the age. Tested on a pawn taken off the map. |
 | The tests check less than they say | **Fixed:** the save check finds each test wound's node by its load ID and counts bytes, not characters, and the load compares every field a cause saves, the latest merged cause's included. The expiry check still drops the log entry by hand. |
 | The cause's save version isn't read | **Kept** until the format changes. |
-| A duplicated pawn's copied wounds are dated at the copy | **Open**, phase 2 (duplicates). |
+| A duplicated pawn's copied wounds are dated at the copy | **Fixed** (4.3): a postfix on `Hediff.CopyFrom` gives each copy a copy of the original's cause, applied when the copy is added. Tested with the game's duplication of a pawn with an attributed cut two days old, a merged burn, and a cut from before the mod, which stays without a cause. |
 | No performance benchmark | **Since measured:** section 4.8. |

@@ -146,6 +146,22 @@ namespace OldWounds
 
         internal static WoundCause BeforeModMarker() => new WoundCause { evidence = Evidence.BeforeMod };
 
+        /// <summary>
+        /// The same cause as its own object, for a copy of the wound, as on a duplicated pawn: its time, place and
+        /// merges, and the latest merged cause copied too, so later merges into one wound leave the other alone.
+        /// </summary>
+        internal WoundCause Copy()
+        {
+            WoundCause copy = (WoundCause)MemberwiseClone();
+            copy.last = last?.Copy();
+            copy.cachedDescription = null;
+            copy.cachedDate = null;
+            copy.cachedLanguage = null;
+            copy.cachedQuality = null;
+            copy.cachedPatient = null;
+            return copy;
+        }
+
         internal void AddMerge(WoundCause cause)
         {
             merges++;

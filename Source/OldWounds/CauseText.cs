@@ -375,8 +375,9 @@ namespace OldWounds
             if (cause.cachedLanguage != LanguageDatabase.activeLanguage || cause.cachedDate == null)
             {
                 CacheLanguage(cause);
-                Vector2 location = new Vector2(cause.hasLongitude ? cause.longitude : 0f, 0f);
-                cause.cachedDate = GenDate.DateFullStringAt(cause.absTick, location);
+                // The date is the place's own, from its longitude: with no place on the planet, as for a pawn on no
+                // tile, it could be a day out, so there is none. How long ago still shows.
+                cause.cachedDate = cause.hasLongitude ? GenDate.DateFullStringAt(cause.absTick, new Vector2(cause.longitude, 0f)) : "";
             }
             int ago = Mathf.Max(0, Find.TickManager.TicksGame - cause.tick);
             return TimeLine.Format(TimeLine.Settings, cause.cachedDate, ago, cause.age, cause.place);

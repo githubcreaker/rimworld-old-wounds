@@ -24,6 +24,15 @@ namespace OldWounds
         /// </summary>
         private static readonly ConditionalWeakTable<Hediff, Hediff> mergedInto = new ConditionalWeakTable<Hediff, Hediff>();
 
+        // Copies of wounds Hediff.CopyFrom made, as a pawn's duplication does (Anomaly), until HediffSet.AddDirect adds
+        // them: the source's cause, copied, or none if it had none.
+        private static readonly ConditionalWeakTable<Hediff, CopiedCause> copies = new ConditionalWeakTable<Hediff, CopiedCause>();
+
+        private sealed class CopiedCause
+        {
+            internal WoundCause cause;
+        }
+
         /// <summary>The cause recorded for a hediff, if any. A <see cref="Evidence.Hidden"/> one says nothing.</summary>
         public static bool TryGet(Hediff hediff, out WoundCause cause)
         {
@@ -49,6 +58,23 @@ namespace OldWounds
                 return false;
             }
             mergedInto.Remove(arriving);
+            return true;
+        }
+
+        /// <summary>From the postfix on <see cref="Hediff.CopyFrom"/>: the copy is to have the source's cause, or none.</summary>
+        internal static void NoteCopy(Hediff copy, Hediff source) =>
+            copies.AddOrUpdate(copy, new CopiedCause { cause = causes.TryGetValue(source, out WoundCause cause) ? cause.Copy() : null });
+
+        /// <summary>Whether this wound is a copy, and the cause it is to have, null for none, once: the entry is removed.</summary>
+        internal static bool TakeCopy(Hediff hediff, out WoundCause cause)
+        {
+            if (!copies.TryGetValue(hediff, out CopiedCause copied))
+            {
+                cause = null;
+                return false;
+            }
+            copies.Remove(hediff);
+            cause = copied.cause;
             return true;
         }
 
