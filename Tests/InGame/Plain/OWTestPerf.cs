@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime;
 using System.Text.RegularExpressions;
 using RimWorld;
 using Verse;
@@ -25,6 +26,14 @@ namespace OWTest
     /// once more with Old Wounds, with each of its patch methods timed (<see cref="PerfProbe"/>), for the share of the
     /// time that is Old Wounds' own.
     /// </para>
+    /// <para>
+    /// -owtest=perf-load-on-N and perf-load-off-N load, in a new launch, the colony that a battle run saved after the
+    /// battle, with Old Wounds and its causes, or without either (run.sh picks two runs that played the same battle and
+    /// passes the save's name in -owperfsave). Each logs one LOAD line: the time from the game's start to its main menu,
+    /// the time the save took to load, the heap after it, and then the tooltip of every wound a player could look at,
+    /// fetched once and then over and over for a second, for its time, allocations and the memory it leaves held.
+    /// -owtest=perf-load-probe does the same with Old Wounds' patch methods timed from before the load.
+    /// </para>
     /// Names nothing from Old Wounds, so the game can run it without the mod; it finds Old Wounds' causes by reflection.
     /// The sizes come from -owperfcolonists, -owperfraiders and -owperfticks, which run.sh passes on.
     /// </summary>
@@ -44,6 +53,9 @@ namespace OWTest
         private int frames;
         private int checks;
         private int failures;
+        // For the load runs: the heap on the first frame after the load, and the wait after it.
+        private long heapAtLoad;
+        private Stopwatch settling;
 
         public OWPerfComponent(Game game)
         {
@@ -55,16 +67,20 @@ namespace OWTest
 
         internal static bool IsPerf(string name) =>
             name == "perf-setup" || name == "perf-probe" || name.StartsWith("perf-on-", StringComparison.Ordinal)
-            || name.StartsWith("perf-off-", StringComparison.Ordinal);
+            || name.StartsWith("perf-off-", StringComparison.Ordinal) || IsLoad(name);
+
+        internal static bool IsLoad(string name) =>
+            name == "perf-load-probe" || name.StartsWith("perf-load-on-", StringComparison.Ordinal) || name.StartsWith("perf-load-off-", StringComparison.Ordinal);
 
         private bool Setup => scenario == "perf-setup";
 
-        // Paused as the battle loads: the first frame after loading ticks the game before any component updates, and
+        // Paused as the colony loads: the first frame after loading ticks the game before any component updates, and
         // at normal speed it would play a tick or two of the battle outside the benchmark.
         public override void LoadedGame()
         {
             if (scenario != null && !Setup)
             {
+                PerfLoad.Loaded();
                 Find.TickManager.CurTimeSpeed = TimeSpeed.Paused;
             }
         }
@@ -90,10 +106,28 @@ namespace OWTest
                         {
                             MakeBattle();
                         }
+                        else if (IsLoad(scenario))
+                        {
+                            // The heap now, and again once the game has sat paused for a while, as the loading may still
+                            // hold memory it lets go of soon after.
+                            heapAtLoad = HeapAfterCollect();
+                            Log.Message(P + "HEAP loaded " + HeapDetail());
+                            settling = Stopwatch.StartNew();
+                            step = 1;
+                            return;
+                        }
                         else
                         {
                             PlayBattle();
                         }
+                        Finish(null);
+                        return;
+                    case 1:
+                        if (settling.ElapsedMilliseconds < 5000)
+                        {
+                            return;
+                        }
+                        MeasureLoad();
                         Finish(null);
                         return;
                     case 10:
@@ -166,6 +200,14 @@ namespace OWTest
             {
                 Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(kinds[i % kinds.Count], enemy, forceGenerateNewPawn: true,
                     mustBeCapableOfViolence: true));
+                // Not with a single-use launcher: the game drops one that a raider who fired it dies with, already destroyed,
+                // and logs errors, with Old Wounds and without.
+                if (pawn.equipment?.Primary is ThingWithComps weapon && weapon.def.Verbs.Any(v => typeof(Verb_ShootOneUse).IsAssignableFrom(v.verbClass)))
+                {
+                    pawn.equipment.DestroyAllEquipment();
+                    ThingDef rifle = DefDatabase<ThingDef>.GetNamed("Gun_AssaultRifle");
+                    pawn.equipment.AddEquipment((ThingWithComps)ThingMaker.MakeThing(rifle, GenStuff.DefaultStuffFor(rifle)));
+                }
                 GenSpawn.Spawn(pawn, Near(map, front, home, 12), map);
                 raid.Add(pawn);
             }
@@ -204,6 +246,7 @@ namespace OWTest
             int entriesBefore = Find.BattleLog.Battles.Sum(b => b.Entries.Count);
 
             long heapStart = HeapAfterCollect();
+            string detailStart = HeapDetail();
             int[] collectionsStart = Collections();
             Process process = Process.GetCurrentProcess();
             process.Refresh();
@@ -243,6 +286,7 @@ namespace OWTest
             double cpuMs = (process.TotalProcessorTime - cpuStart).TotalMilliseconds;
             int[] collections = Collections().Zip(collectionsStart, (a, b) => a - b).ToArray();
             long heapEnd = HeapAfterCollect();
+            string detailEnd = HeapDetail();
 
             int deaths = fighters.Count(p => p.Dead);
             int downed = fighters.Count(p => !p.Dead && p.Downed);
@@ -297,7 +341,10 @@ namespace OWTest
                 + " causes=" + causes + " causes_kb=" + Math.Round(causesHeld / 1024.0, 1)
                 + " save_kb=" + Math.Round(saved.Length / 1024.0) + " save_causes_kb=" + Math.Round(causesInSave / 1024.0, 1)
                 + " save_ms=" + saving.ElapsedMilliseconds + " working_set_start_mb=" + Mb(workingSetStart) + " working_set_mb=" + Mb(process.WorkingSet64)
+                + " startup_ms=" + Math.Round(PerfLoad.StartupMs) + " load_ms=" + PerfLoad.LoadMs
                 + " battle=" + battle + " chunks_ms=" + string.Join(",", chunks) + " trace=" + string.Join(",", trace));
+            Log.Message(P + "HEAP start " + detailStart);
+            Log.Message(P + "HEAP end " + detailEnd);
         }
 
         /// <summary>
@@ -306,9 +353,8 @@ namespace OWTest
         /// </summary>
         private int ReleaseCauses()
         {
-            Type type = GenTypes.GetTypeInAnyAssembly("OldWounds.WoundCauses");
-            MethodInfo tryGet = type?.GetMethod("TryGet", BindingFlags.Public | BindingFlags.Static);
-            MethodInfo remove = type?.GetMethod("Remove", BindingFlags.NonPublic | BindingFlags.Static);
+            MethodInfo tryGet = CausesMethod("TryGet");
+            MethodInfo remove = CausesMethod("Remove");
             if (!Check(tryGet != null && remove != null, "Old Wounds' table of causes can be reached, to measure it"))
             {
                 return 0;
@@ -328,6 +374,179 @@ namespace OWTest
             }
             return count;
         }
+
+        // A method of Old Wounds' table of causes, found by reflection.
+        private static MethodInfo CausesMethod(string name) =>
+            GenTypes.GetTypeInAnyAssembly("OldWounds.WoundCauses")?.GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+
+        private void MeasureLoad()
+        {
+            Check(PerfLoad.Done, "the colony was loaded from the main menu");
+            bool probe = scenario == "perf-load-probe";
+            bool withMod = probe || scenario.StartsWith("perf-load-on-", StringComparison.Ordinal);
+            if (!Check(OldWoundsLoaded == withMod, withMod ? "Old Wounds is loaded" : "Old Wounds isn't loaded")
+                || !Check(Find.TickManager.Paused, "the game is paused, so that nothing changes while it is measured")
+                || probe && !Check(PerfLoad.ProbeProblem == null, "each of Old Wounds' patch methods is timed from before the load",
+                    PerfLoad.ProbeProblem))
+            {
+                return;
+            }
+            Map map = Find.CurrentMap;
+            long heapLoaded = HeapAfterCollect();
+            Log.Message(P + "HEAP settled " + HeapDetail());
+            Process process = Process.GetCurrentProcess();
+            process.Refresh();
+            long workingSet = process.WorkingSet64;
+
+            // The wounds a player could look at: every visible hediff of each pawn on the map, and of the dead in their
+            // corpses.
+            List<Pawn> pawns = map.mapPawns.AllPawns.Concat(map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>()
+                .Select(c => c.InnerPawn)).Where(p => p != null).Distinct().OrderBy(p => p.thingIDNumber).ToList();
+            List<(Pawn pawn, Hediff hediff)> wounds = pawns.SelectMany(p => p.health.hediffSet.hediffs.Where(h => h.Visible).Select(h => (p, h))).ToList();
+            int causes = 0;
+            if (withMod)
+            {
+                MethodInfo tryGet = CausesMethod("TryGet");
+                if (!Check(tryGet != null, "Old Wounds' table of causes can be reached, to count them"))
+                {
+                    return;
+                }
+                causes = wounds.Count(w => (bool)tryGet.Invoke(null, new object[] { w.hediff, null }));
+            }
+            Check(wounds.Count > 0 && (!withMod || causes > 0), "the colony has wounds to look at, " + wounds.Count + ", " + causes
+                + " of them with a cause");
+
+            // Each tooltip once, as the first time a player looks at it. Then all of them over and over, in two kinds of
+            // pass, taken in turn: each tooltip once, and each six times in a row, as the game asks for a tooltip's text in
+            // a frame while it is up (three times each time it draws the tooltips, for at least two GUI events). Old Wounds
+            // keeps the lines it adds for the last few wounds shown until the tick moves, so a single pass builds every
+            // tooltip anew, as each frame does once while the game runs, and in a frame's pass the five calls after the
+            // first take kept lines, as every call does while the game is paused.
+            long probeStart = PerfProbe.Elapsed;
+            long chars = 0;
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            Stopwatch first = Stopwatch.StartNew();
+            foreach ((Pawn pawn, Hediff hediff) in wounds)
+            {
+                chars += hediff.GetTooltip(pawn, false).Length;
+            }
+            first.Stop();
+            long firstAllocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+            long probeFirst = PerfProbe.Elapsed - probeStart;
+            const int CallsPerFrame = 6;
+            int passes = 0;
+            long singleChars = 0, frameChars = 0, singleAllocated = 0, frameAllocated = 0, probeSingle = 0, probeFrames = 0;
+            Stopwatch single = new Stopwatch(), frames = new Stopwatch();
+            while (passes < 20 || single.ElapsedMilliseconds + frames.ElapsedMilliseconds < 2000)
+            {
+                long probeBefore = PerfProbe.Elapsed;
+                allocated = GC.GetAllocatedBytesForCurrentThread();
+                single.Start();
+                foreach ((Pawn pawn, Hediff hediff) in wounds)
+                {
+                    singleChars += hediff.GetTooltip(pawn, false).Length;
+                }
+                single.Stop();
+                singleAllocated += GC.GetAllocatedBytesForCurrentThread() - allocated;
+                probeSingle += PerfProbe.Elapsed - probeBefore;
+                probeBefore = PerfProbe.Elapsed;
+                allocated = GC.GetAllocatedBytesForCurrentThread();
+                frames.Start();
+                foreach ((Pawn pawn, Hediff hediff) in wounds)
+                {
+                    for (int i = 0; i < CallsPerFrame; i++)
+                    {
+                        frameChars += hediff.GetTooltip(pawn, false).Length;
+                    }
+                }
+                frames.Stop();
+                frameAllocated += GC.GetAllocatedBytesForCurrentThread() - allocated;
+                probeFrames += PerfProbe.Elapsed - probeBefore;
+                passes++;
+            }
+            Check(singleChars == chars * passes && frameChars == chars * passes * CallsPerFrame, "each tooltip reads the same every time");
+            long calls = (long)wounds.Count * passes;
+            // A call that takes kept lines: what a frame's five calls after the first add to a single call.
+            double keptUs = (frames.Elapsed.TotalMilliseconds - single.Elapsed.TotalMilliseconds) * 1000 / (calls * (CallsPerFrame - 1));
+            long keptBytes = (frameAllocated - singleAllocated) / (calls * (CallsPerFrame - 1));
+
+            // What the causes hold now that every tooltip has been shown, their cached texts with them: the cached texts
+            // by their size, and all of it by releasing the causes, as the battle runs do.
+            long cachedBytes = 0, causesHeld = 0;
+            int released = 0;
+            if (withMod)
+            {
+                cachedBytes = CachedTextBytes();
+                long withCauses = HeapAfterCollect();
+                released = ReleaseCauses();
+                causesHeld = withCauses - HeapAfterCollect();
+                Check(released >= causes, "every cause was released, to measure what they hold: " + released);
+            }
+
+            string save = GenCommandLine.TryGetCommandLineArg("owperfsave", out string name) ? name : "";
+            if (probe)
+            {
+                double timerMs = PerfProbe.TimerCostMs();
+                foreach (string line in PerfProbe.Report())
+                {
+                    Log.Message(P + "LOADPROBE " + line);
+                }
+                Log.Message(P + "LOADPROBE total load_ms=" + Ms(PerfLoad.ProbeLoadTimestamps) + " first_tooltips_ms=" + Ms(probeFirst)
+                    + " single_tooltips_ms=" + Ms(probeSingle) + " frame_tooltips_ms=" + Ms(probeFrames) + " calls=" + PerfProbe.Calls(m => true) + " timer_us="
+                    + Math.Round(timerMs * 1000, 3).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+            Log.Message(P + "LOAD scenario=" + scenario + " oldwounds=" + (probe ? "probe" : withMod ? "on" : "off") + " save=" + save
+                + " save_kb=" + Math.Round(new FileInfo(GenFilePaths.FilePathForSavedGame(save)).Length / 1024.0)
+                + " startup_ms=" + Math.Round(PerfLoad.StartupMs) + " load_ms=" + PerfLoad.LoadMs + " heap_at_load_mb=" + Mb(heapAtLoad) + " heap_mb=" + Mb(heapLoaded)
+                + " working_set_mb=" + Mb(workingSet) + " wounds=" + wounds.Count + " causes=" + causes
+                + " tip_chars=" + Math.Round((double)chars / wounds.Count) + " tip_first_us=" + Us(first.Elapsed.TotalMilliseconds, wounds.Count)
+                + " tip_first_b=" + firstAllocated / wounds.Count + " tip_us=" + Us(single.Elapsed.TotalMilliseconds, calls)
+                + " tip_b=" + singleAllocated / calls + " tip_frame_us=" + Us(frames.Elapsed.TotalMilliseconds, calls)
+                + " tip_frame_b=" + frameAllocated / calls + " tip_kept_us=" + Math.Round(keptUs, 2).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                + " tip_kept_b=" + keptBytes + " tip_calls=" + calls + " all_causes=" + released
+                + " causes_kb=" + Math.Round(causesHeld / 1024.0, 1) + " cached_kb=" + Math.Round(cachedBytes / 1024.0, 1) + " state=" + Fingerprint(map));
+        }
+
+        /// <summary>
+        /// The bytes of the texts Old Wounds' causes keep once shown: the cause line, the date and the quality's label, each
+        /// string counted once, at its size in memory on a 64-bit runtime (22 bytes and two a character, to a multiple of
+        /// 8).
+        /// </summary>
+        private static long CachedTextBytes()
+        {
+            MethodInfo tryGet = CausesMethod("TryGet");
+            Type type = GenTypes.GetTypeInAnyAssembly("OldWounds.WoundCause");
+            FieldInfo[] fields = new[] { "cachedDescription", "cachedDate", "cachedQuality" }
+                .Select(f => type?.GetField(f, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)).ToArray();
+            if (tryGet == null || fields.Any(f => f == null))
+            {
+                return -1;
+            }
+            HashSet<object> seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            long bytes = 0;
+            foreach (Pawn pawn in PawnsFinder.All_AliveOrDead)
+            {
+                foreach (Hediff hediff in pawn.health?.hediffSet?.hediffs ?? new List<Hediff>())
+                {
+                    object[] args = { hediff, null };
+                    if (!(bool)tryGet.Invoke(null, args))
+                    {
+                        continue;
+                    }
+                    foreach (FieldInfo field in fields)
+                    {
+                        if (field.GetValue(args[1]) is string text && seen.Add(text))
+                        {
+                            bytes += (22 + 2L * text.Length + 7) & ~7L;
+                        }
+                    }
+                }
+            }
+            return bytes;
+        }
+
+        private static string Us(double ms, long calls) =>
+            Math.Round(ms * 1000 / calls, 2).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         // A hash of where each pawn on the map is, whether it is down, how many hediffs it has and what it is doing.
         private static string Fingerprint(Map map)
@@ -353,12 +572,30 @@ namespace OWTest
         private static List<Pawn> Fighters(Map map) =>
             map.mapPawns.AllPawns.Where(p => p.RaceProps.Humanlike && (p.Faction == Faction.OfPlayer || p.HostileTo(Faction.OfPlayer))).ToList();
 
+        /// <summary>
+        /// The managed heap after a full collection that compacts it, the large objects included: without compacting, the
+        /// space between live objects counts too, and it varied by tens of MB between loads of one save.
+        /// </summary>
         private static long HeapAfterCollect()
         {
-            GC.Collect();
-            GC.WaitForPendingFinalizers();
-            GC.Collect();
-            return GC.GetTotalMemory(true);
+            for (int i = 0; i < 2; i++)
+            {
+                GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+            }
+            return GC.GetTotalMemory(false);
+        }
+
+        /// <summary>
+        /// The heap's generations after the last collection, in MB: 0, 1, 2, large objects and pinned objects, and of that the
+        /// space between live objects.
+        /// </summary>
+        private static string HeapDetail()
+        {
+            GCMemoryInfo info = GC.GetGCMemoryInfo();
+            return "gens_mb=" + string.Join("/", info.GenerationInfo.ToArray().Select(g => Mb(g.SizeAfterBytes))) + " fragmented_mb="
+                + Mb(info.FragmentedBytes) + " compacted=" + info.Compacted;
         }
 
         private static int[] Collections() => new[] { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) };
@@ -567,32 +804,68 @@ namespace OWTest
         }
     }
 
-    /// <summary>For the benchmark's battles, which start at the main menu: loads the battle perf-setup saved.</summary>
+    /// <summary>
+    /// For the benchmark's runs, which start at the main menu: loads the battle perf-setup saved, or for the load runs the
+    /// colony a battle run saved after it, and times the load: from the call that starts it to the game components'
+    /// LoadedGame, which comes once the game, the world and the maps are loaded and set up. Also notes how long the game
+    /// took to start: the static constructors run as it finishes loading its mods, just before the main menu.
+    /// </summary>
     [StaticConstructorOnStartup]
     public static class PerfLoad
     {
+        private static readonly Stopwatch watch = new Stopwatch();
+
         public static bool Done { get; private set; }
+
+        internal static double StartupMs { get; private set; }
+
+        internal static long LoadMs { get; private set; }
+
+        internal static string ProbeProblem { get; private set; }
+
+        internal static long ProbeLoadTimestamps { get; private set; }
 
         static PerfLoad()
         {
+            StartupMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
             if (GenCommandLine.TryGetCommandLineArg("owtest", out string scenario) && OWPerfComponent.IsPerf(scenario) && scenario != "perf-setup")
             {
-                LongEventHandler.QueueLongEvent(Load, "LoadingLongEvent", false, null);
+                LongEventHandler.QueueLongEvent(() => Load(scenario), "LoadingLongEvent", false, null);
             }
         }
 
-        private static void Load()
+        internal static void Loaded()
         {
-            string path = GenFilePaths.FilePathForSavedGame(OWPerfComponent.BattleSaveName);
-            if (!File.Exists(path))
+            watch.Stop();
+            LoadMs = watch.ElapsedMilliseconds;
+            ProbeLoadTimestamps = PerfProbe.Elapsed;
+        }
+
+        private static void Load(string scenario)
+        {
+            string save = OWPerfComponent.BattleSaveName;
+            if (OWPerfComponent.IsLoad(scenario) && !GenCommandLine.TryGetCommandLineArg("owperfsave", out save))
             {
-                Log.Error("[OWTEST] RESULT FAIL checks=0 failed=0 aborted: no battle saved at " + path);
+                Log.Error("[OWTEST] RESULT FAIL checks=0 failed=0 aborted: run.sh found no two battle runs that played the same battle, to load"
+                    + " what they saved");
                 Root.Shutdown();
                 return;
             }
+            string path = GenFilePaths.FilePathForSavedGame(save);
+            if (!File.Exists(path))
+            {
+                Log.Error("[OWTEST] RESULT FAIL checks=0 failed=0 aborted: nothing saved at " + path);
+                Root.Shutdown();
+                return;
+            }
+            if (scenario == "perf-load-probe")
+            {
+                ProbeProblem = PerfProbe.Install("githubcreaker.OldWounds", out _, out _);
+            }
             Done = GenScene.InEntryScene && Current.Game == null;
-            Log.Message("[OWTEST] loading the battle " + OWPerfComponent.BattleSaveName);
-            GameDataSaveLoader.LoadGame(OWPerfComponent.BattleSaveName);
+            Log.Message("[OWTEST] loading " + save);
+            watch.Restart();
+            GameDataSaveLoader.LoadGame(save);
         }
     }
 }

@@ -270,8 +270,13 @@ job) wins over a broad outer one (a bill).
    so values set after the addition (a metalhorror's emergence fills the
    source fields after the damage returns) still show. It never parses
    translated text and never changes `GetCombatLogInfo`, which also drives
-   log navigation. Immutable fragments are cached; the elapsed time is
-   recomputed when drawn.
+   log navigation. Immutable fragments are cached per cause. The whole
+   block is kept too, for the last 16 wounds shown (the health tab shows a
+   tooltip for each wound in a row), until the tick, the game's cause line,
+   the cause or its merges, the language, a quality label or the settings
+   change: the game asks for a tooltip's text several times a frame, so the
+   elapsed time is recomputed once a frame while the game runs, and not at
+   all while it's paused.
 
 2. **Row click** is vanilla's: jump to the Log tab while the entry is alive.
    There is no history view, since there is no history.
@@ -377,15 +382,23 @@ vanilla's fields at draw time:
 - **Cost**, measured with `Tests/InGame/run.sh --perf` (the tests'
   [README](Tests/InGame/README.md#the-benchmark) has the method and the
   figures): in a battle of 40 colonists against 80 raiders, 5,000 ticks, Old
-  Wounds' own code took about 40 ms of the battle's 12 s (0.3%), and 8 ms of a
-  0.8 s save. Capture runs on additions, about 8 µs for each of the battle's
-  1,009 hediff additions, and the eligibility check runs first. Most of the
-  time, though, is the exposure frames (action contexts, above), which every
-  pawn's cold, heat and terrain checks open every 60 ticks, battle or not:
-  under half a microsecond each, 77,000 of them. The 655 causes held 164 KB of
-  memory, about 250 bytes each, and 444 KB of a 19 MB save. The battle played
-  out the same with the mod and without. Load time and the tooltip's cost are
-  not measured.
+  Wounds' own code took about 0.3% of the battle's time (40 ms of 12 s in one
+  run), and 5 to 8 ms of a 0.4 to 0.8 s save. Capture runs on additions, about
+  8 to 13 µs for each hediff addition, and the eligibility check runs first.
+  Most of the time, though, is the exposure frames (action contexts, above),
+  which every pawn's cold, heat and terrain checks open every 60 ticks, battle
+  or not: under half a microsecond each. The battle's 655 causes held 164 KB
+  of memory, about 250 bytes each, and 444 KB of a 19 MB save. The battle
+  played out the same with the mod and without. Starting the game and loading
+  a 12 MB colony with 702 causes take as long either way, within the runs'
+  spread; Old Wounds' own part of the load is 12.5 ms of 3.7 s, and the heap
+  after it is 0.8 MB larger. Loaded, a cause takes about 610 bytes once its
+  tooltip has been shown, as its strings are its own copies. A wound's tooltip
+  whose lines are built anew takes about 6 µs more than without the mod, as
+  the time since is built for it; the game asks for a shown tooltip's text
+  about six times a frame, and the lines are kept until the tick moves
+  (section 4.5), so a tooltip up adds about 10 µs a frame while the game runs,
+  and 3 to 5 µs while it's paused.
 - RimWorld 1.7 runs on the Waylith engine and .NET 10. The build setup in
   `~/Developer/rimworld-same-room-lovin` (`net10.0`, references to
   `Assembly-CSharp`, `UnityStubs`, `Waylith` and Harmony's 1.7 `0Harmony.dll`)

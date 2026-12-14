@@ -43,7 +43,7 @@ builds_on() {
   case "$1" in
     load | remove) echo main ;;
     reinstall) echo remove ;;
-    perf-on-* | perf-off-* | perf-probe) echo perf-setup ;;
+    perf-on-* | perf-off-* | perf-probe | perf-load-*) echo perf-setup ;;
   esac
 }
 
@@ -66,8 +66,9 @@ usage: Tests/InGame/run.sh [--headless] [--shots DIR] [--with-mod DIR ...] [--co
                  DIR/<config>/ (core unless --config names another); with --mouse, a second one with the mouse at X,Y
                  (in the first one's pixels, from its top left), to show a tooltip
   --perf N       instead of the tests, the benchmark: one large battle, saved once, then played N times with Old Wounds
-                 and N times without, in turn, without the window (core unless --config names another). Its size comes
-                 from OW_PERF_COLONISTS (40), OW_PERF_RAIDERS (80) and OW_PERF_TICKS (5000)
+                 and N times without, in turn; then the colony saved after it loaded N times each way, for the load and
+                 the tooltips. Without the window, in core unless --config names another. The battle's size comes from
+                 OW_PERF_COLONISTS (40), OW_PERF_RAIDERS (80) and OW_PERF_TICKS (5000)
   --config NAME  run only this configuration; give it again for more. NAME is core (no expansion), all, or one of:
                  $DLCS (that expansion alone). By default all seven run.
 EOF
@@ -141,16 +142,22 @@ if [ -n "$perf_pairs" ]; then
   # Without the window: the battle is played within one frame, and drawing would only load the machine.
   window_arg=(-Headless)
   # The battle is saved once, then played with Old Wounds and without in turn, starting with each in alternate pairs,
-  # so that a machine getting busier or quieter weighs on both alike; then once more with Old Wounds' own code timed.
+  # so that a machine getting busier or quieter weighs on both alike. Then the colony saved after it with Old Wounds,
+  # and the one saved after the same battle without it, are loaded in turn, for the load and the tooltips. Last, each
+  # once more with Old Wounds' own code timed.
   SCENARIOS=(perf-setup)
-  for ((i = 1; i <= perf_pairs; i++)); do
-    if [ $((i % 2)) = 1 ]; then
-      SCENARIOS+=("perf-on-$i" "perf-off-$i")
-    else
-      SCENARIOS+=("perf-off-$i" "perf-on-$i")
-    fi
+  for kind in "" load-; do
+    for ((i = 1; i <= perf_pairs; i++)); do
+      if [ $((i % 2)) = 1 ]; then
+        SCENARIOS+=("perf-${kind}on-$i" "perf-${kind}off-$i")
+      else
+        SCENARIOS+=("perf-${kind}off-$i" "perf-${kind}on-$i")
+      fi
+    done
   done
-  SCENARIOS+=(perf-probe)
+  SCENARIOS+=(perf-probe perf-load-probe)
+  perf_saves=()
+  perf_saves_picked=
   [ -n "${OW_TEST_TIMEOUT:-}" ] || TIMEOUT=900
   perf_args=()
   for v in COLONISTS RAIDERS TICKS; do
@@ -392,6 +399,98 @@ config_dlcs() {
   esac
 }
 
+# For the load runs: the colonies saved by two battle runs, one with Old Wounds and one without, that played the same
+# battle, into perf_saves; none if no two did.
+perf_battle() {
+  LC_ALL=C grep -a -o -E '\[OWTEST\] PERF .* battle=[^ ]+' "$RESULTS/$1-$2.log" 2>/dev/null | tail -n 1 | sed -E 's/.* battle=//' || true
+}
+perf_pick_saves() {
+  local config=$1 i j on
+  perf_saves=()
+  for ((i = 1; i <= perf_pairs; i++)); do
+    on=$(perf_battle "$config" "perf-on-$i")
+    [ -n "$on" ] || continue
+    for ((j = 1; j <= perf_pairs; j++)); do
+      if [ "$on" = "$(perf_battle "$config" "perf-off-$j")" ]; then
+        perf_saves=("OWPerf_After_perf-on-$i" "OWPerf_After_perf-off-$j")
+        return
+      fi
+    done
+  done
+}
+
+# The load runs' results: each one's LOAD line as a table, the median of each measure with Old Wounds and without, and
+# the probe run's timing of Old Wounds' own code in the load and the tooltips.
+perf_load_report() {
+  local config=$1 scenario
+  {
+    for scenario in "${SCENARIOS[@]}"; do
+      case "$scenario" in perf-load-*) ;; *) continue ;; esac
+      LC_ALL=C grep -a -o -E '\[OWTEST\] (LOAD|LOADPROBE) .*' "$RESULTS/$config-$scenario.log" 2>/dev/null || true
+    done
+    # The game's start in every run of the benchmark, battle runs included.
+    for scenario in "${SCENARIOS[@]}"; do
+      case "$scenario" in perf-on-* | perf-off-*) ;; *) continue ;; esac
+      LC_ALL=C grep -a -o -E '\[OWTEST\] PERF .*' "$RESULTS/$config-$scenario.log" 2>/dev/null | tail -n 1 || true
+    done
+  } | LC_ALL=C awk -v config="$config" '
+    function median(list,   n, a, i, j, t) {
+      n = split(list, a, " "); if (n == 0) { lo = hi = 0; return 0 }
+      for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) if (a[j] + 0 < a[i] + 0) { t = a[i]; a[i] = a[j]; a[j] = t }
+      lo = a[1]; hi = a[n]
+      return n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2
+    }
+    # A measure with Old Wounds and without: the medians, the difference and the ranges.
+    function compare(name, on, off,   a, z, ra, rz, share) {
+      a = median(on); ra = sprintf("%.1f to %.1f", lo, hi); z = median(off); rz = sprintf("%.1f to %.1f", lo, hi)
+      share = ""; if (z != 0) share = sprintf(" (%+.1f%%)", 100 * (a - z) / z)
+      printf "  %-22s %12.2f %12.2f %+12.2f%-9s  %-20s %s\n", name, a, z, a - z, share, ra, rz
+    }
+    { sub(/^.*\[OWTEST\] /, ""); delete f; for (i = 2; i <= NF; i++) { k = index($i, "="); if (k) f[substr($i, 1, k - 1)] = substr($i, k + 1) } }
+    $1 == "PERF" { if (f["startup_ms"] != "") startup[f["oldwounds"]] = startup[f["oldwounds"]] " " f["startup_ms"]; next }
+    $1 == "LOADPROBE" && $2 == "total" { for (k in f) total[k] = f[k]; next }
+    $1 == "LOADPROBE" { probes[++np] = sprintf("    %-56s %8s calls %9.2f ms", f["method"], f["calls"], f["ms"]); next }
+    $1 == "LOAD" {
+      n++; for (k in f) run[n, k] = f[k]
+      mode = f["oldwounds"]
+      if (mode == "probe") next
+      startup[mode] = startup[mode] " " f["startup_ms"]
+      for (k in f) values[mode, k] = values[mode, k] " " f[k]
+      states[f["state"]]++; saves[mode] = f["save"] " (" f["save_kb"] " KB)"
+    }
+    END {
+      if (!n) { print "\n  (no load results)"; exit }
+      printf "\nLoading and tooltips (%s): %s with Old Wounds, %s without\n", config, saves["on"], saves["off"]
+      printf "  %-12s %-5s %10s %8s %9s %8s %7s %7s %6s %9s %8s %7s %6s %9s %8s %8s %9s\n", "run", "OW", "startup ms", "load ms", "loaded MB",
+        "heap MB", "wounds", "causes", "chars", "first us", "first B", "tip us", "tip B", "frame us", "kept us", "held KB", "cached KB"
+      for (i = 1; i <= n; i++)
+        printf "  %-12s %-5s %10s %8s %9s %8s %7s %7s %6s %9s %8s %7s %6s %9s %8s %8s %9s\n", substr(run[i, "scenario"], 6), run[i, "oldwounds"],
+          run[i, "startup_ms"], run[i, "load_ms"], run[i, "heap_at_load_mb"], run[i, "heap_mb"], run[i, "wounds"], run[i, "causes"], run[i, "tip_chars"],
+          run[i, "tip_first_us"], run[i, "tip_first_b"], run[i, "tip_us"], run[i, "tip_b"], run[i, "tip_frame_us"], run[i, "tip_kept_us"], run[i, "causes_kb"],
+          run[i, "cached_kb"]
+      s = 0; for (b in states) s++
+      if (s > 1) print "\n  The colonies loaded with Old Wounds and without differ: compare with care."
+      printf "\n  Medians:%17s %12s %12s %21s  %-20s %s\n", "", "with OW", "without", "difference", "range with OW", "range without"
+      compare("startup_ms (all runs)", startup["on"], startup["off"])
+      nk = split("load_ms heap_at_load_mb heap_mb tip_chars tip_first_us tip_first_b tip_us tip_b tip_frame_us tip_frame_b tip_kept_us tip_kept_b", keys, " ")
+      for (k = 1; k <= nk; k++) compare(keys[k], values["on", keys[k]], values["off", keys[k]])
+      printf "\n  After every tooltip was shown, the %s causes held %.1f KB, %.1f KB of it the texts they cache once shown.\n",
+        median(values["on", "all_causes"]), median(values["on", "causes_kb"]), median(values["on", "cached_kb"])
+      if ("load_ms" in total) {
+        for (i = 1; i <= n; i++) if (run[i, "oldwounds"] == "probe") {
+          pl = run[i, "load_ms"]; pw = run[i, "wounds"]; pc = run[i, "tip_calls"]; pt = run[i, "tip_us"]; pf = run[i, "tip_frame_us"]
+        }
+        ps = pc ? 1000 * total["single_tooltips_ms"] / pc : 0; pp = pc ? 1000 * total["frame_tooltips_ms"] / pc : 0
+        printf "\n  Old Wounds\047 own code, timed in the probe run: %s ms of the load\047s %s ms (%.2f%%); %s ms in the %s first tooltips;\n",
+          total["load_ms"], pl, pl ? 100 * total["load_ms"] / pl : 0, total["first_tooltips_ms"], pw
+        printf "  %.2f us of each later tooltip\047s %s us (%.0f%%), and %.2f us of each frame\047s %s us (%.0f%%), %s us a call of it the timers\047 own.\n",
+          ps, pt, pt ? 100 * ps / pt : 0, pp, pf, pf ? 100 * pp / pf : 0, total["timer_us"]
+        print "  By patch method:"
+        for (i = 1; i <= np; i++) print probes[i]
+      }
+    }'
+}
+
 # The benchmark's results: each run's PERF line, with the game's peak memory from /usr/bin/time, as a table; the median
 # of each measure with Old Wounds and without, over the runs that played the same battle; and the probe run's timing of
 # Old Wounds' own code.
@@ -496,8 +595,8 @@ for config in "${configs[@]}"; do
       # The colony main saved also holds the --with-mod mods' own data, which needs them and Harmony to load.
       remove) mods="${extras:+brrainz.harmony,$extras,}owtest.plain" ;;
       # The benchmark: the same mods each way but Old Wounds, Harmony included.
-      perf-setup | perf-off-*) mods="brrainz.harmony${extras:+,$extras},owtest.plain" ;;
-      perf-on-* | perf-probe) mods="brrainz.harmony${extras:+,$extras},githubcreaker.OldWounds,owtest.plain" ;;
+      perf-setup | perf-off-* | perf-load-off-*) mods="brrainz.harmony${extras:+,$extras},owtest.plain" ;;
+      perf-on-* | perf-probe | perf-load-on-* | perf-load-probe) mods="brrainz.harmony${extras:+,$extras},githubcreaker.OldWounds,owtest.plain" ;;
       *) mods="brrainz.harmony${extras:+,$extras},githubcreaker.OldWounds,owtest.harness" ;;
     esac
     write_mods_config "$dlcs" "$mods"
@@ -505,9 +604,21 @@ for config in "${configs[@]}"; do
     start_arg=()
     if [ -n "$perf_pairs" ]; then
       start_arg=(${perf_args[@]+"${perf_args[@]}"})
-      if [ "$scenario" = perf-setup ]; then
-        start_arg+=(-quicktest)
-      fi
+      case "$scenario" in
+        perf-setup) start_arg+=(-quicktest) ;;
+        perf-load-*)
+          if [ -z "$perf_saves_picked" ]; then
+            perf_pick_saves "$config"
+            perf_saves_picked=1
+          fi
+          if [ ${#perf_saves[@]} -eq 2 ]; then
+            case "$scenario" in
+              perf-load-off-*) start_arg+=("-owperfsave=${perf_saves[1]}") ;;
+              *) start_arg+=("-owperfsave=${perf_saves[0]}") ;;
+            esac
+          fi
+          ;;
+      esac
     elif [ "$scenario" = main ] || [ "$scenario" = preview ]; then
       start_arg=(-quicktest)
       if [ -n "$shots_dir" ]; then
@@ -595,6 +706,7 @@ echo "Summary:"
 printf '%s\n' ${summary[@]+"${summary[@]}"}
 if [ -n "$perf_pairs" ]; then
   perf_report "${configs[0]}"
+  perf_load_report "${configs[0]}"
 fi
 echo
 echo "Logs: $RESULTS"

@@ -6,5 +6,5 @@
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>In-game tests for Old Wounds (Tests/InGame in its repository): loads a colony saved with Old Wounds in a game without it, and saves it again; and plays the benchmark's battle, with and without Old Wounds. Does nothing unless RimWorld is started with -owtest=remove or one of the benchmark's scenarios (perf-setup, perf-on-N, perf-off-N, perf-probe).</description>
+  <description>In-game tests for Old Wounds (Tests/InGame in its repository): loads a colony saved with Old Wounds in a game without it, and saves it again; and plays the benchmark's battle, and loads the colony after it and times its tooltips, with and without Old Wounds. Does nothing unless RimWorld is started with -owtest=remove or one of the benchmark's scenarios (perf-setup, perf-on-N, perf-off-N, perf-probe, perf-load-on-N, perf-load-off-N, perf-load-probe).</description>
 </ModMetaData>

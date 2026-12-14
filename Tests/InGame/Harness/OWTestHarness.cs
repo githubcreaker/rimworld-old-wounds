@@ -355,6 +355,18 @@ namespace OWTest
             string debug = Strip(missingArm.DebugString()).TrimEndNewlines().TrimEnd();
             Check(debugTip.Contains("Cause: Vex (") && (debug.NullOrEmpty() || debugTip.EndsWith(debug, StringComparison.Ordinal)),
                 "with the debug view on, the cause comes before the game's debug text", debugTip);
+            // The lines are kept while nothing they show changes: asked again, they aren't built again, until the clock moves.
+            string again = missingArm.GetTooltip(bob, false);
+            string kept = CauseText.For(missingArm, out _);
+            Check(again == raw && kept != null && ReferenceEquals(kept, CauseText.For(missingArm, out _)),
+                "asked again with nothing changed, the tooltip is the same, its lines kept rather than built again", again);
+            int now = Find.TickManager.TicksGame;
+            Find.TickManager.DebugSetTicksGame(now + 3 * GenDate.TicksPerHour);
+            string later = Tip(missingArm, bob);
+            Find.TickManager.DebugSetTicksGame(now);
+            string back = Tip(missingArm, bob);
+            Check(later.Contains("(3 hours ago)") && back.Contains("(just now)"), "three hours on, the tooltip says 3 hours ago, and back then just now",
+                later + " | " + back);
 
             // A bionic arm, which goes on the shoulder, replaces the missing one: its cause goes with it.
             RecipeDef install = DefDatabase<RecipeDef>.GetNamed("InstallBionicArm");
@@ -405,6 +417,8 @@ namespace OWTest
             Pawn cal = MakeColonist("Cal", map);
             BodyPartRecord leg = PartNamed(cal, "Leg");
             cal.TakeDamage(Plain(DamageDefOf.Burn, 3f, vex, leg));
+            Hediff vexBurn = cal.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && h.Part == leg);
+            string beforeMerge = vexBurn != null ? Tip(vexBurn, cal) : "";
             cal.TakeDamage(Plain(DamageDefOf.Burn, 3f, zed, leg));
             List<Hediff> burns = cal.health.hediffSet.hediffs.Where(h => h.def.defName == "Burn" && h.Part == leg).ToList();
             WoundCause burnCause = burns.Count == 1 ? Cause(burns[0]) : null;
@@ -413,6 +427,8 @@ namespace OWTest
                 "the burn keeps Vex as its first cause and Zed as the latest", burns.Count == 1 ? Describe(burns[0]) : "");
             tip = burns.Count == 1 ? Tip(burns[0], cal) : "";
             Check(tip.Contains("Cause: Vex (") && tip.Contains("Made worse since: Zed ("), "its tooltip gives both", tip);
+            Check(beforeMerge.Contains("Cause: Vex (") && !beforeMerge.Contains("Made worse"),
+                "before Zed's burn, in the same tick, the tooltip gave only Vex's: the merge changed what was kept", beforeMerge);
             // A tended burn doesn't merge: the next is a wound of its own.
             if (burns.Count == 1)
             {

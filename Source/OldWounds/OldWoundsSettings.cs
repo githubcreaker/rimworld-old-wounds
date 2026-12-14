@@ -121,6 +121,32 @@ namespace OldWounds
             (order[index], order[to]) = (order[to], order[index]);
         }
 
+        /// <summary>
+        /// Every setting but the separator in one number, so that a wound's tooltip can tell at little cost whether any has
+        /// changed since it was built (<see cref="CauseText"/>); -1 for values the settings page can't make, which are never
+        /// kept.
+        /// </summary>
+        internal long Stamp()
+        {
+            int style = (int)timeStyle, unit = (int)precision;
+            if (order == null || order.Count > 8 || style < 0 || style > 255 || unit < 0 || unit > 255)
+            {
+                return -1;
+            }
+            long stamp = (showTime ? 1L : 0) | (showAge ? 2L : 0) | (showPlace ? 4L : 0) | (highlightNames ? 8L : 0) | (highlightTime ? 16L : 0)
+                | (long)style << 5 | (long)unit << 13 | (long)order.Count << 21;
+            for (int i = 0; i < order.Count; i++)
+            {
+                int part = (int)order[i];
+                if (part < 0 || part > 15)
+                {
+                    return -1;
+                }
+                stamp |= (long)part << (25 + 4 * i);
+            }
+            return stamp;
+        }
+
         /// <summary>Puts every setting back as the mod ships it.</summary>
         internal void Reset()
         {

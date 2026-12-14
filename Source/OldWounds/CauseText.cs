@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text;
 using RimWorld;
 using UnityEngine;
@@ -16,6 +18,36 @@ namespace OldWounds
     /// </summary>
     internal static class CauseText
     {
+        /// <summary>
+        /// The blocks last built, for the wounds whose tooltips are up: the game asks for a tooltip's text several times each
+        /// frame it draws it, and the health tab shows one tooltip for each wound in a row, as "Gunshot x3". Each block is kept
+        /// with everything it was built from, and built again once any of that changes: the game's tick, which moves how long
+        /// ago; the game's own cause line, which goes once the battle log drops the fight; the cause and its merges; the
+        /// language; the quality labels, which a mod can recolor; and the settings. So a tooltip is built once while the game
+        /// is paused, and once a frame while it runs. The wound is held weakly, so that a kept block never keeps a game that
+        /// has ended.
+        /// </summary>
+        private sealed class Kept
+        {
+            internal int id;
+            internal readonly System.WeakReference hediff = new System.WeakReference(null);
+            internal int tick;
+            internal bool gameShowsCause;
+            internal string sentence;
+            internal WoundCause cause;
+            internal int merges;
+            internal WoundCause last;
+            internal LoadedLanguage language;
+            internal string quality;
+            internal string lastQuality;
+            internal long settings;
+            internal string separator;
+            internal string block;
+        }
+
+        private static readonly Kept[] kept = Enumerable.Range(0, 16).Select(_ => new Kept()).ToArray();
+        private static int nextKept;
+
         /// <summary>The block for this wound, or null for none: lines joined with "\n".</summary>
         internal static string For(Hediff hediff, out bool gameShowsCause)
         {
@@ -27,6 +59,54 @@ namespace OldWounds
             {
                 return null;
             }
+            int tick = Find.TickManager?.TicksGame ?? -1;
+            OldWoundsSettings settings = TimeLine.Settings;
+            long stamp = settings.Stamp();
+            string quality = QualityLabel(cause);
+            string lastQuality = QualityLabel(cause?.last);
+            int merges = cause?.merges ?? 0;
+            WoundCause last = cause?.last;
+            LoadedLanguage language = LanguageDatabase.activeLanguage;
+            int id = RuntimeHelpers.GetHashCode(hediff);
+            foreach (Kept k in kept)
+            {
+                if (k.id == id && k.tick == tick && k.settings == stamp && stamp >= 0 && k.cause == cause && k.merges == merges && k.last == last
+                    && k.gameShowsCause == gameShowsCause && (object)k.sentence == sentence && k.language == language && k.quality == quality
+                    && k.lastQuality == lastQuality && k.separator == settings.separator && k.hediff.Target == hediff)
+                {
+                    return k.block;
+                }
+            }
+            string block = Build(hediff, sentence, gameShowsCause, recorded ? cause : null);
+            if (stamp >= 0)
+            {
+                Kept slot = kept[nextKept];
+                nextKept = (nextKept + 1) % kept.Length;
+                slot.id = id;
+                slot.hediff.Target = hediff;
+                slot.tick = tick;
+                slot.gameShowsCause = gameShowsCause;
+                slot.sentence = sentence;
+                slot.cause = cause;
+                slot.merges = merges;
+                slot.last = last;
+                slot.language = language;
+                slot.quality = quality;
+                slot.lastQuality = lastQuality;
+                slot.settings = stamp;
+                slot.separator = settings.separator;
+                slot.block = block;
+            }
+            return block;
+        }
+
+        /// <summary>The game's label for a cause's weapon quality, or null for none.</summary>
+        private static string QualityLabel(WoundCause cause) =>
+            cause != null && cause.quality >= 0 ? ((QualityCategory)cause.quality).GetLabel() : null;
+
+        private static string Build(Hediff hediff, string sentence, bool gameShowsCause, WoundCause cause)
+        {
+            bool recorded = cause != null;
             List<string> lines = new List<string>(3);
             if (!gameShowsCause)
             {
