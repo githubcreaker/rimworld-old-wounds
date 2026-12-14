@@ -13,10 +13,10 @@ I read the top-level `HediffDef` declarations in the six installed `Data/<pack>/
 **Mergeable** counts definitions with `injuryProps.canMerge` true, following named XML parents. The count covers this property only. Actual merges also depend on matching definition and part, treatment, permanence and the implementation of `TryMergeWith`.
 
 - Core contributes `Burn`, `ElectricalBurn`, `ChemicalBurn`, `AcidBurn`, `Crush`, `Shredded` and `Frostbite`. The first four inherit from `BurnBase`.
-- Anomaly adds `PsychicInjury` and `PsychicInjurySkin`. Odyssey adds `VacuumBurn`. See each pack’s `Defs/HediffDefs/Hediffs_Local_Injuries.xml`.
+- Anomaly adds `PsychicInjury` and `PsychicInjurySkin`. Odyssey adds `VacuumBurn`. See each pack's `Defs/HediffDefs/Hediffs_Local_Injuries.xml`.
 - Three concrete definitions have additional top-level conditions. `PsychicAmplifier` requires Royalty **or** Biotech, even though its file is in Core. `VacskinGland` requires Odyssey and Royalty. `BloodWarmer` requires Odyssey and Anomaly. See `Core/Defs/HediffDefs/Hediffs_Psycasts.xml` line 57 and `Odyssey/Defs/HediffDefs/Hediffs_BodyParts_Prosthetic.xml` lines 6 and 206. Availability of a definition alone says nothing about gameplay access.
 
-For each set I also checked 17 named definitions against expected presence or absence, including core surgery, missing parts, carcinomas, five expansion-specific groups and the conditional definitions. All 544 comparisons agreed. These checks do not simulate RimWorld’s loader.
+For each set I also checked 17 named definitions against expected presence or absence, including core surgery, missing parts, carcinomas, five expansion-specific groups and the conditional definitions. All 544 comparisons agreed. These checks do not simulate RimWorld's loader.
 
 ## Configuration checklist
 
@@ -59,7 +59,7 @@ Core is included in every row. **Pair tests** use the first letter of each expan
 
 ## Tests to run once capture exists
 
-Use an isolated save and configuration per set. Same Room Lovin’s `Tests/InGame/README.md` (in `~/Developer/rimworld-same-room-lovin`) describes repeating `--without-dlc` to build a temporary `ModsConfig.xml`. Its `-mod=` route loads every installed DLC. Assert all five `ModsConfig.*Active` values at startup. Keep skipped checks distinct from passes. The renderer needs a windowed run for hover, grouped clicks and layout.
+Use an isolated save and configuration per set. Same Room Lovin's `Tests/InGame/README.md` (in `~/Developer/rimworld-same-room-lovin`) describes repeating `--without-dlc` to build a temporary `ModsConfig.xml`. Its `-mod=` route loads every installed DLC. Assert all five `ModsConfig.*Active` values at startup. Keep skipped checks distinct from passes. The renderer needs a windowed run for hover, grouped clicks and layout.
 
 ### Baseline for every row
 
@@ -67,7 +67,7 @@ Use an isolated save and configuration per set. Same Room Lovin’s `Tests/InGam
 2. Apply two mergeable burns on the same part from different sources, then repeat with a tended or permanent injury. Check the surviving IDs and contributions before and after reloading. A rejected addition must leave no record.
 3. Lose an arm, install a bionic, remove it and restore a natural part. Check the side, archived losses, operation results and surviving hediffs at every step. Count the player-visible events, including exactly zero extra finger amputations caused by installation.
 4. Compare successful, failed, interrupted and removal-only operations. Trigger disease loss and a wound infection separately. Check that an unrelated event nested in a medical bill keeps its own cause.
-5. Capture a former enemy, discard a different attacker, let the log entry expire, save and reload. Compare the victim’s snapshot, filtered history, grouped row handling and log navigation. Repeat after a map change, death and resurrection.
+5. Capture a former enemy, discard a different attacker, let the log entry expire, save and reload. Compare the victim's snapshot, filtered history, grouped row handling and log navigation. Repeat after a map change, death and resurrection.
 6. Match a control run without the mod for health state, battle text, pawn retention and random outcomes. Check for new errors and unresolved references. Repeated hovers must leave saved history unchanged.
 
 ### Single-expansion tests

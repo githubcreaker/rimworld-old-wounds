@@ -7,8 +7,9 @@ namespace OldWounds
 {
     /// <summary>
     /// The line under a wound's cause that says when and where it happened, as the settings have it: "12th of Septober,
-    /// 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope" as the mod ships. Built from plain values, so that the
-    /// settings page can show it without a game.
+    /// 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope" as the mod ships, with how long ago in the game's color for
+    /// times. Built from plain values, so that the settings page can show it without a game. Translations are taken with
+    /// their raw text: turned into a string the usual way, the game strips every tag, colors included.
     /// </summary>
     internal static class TimeLine
     {
@@ -41,10 +42,10 @@ namespace OldWounds
                         text = Time(settings, date, ticksAgo);
                         break;
                     case TimeLinePart.Age:
-                        text = age >= 0 ? "OldWounds.Age".Translate(age.Named("AGE")).ToString() : null;
+                        text = age >= 0 ? "OldWounds.Age".Translate(age.Named("AGE")).RawText : null;
                         break;
                     default:
-                        text = place.NullOrEmpty() ? null : "OldWounds.Place".Translate(place.Named("PLACE")).ToString();
+                        text = place.NullOrEmpty() ? null : "OldWounds.Place".Translate(place.Named("PLACE")).RawText;
                         break;
                 }
                 if (!text.NullOrEmpty())
@@ -66,42 +67,50 @@ namespace OldWounds
             {
                 return null;
             }
-            string period = ticks < JustNowTicks ? "OldWounds.LessThanAnHour".Translate().ToString() : Period(ticks, settings.precision);
-            return "OldWounds.OnRecord".Translate(period.Named("PERIOD"));
+            string period = ticks < JustNowTicks ? "OldWounds.LessThanAnHour".Translate().RawText : Period(ticks, settings.precision);
+            return "OldWounds.OnRecord".Translate(Highlight(settings, period).Named("PERIOD")).RawText;
         }
 
         private static string Time(OldWoundsSettings settings, string date, int ticksAgo)
         {
-            string since = Since(ticksAgo, settings.precision);
+            string since = Since(settings, ticksAgo);
             switch (settings.timeStyle)
             {
                 case TimeStyle.SinceAndDate:
-                    return date.NullOrEmpty() ? since : "OldWounds.SinceAndDate".Translate(since.Named("SINCE"), date.Named("DATE"));
+                    return date.NullOrEmpty() ? since : "OldWounds.SinceAndDate".Translate(since.Named("SINCE"), date.Named("DATE")).RawText;
                 case TimeStyle.DateOnly:
                     return date;
                 case TimeStyle.SinceOnly:
                     return since;
                 default:
-                    return date.NullOrEmpty() ? since : "OldWounds.DateAndSince".Translate(date.Named("DATE"), since.Named("SINCE"));
+                    return date.NullOrEmpty() ? since : "OldWounds.DateAndSince".Translate(date.Named("DATE"), since.Named("SINCE")).RawText;
             }
         }
 
-        /// <summary>"1 year, 2 quadrums ago", or "just now" under an hour.</summary>
-        internal static string Since(int ticksAgo, SincePrecision precision)
+        /// <summary>"1 year, 2 quadrums ago", or "just now" under an hour: the period, or "just now", highlighted if set.</summary>
+        private static string Since(OldWoundsSettings settings, int ticksAgo)
         {
             if (ticksAgo < JustNowTicks)
             {
-                return "OldWounds.JustNow".Translate();
+                return Highlight(settings, "OldWounds.JustNow".Translate().RawText);
             }
-            return "OldWounds.Ago".Translate(Period(ticksAgo, precision).Named("PERIOD"));
+            return "OldWounds.Ago".Translate(Highlight(settings, Period(ticksAgo, settings.precision)).Named("PERIOD")).RawText;
         }
 
-        /// <summary>A period of at least an hour, in the game's own words.</summary>
+        /// <summary>A time in the game's color for times, as the game colors "1.6 years" in its own text, if the settings say so.</summary>
+        private static string Highlight(OldWoundsSettings settings, string time) =>
+            settings.highlightTime ? time.Colorize(ColoredText.DateTimeColor) : time;
+
+        /// <summary>A period of at least an hour, in the game's own words and formats.</summary>
         internal static string Period(int ticks, SincePrecision precision)
         {
             if (precision == SincePrecision.TwoUnits)
             {
                 return ticks.ToStringTicksToPeriodVerbose();
+            }
+            if (precision == SincePrecision.Decimal)
+            {
+                return ticks.ToStringTicksToPeriod();
             }
             ticks.TicksToPeriod(out int years, out int quadrums, out int days, out float hoursFloat);
             if (years > 0)

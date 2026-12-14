@@ -40,12 +40,18 @@ namespace OldWounds
 
         /// <summary>The largest unit only: "1 year".</summary>
         OneUnit,
+
+        /// <summary>
+        /// One unit with a decimal, as the game writes periods elsewhere: "1.6 years", "3.2 days", "5 hours". It has no
+        /// quadrums: under a year it counts days.
+        /// </summary>
+        Decimal,
     }
 
     /// <summary>
-    /// How the line under each wound's cause reads (DESIGN.md, section 4.5). Display only: the causes keep raw ticks, so a
-    /// change applies to every wound at once, and nothing about it is saved with a game. Kept in RimWorld's Config
-    /// folder.
+    /// How the line under each wound's cause reads, and what a cause highlights (DESIGN.md, section 4.5). Display only: the
+    /// causes keep raw ticks and plain names, so a change applies to every wound at once, and nothing about it is saved
+    /// with a game. Kept in RimWorld's Config folder.
     /// </summary>
     public class OldWoundsSettings : ModSettings
     {
@@ -62,6 +68,12 @@ namespace OldWounds
 
         /// <summary>What goes between the parts, or null for the translation's own, which changes with the language.</summary>
         internal string separator;
+
+        /// <summary>Names in a cause in the game's color for names, as the game's own cause line has them.</summary>
+        internal bool highlightNames = true;
+
+        /// <summary>How long ago in the game's color for times, as the game's own text has it.</summary>
+        internal bool highlightTime = true;
 
         /// <summary>What goes between the parts now.</summary>
         internal string Separator => separator ?? "OldWounds.Separator".Translate().ToString();
@@ -117,6 +129,7 @@ namespace OldWounds
             timeStyle = TimeStyle.DateAndSince;
             precision = SincePrecision.TwoUnits;
             separator = null;
+            highlightNames = highlightTime = true;
         }
 
         /// <summary>Whether every setting is as the mod ships it.</summary>
@@ -135,7 +148,8 @@ namespace OldWounds
                         return false;
                     }
                 }
-                return showTime && showAge && showPlace && timeStyle == TimeStyle.DateAndSince && precision == SincePrecision.TwoUnits && separator == null;
+                return showTime && showAge && showPlace && timeStyle == TimeStyle.DateAndSince && precision == SincePrecision.TwoUnits && separator == null
+                    && highlightNames && highlightTime;
             }
         }
 
@@ -148,6 +162,8 @@ namespace OldWounds
             Scribe_Values.Look(ref showPlace, "showPlace", true);
             Scribe_Values.Look(ref timeStyle, "timeStyle", TimeStyle.DateAndSince);
             Scribe_Values.Look(ref precision, "precision", SincePrecision.TwoUnits);
+            Scribe_Values.Look(ref highlightNames, "highlightNames", true);
+            Scribe_Values.Look(ref highlightTime, "highlightTime", true);
             // In brackets: the game reads its XML without keeping whitespace, so a separator of spaces alone would come back
             // empty, and one with spaces around it could lose them.
             string bracketed = separator == null ? null : "[" + separator + "]";

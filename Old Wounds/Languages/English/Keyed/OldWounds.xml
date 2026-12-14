@@ -55,7 +55,7 @@
 	<OldWounds.LessThanAnHour>less than an hour</OldWounds.LessThanAnHour>
 
 	<!-- The settings page, in Options > Mod options. -->
-	<OldWounds.Settings.Intro>Each wound's tooltip says, under its cause, when and where it happened. Choose what that line shows and in what order. A change applies at once to every wound, including those already recorded.</OldWounds.Settings.Intro>
+	<OldWounds.Settings.Intro>Each wound's tooltip says, under its cause, when and where it happened. Choose what that line shows and in what order, and what to highlight. A change applies at once to every wound, including those already recorded.</OldWounds.Settings.Intro>
 	<OldWounds.Settings.Time>When</OldWounds.Settings.Time>
 	<OldWounds.Settings.Age>Age then</OldWounds.Settings.Age>
 	<OldWounds.Settings.Place>Where</OldWounds.Settings.Place>
@@ -66,22 +66,29 @@
 	<OldWounds.Settings.MoveUp>Move up</OldWounds.Settings.MoveUp>
 	<OldWounds.Settings.MoveDown>Move down</OldWounds.Settings.MoveDown>
 	<!-- How precisely the line says how long ago. {EXAMPLE} is a period as the game writes it, such as "1 year, 2
-	     quadrums". -->
+	     quadrums", "1 year" or "1.6 years". -->
 	<OldWounds.Settings.Precision>Time since:</OldWounds.Settings.Precision>
 	<OldWounds.Settings.TwoUnits>Two units, as "{EXAMPLE}"</OldWounds.Settings.TwoUnits>
 	<OldWounds.Settings.OneUnit>Largest unit only, as "{EXAMPLE}"</OldWounds.Settings.OneUnit>
+	<OldWounds.Settings.Decimal>Decimal, as "{EXAMPLE}"</OldWounds.Settings.Decimal>
 	<OldWounds.Settings.Separator>Between parts:</OldWounds.Settings.Separator>
 	<OldWounds.Settings.SeparatorTip>What goes between the parts. Spaces count: put them around it to keep the parts apart.</OldWounds.Settings.SeparatorTip>
 	<OldWounds.Settings.SeparatorDefault>Default</OldWounds.Settings.SeparatorDefault>
 	<OldWounds.Settings.SeparatorDefaultTip>Use the separator that comes with the language.</OldWounds.Settings.SeparatorDefaultTip>
+	<OldWounds.Settings.HighlightNames>Highlight names</OldWounds.Settings.HighlightNames>
+	<OldWounds.Settings.HighlightNamesTip>Show the names in a wound's cause in the color the game gives names, as in its own cause line.</OldWounds.Settings.HighlightNamesTip>
+	<OldWounds.Settings.HighlightTime>Highlight the time since</OldWounds.Settings.HighlightTime>
+	<OldWounds.Settings.HighlightTimeTip>Show how long ago in the color the game gives times.</OldWounds.Settings.HighlightTimeTip>
 	<OldWounds.Settings.Preview>Preview</OldWounds.Settings.Preview>
 	<OldWounds.Settings.PreviewOld>A wound from a while back:</OldWounds.Settings.PreviewOld>
 	<OldWounds.Settings.PreviewFresh>A wound from moments ago:</OldWounds.Settings.PreviewFresh>
 	<OldWounds.Settings.PreviewBeforeMod>A wound from before Old Wounds was added:</OldWounds.Settings.PreviewBeforeMod>
 	<!-- In the preview, where the settings leave the line out. -->
 	<OldWounds.Settings.NoLine>(no line)</OldWounds.Settings.NoLine>
-	<!-- The place the preview's example wound happened at. -->
+	<!-- The preview's example wound: the place it happened at, and its attacker's name and faction. -->
 	<OldWounds.Settings.SamplePlace>New Hope</OldWounds.Settings.SamplePlace>
+	<OldWounds.Settings.SampleAttacker>Vex</OldWounds.Settings.SampleAttacker>
+	<OldWounds.Settings.SampleFaction>Red Fang Band</OldWounds.Settings.SampleFaction>
 	<OldWounds.Settings.Reset>Reset to defaults</OldWounds.Settings.Reset>
 
 </LanguageData>

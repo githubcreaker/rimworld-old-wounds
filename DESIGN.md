@@ -27,7 +27,7 @@ To regenerate the decompiled source:
 
 ## 1. What "Who shot my leg off?" does
 
-Tixiv's mod (Workshop 3491552121, packageId `Tixiv.WhoShotMyLegOff`, for
+Tixiv's mod (Workshop 3491552121, `packageId` `Tixiv.WhoShotMyLegOff`, for
 1.5 and 1.6, last updated June 2025). Its Workshop description explains how
 it works:
 
@@ -35,7 +35,7 @@ it works:
   but the game stops showing the sentence once the fight is purged from the
   pawn's battle log, which the description calls a likely oversight. The mod
   patches only the function that gets a wound's battle log entry, so the
-  grey "Cause: ..." line stays.
+  gray "Cause: ..." line stays.
 - It also shows on the wound when it happened ("Occurred X ago").
 - Because the game already saves both, it works on wounds from before it was
   installed, and it is safe to remove.
@@ -98,7 +98,7 @@ relies on this (section 4.1).
 ## 4. Proposal
 
 Record the cause when the injury happens, for every path, not only combat.
-Keep it with the condition, and show it better than a grey sentence.
+Keep it with the condition, and show it better than a gray sentence.
 
 ### 4.1 Principles
 
@@ -148,7 +148,8 @@ and a list view to read the result.
   and the pawn's biological age then.
 - Where: a place label, plus the tile and its layer when valid. Never the map
   the player happens to be viewing.
-- Who: an instigator snapshot (name, kind, faction at the time). The
+- Who: an instigator snapshot (name, kind, faction at the time), and
+  whether what it records is a name ("Vex") or what it was ("a warg"). The
   instigator may be a pawn, an animal, a turret or a trap, with or without a
   faction. An attacker hidden from the player is "an unseen attacker", with
   no identity (section 4.6).
@@ -192,9 +193,9 @@ health tab never shows those.
 Vanilla's battle sentence arrives later, but `AssociateWithLog` writes it to
 the surviving `MissingPart` itself, so the display reads it there. For a
 merged injury, the sentence is written to the incoming object that never
-joined the list. The mod doesn't pass it on: the merge's own capture already
-recorded that hit's attacker and weapon, which is what "Made worse since"
-shows.
+joined the list. The mod doesn't pass it on: its own capture of the merge
+already recorded that hit's attacker and weapon, which is what "Made worse
+since" shows.
 
 Things capture never sees, and doesn't need to:
 
@@ -250,7 +251,8 @@ job) wins over a broad outer one (a bill).
 ### 4.5 Display
 
 1. **Tooltip.** A `Hediff.GetTooltip` postfix adds what vanilla doesn't
-   show, in vanilla's grey. If vanilla's "Cause:" line is present (live log
+   show, in vanilla's gray, with names and the time since in vanilla's
+   colors for them, as vanilla's own cause line has them. If vanilla's "Cause:" line is present (live log
    entry), it adds only the date, age and place: the sentence already names
    the attacker. If the entry has expired but the injury still has vanilla's
    sentence (`combatLogText`), the mod shows that sentence as the cause.
@@ -279,22 +281,34 @@ job) wins over a broad outer one (a bill).
    The "when" part is the date with the time since, the time since with the
    date, the date only or the time since only, kept as one part so its
    brackets stay with it. The time since gives the two largest units, as
-   vanilla writes periods, or the largest only; under an hour it is "just
-   now", where vanilla would write "0 hours". "On record for" follows the
-   time since. The line's first letter is made a capital, whichever part
-   comes first.
+   vanilla writes periods in a pawn's age; the largest only; or a decimal,
+   as vanilla writes them elsewhere ("1.6 years", "3.2 days", no
+   quadrums); under an hour it is "just now", where vanilla would write "0
+   hours". "On record for" follows the time since. The line's first letter
+   is made a capital, whichever part comes first.
 
-   The settings are display only: a cause keeps raw ticks, the longitude and
-   the age (section 4.3), and the line is built from them when drawn, so a
-   change applies to every wound at once, old ones included, and nothing
-   about it is saved with a game. They're kept in RimWorld's Config folder.
+   Two switches, both on as the mod ships, color text as vanilla does.
+   Names: a named attacker, the doctor and the patient of a pre-existing
+   wound in vanilla's name color, and vanilla's battle log sentence with
+   the colors vanilla gave its names; an attacker without a name, "a
+   warg", stays gray, which is why a cause records whether its attacker is
+   a name. The time since: the period, or "just now", in vanilla's color
+   for times, which vanilla gives periods but not dates. Text is put
+   together from translations' raw text, since converting a translation to
+   a string strips every tag, colors included.
+
+   The settings are display only: a cause keeps raw ticks, the longitude,
+   the age (section 4.3) and plain names, and the text is built from them
+   when drawn (the cause's text is cached per language and name setting),
+   so a change applies to every wound at once, old ones included, and
+   nothing about it is saved with a game. They're kept in RimWorld's Config folder.
    The separator is saved in brackets, since the game reads XML without its
    whitespace, which would empty a separator of spaces.
 
    The page offers switches, arrows and a separator field, not a free-form
    template such as `{DATE} ({AGO} ago) · age {AGE}`, for three reasons.
-   Each part is a translated phrase with its own word order ("{PERIOD} ago"
-   is "vor {PERIOD}" in German), which a template typed in one language
+   Each part is a translated phrase with its own word order (`{PERIOD} ago`
+   is `vor {PERIOD}` in German), which a template typed in one language
    would break in another. A part with nothing to show, such as the place of
    a pawn hurt off any map, would leave a template's separator dangling,
    unless it had a syntax for optional parts. And a mistyped token would
@@ -354,7 +368,7 @@ vanilla's fields at draw time:
   `modDependencies` and `loadAfter`, unlike Same Room Lovin', which uses it
   optionally. The missing-dependency message is not tested yet.
 - Prefixes, postfixes and finalizers. No transpilers.
-- If "Who shot my leg off?" (packageId `Tixiv.WhoShotMyLegOff`) is active,
+- If "Who shot my leg off?" (`packageId` `Tixiv.WhoShotMyLegOff`) is active,
   the mod keeps capturing but drops its own cause and elapsed lines where
   that mod already shows them. The 1.7 port (Workshop 3852896621) is
   unverified.
@@ -468,7 +482,7 @@ Workshop itself, and check the package id, before publishing.
 5. Installed prosthetics and implants get no "installed by" text: they are
    not wounds.
 6. The merged hit's vanilla sentence is not passed on to the receiver
-   (section 4.4). The merge's own capture covers it.
+   (section 4.4). The mod's own capture of the merge covers it.
 7. Existing saves get "On record for <period>", not a date (section 4.7).
 8. The time line's settings are switches, an order and a separator, not a
    free-form template (section 4.5).
@@ -490,7 +504,10 @@ Departures from the proposal above, each now described where it applies:
 - Not built yet: coexistence with "Who shot my leg off?" (phase 3).
 
 Since then, the time line's settings (4.5), from phase 3. A wound less than
-an hour old now reads "just now", not "0 hours ago".
+an hour old now reads "just now", not "0 hours ago". Then the decimal time
+since and the highlighting of names and the time since (4.5); causes
+recorded before it don't know whether their attacker was a name, so it
+stays gray.
 
 ## Appendix A: review disposition
 
@@ -507,6 +524,6 @@ an hour old now reads "just now", not "0 hours ago".
 | Explicit inclusion rule; `VacuumBurn`; pregnancy | **Accepted.** Implants are now excluded entirely. |
 | Harmony as a hard dependency; finalizers in the "no transpilers" claim | **Accepted.** |
 | "Negligible" cost is unmeasured | **Accepted.** |
-| Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labelled as inferred. |
+| Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labeled as inferred. |
 | Run all 32 DLC configurations | **Replaced:** Core, all, and each expansion alone. |
 | Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. |

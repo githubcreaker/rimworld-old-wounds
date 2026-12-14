@@ -7,7 +7,7 @@ namespace OldWounds
     /// <summary>
     /// The causes, kept with the wounds themselves (DESIGN.md, section 4.4). In memory, a weak table keyed by the hediff
     /// object: whatever removes a hediff, healing, a cure, a part restored or replaced, or another mod editing the list,
-    /// drops its cause with it, and nothing else needs to notice. In a save, the child node "oldWounds" in the hediff's own
+    /// drops its cause with it, and nothing else needs to notice. In a save, the child node <c>oldWounds</c> in the hediff's own
     /// node, written and read by a postfix on <see cref="Hediff.ExposeData"/>. Without the mod, the game's loader never
     /// reads that node, and its next save drops it.
     /// </summary>

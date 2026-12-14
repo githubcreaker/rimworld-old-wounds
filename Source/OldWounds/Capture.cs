@@ -216,6 +216,7 @@ namespace OldWounds
                 if (named)
                 {
                     cause.attacker = pawn.LabelShortCap;
+                    cause.attackerNamed = true;
                     if (!pawn.KindLabel.NullOrEmpty())
                     {
                         details.Add(pawn.KindLabel);

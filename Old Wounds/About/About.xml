@@ -31,7 +31,7 @@ Hidden things stay hidden: a condition the game hides gets no cause, and an atta
 
 Wounds from before you added the mod show what the game still knows, such as the battle log's sentence.
 
-In the mod's settings you choose how the line saying when and where reads: the date, the time since, or both; the age and the place; their order; and what goes between them. A change applies at once to every wound.
+In the mod's settings you choose how the line saying when and where reads: the date, the time since, or both, with the time since in two units, the largest or as a decimal; the age and the place; their order; and what goes between them. Names and the time since are in the game's own colors for them, which you can turn off. A change applies at once to every wound.
 
 Inspired by Tixiv's "Who shot my leg off?". Old Wounds is written from scratch and contains none of that mod's code. The two do only two things the same way, as any mod that shows a wound's cause and age must: they read the battle log's sentence and the time the game added the wound, which the game itself keeps on each wound. The rest is Old Wounds' own.
 

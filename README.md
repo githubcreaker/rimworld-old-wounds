@@ -10,7 +10,7 @@ Inspired by Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfile
 
 ## What it shows
 
-Under the game's own text in a wound's tooltip, in the game's grey for a cause:
+Under the game's own text in a wound's tooltip, in the game's gray for a cause:
 
 ```text
 Cause: Vex (pirate gunner, Red Fang Band), with assault rifle (good)
@@ -30,14 +30,16 @@ Wounds from before the mod was added show what the game still keeps: the battle 
 
 ## Settings
 
-In Options > Mod options > Old Wounds, choose how the line under the cause reads:
+In Options > Mod options > Old Wounds, choose how the line under the cause reads, and what the cause highlights:
 
 - **Which parts it shows, and in what order:** when, the pawn's age then, and where. Each has a switch, and arrows move it up or down.
 - **How it gives the time:** the date with the time since, as above; the time since with the date in brackets; the date only; or the time since only. A wound less than an hour old was hurt "just now".
-- **How precisely it gives the time since:** two units, as "1 year, 2 quadrums", or the largest only, as "1 year".
+- **How precisely it gives the time since:** two units, as "1 year, 2 quadrums"; the largest only, as "1 year"; or a decimal, as "1.6 years", as the game writes times elsewhere. The decimal has no quadrums: under a year it counts days, as "30 days" or "3.2 days".
 - **What goes between the parts:** " · " in English, or anything you type.
+- **Highlight names:** the names in a cause, such as the attacker's or the doctor's, in the game's color for names, as in its own cause line. An attacker without a name, such as "a warg", isn't highlighted.
+- **Highlight the time since:** how long ago, "just now" included, in the game's color for times. The date isn't highlighted, as the game doesn't highlight dates.
 
-A preview shows the line on example wounds as you change it. The settings change only how the line reads: each wound keeps its date and times as numbers, so a change applies at once to every wound, including those recorded before it. They're kept in RimWorld's own settings folder, not in saves. The line of a wound from before the mod was added says how long the game has had it, if the settings show the time since.
+A preview shows the line on example wounds as you change it, under an example cause. The settings change only how the tooltip reads: each wound keeps its date and times as numbers and its names as plain text, so a change applies at once to every wound, including those recorded before it. They're kept in RimWorld's own settings folder, not in saves. The line of a wound from before the mod was added says how long the game has had it, if the settings show the time since.
 
 ## Adding and removing it
 
@@ -72,6 +74,21 @@ The in-game tests run the mod in RimWorld itself, with no expansion, with all fi
 ```bash
 Tests/InGame/run.sh
 ```
+
+## Checking the docs
+
+[rumdl](https://github.com/rvben/rumdl) checks the Markdown's formatting. [Vale](https://vale.sh) checks the spelling and wording of the Markdown docs, the mod's name and description in `About/About.xml`, the strings in `Languages` and the comments in the C# code. Install both (`brew install rumdl vale` on macOS), then run these from the repository root:
+
+```bash
+rumdl check .
+python3 .vale/lint.py
+```
+
+rumdl's settings in `.rumdl.toml` keep its default rules except line length, as each paragraph and list item is kept on one line. `rumdl fmt` fixes what it can.
+
+With no arguments, `.vale/lint.py` checks every Markdown, XML and C# file in the repository, new ones not yet added to git included, except what git ignores; name files to check only those. It prints one line per alert, `file:line:column: level: rule: message`, and exits 1 if any alert is an error. Vale reads only prose, so the script also scans every text file in the repository, or each file named, for curly quotes, and reports them as errors, including those in code, strings, scripts and XML comments. It needs Python 3 and no packages. The script reads the C# comments itself, because Vale on its own skips the rest of a line after a `<see/>` or `<paramref/>` tag and all of `<param>` and `<returns>`. On Markdown and XML files, plain `vale` (`vale README.md`) works the same. For XML, Vale runs `xsltproc`, which macOS includes.
+
+Vale's settings are in `.vale.ini`, as in [`rimworld-same-room-lovin`](https://github.com/githubcreaker/rimworld-same-room-lovin) and [`Less-Rebuff`](https://github.com/githubcreaker/Less-Rebuff). They use Vale's built-in rules and two of this repository's own, in `.vale/styles/OldWounds`, which keep quotes straight and spelling American, as in RimWorld and its API. Both report errors. Vale's own spelling check accepts British forms too, so `AmericanSpelling.yml` lists the common ones (`colour`, `grey`, `-ise` and so on). Vale doesn't read string literals in the code, such as the test harness's check names, so check those by eye. Nothing is downloaded, so don't run `vale sync`. Add words Vale doesn't know to `.vale/styles/config/vocabularies/OldWounds/accept.txt`, one per line. Vale then also holds the text to the case written there, so `GitHub` in that list flags `github` in the docs; write a word that can start a sentence as `[Hh]ediffs?`. Mark code names as code instead, with backticks in Markdown and `//` comments and `<c>` in `///` doc comments.
 
 ## Credits
 

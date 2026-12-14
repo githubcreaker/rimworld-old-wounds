@@ -8,9 +8,11 @@ namespace OldWounds
 {
     /// <summary>
     /// The lines the mod adds to a wound's tooltip (DESIGN.md, section 4.5), under the game's own text, in the game's
-    /// grey for a cause. Where the game shows its own "Cause:" line, from a battle log entry still kept, the mod adds
+    /// gray for a cause. Where the game shows its own "Cause:" line, from a battle log entry still kept, the mod adds
     /// only when and where. Otherwise it adds the cause: the game's own sentence where the wound still has it, which the
-    /// game stops showing once the battle log drops the fight; else the recorded cause.
+    /// game stops showing once the battle log drops the fight; else the recorded cause. Names are in the game's color for
+    /// names if the settings say so, as in the game's own cause line. Translations are taken with their raw text: turned
+    /// into a string the usual way, the game strips every tag, colors included.
     /// </summary>
     internal static class CauseText
     {
@@ -28,8 +30,8 @@ namespace OldWounds
             List<string> lines = new List<string>(3);
             if (!gameShowsCause)
             {
-                string text = !sentence.NullOrEmpty() ? sentence : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().ToString();
-                lines.Add("Cause".Translate() + ": " + text);
+                string text = !sentence.NullOrEmpty() ? Sentence(sentence) : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
+                lines.Add("Cause".Translate().RawText + ": " + text);
             }
             if (recorded)
             {
@@ -42,8 +44,8 @@ namespace OldWounds
                 {
                     string lastCause = Description(cause.last, hediff);
                     lines.Add(cause.merges == 1
-                        ? "OldWounds.MergedOnce".Translate(lastCause.Named("CAUSE")).ToString()
-                        : "OldWounds.MergedMany".Translate(cause.merges.Named("COUNT"), lastCause.Named("CAUSE")).ToString());
+                        ? "OldWounds.MergedOnce".Translate(lastCause.Named("CAUSE")).RawText
+                        : "OldWounds.MergedMany".Translate(cause.merges.Named("COUNT"), lastCause.Named("CAUSE")).RawText);
                     string lastWhen = WhenLine(cause.last);
                     if (!lastWhen.NullOrEmpty())
                     {
@@ -78,10 +80,22 @@ namespace OldWounds
             return block.ToString();
         }
 
+        /// <summary>
+        /// The game's battle log sentence, which the game wrote with its names already in its color for names: as the game's
+        /// own cause line shows it, or plain.
+        /// </summary>
+        private static string Sentence(string sentence) =>
+            TimeLine.Settings.highlightNames ? new TaggedString(sentence).Resolve() : sentence.StripTags();
+
+        /// <summary>A pawn's name in the game's color for names, if the settings say so.</summary>
+        private static string Name(string name) =>
+            TimeLine.Settings.highlightNames && !name.NullOrEmpty() ? name.Colorize(ColoredText.NameColor) : name;
+
         /// <summary>What caused it, as it reads after "Cause: ".</summary>
         internal static string Description(WoundCause cause, Hediff hediff)
         {
-            if (cause.cachedLanguage == LanguageDatabase.activeLanguage && cause.cachedDescription != null)
+            bool names = TimeLine.Settings.highlightNames;
+            if (cause.cachedLanguage == LanguageDatabase.activeLanguage && cause.cachedDescription != null && cause.cachedNames == names)
             {
                 return cause.cachedDescription;
             }
@@ -89,7 +103,9 @@ namespace OldWounds
             switch (cause.evidence)
             {
                 case Evidence.PreExisting:
-                    text = "OldWounds.PreExisting".Translate((hediff.pawn?.LabelShort ?? "?").Named("PAWN"));
+                    Pawn pawn = hediff?.pawn;
+                    string patient = pawn == null ? "?" : pawn.Name != null && !pawn.Name.Numerical ? Name(pawn.LabelShort) : pawn.LabelShort;
+                    text = "OldWounds.PreExisting".Translate(patient.Named("PAWN")).RawText;
                     break;
                 case Evidence.Contextual:
                     text = ContextText(cause);
@@ -99,11 +115,12 @@ namespace OldWounds
                     break;
                 default:
                     string damage = Label<DamageDef>(cause.damageDef, cause.damageLabel);
-                    text = damage.NullOrEmpty() ? "OldWounds.Unrecorded".Translate() : "OldWounds.UnrecordedDamage".Translate(damage.Named("DAMAGE"));
+                    text = damage.NullOrEmpty() ? "OldWounds.Unrecorded".Translate().RawText : "OldWounds.UnrecordedDamage".Translate(damage.Named("DAMAGE")).RawText;
                     break;
             }
             CacheLanguage(cause);
             cause.cachedDescription = text;
+            cause.cachedNames = names;
             return text;
         }
 
@@ -115,20 +132,22 @@ namespace OldWounds
                     string operation = cause.operation ?? "?";
                     if (cause.doctor.NullOrEmpty())
                     {
-                        return (cause.failed ? "OldWounds.FailedOperation" : "OldWounds.Operation").Translate(operation.Named("OPERATION"));
+                        return (cause.failed ? "OldWounds.FailedOperation" : "OldWounds.Operation").Translate(operation.Named("OPERATION")).RawText;
                     }
-                    return (cause.failed ? "OldWounds.FailedOperationBy" : "OldWounds.OperationBy").Translate(cause.doctor.Named("DOCTOR"), operation.Named("OPERATION"));
+                    // A doctor is a colonist, guest or prisoner, who has a name.
+                    return (cause.failed ? "OldWounds.FailedOperationBy" : "OldWounds.OperationBy")
+                        .Translate(Name(cause.doctor).Named("DOCTOR"), operation.Named("OPERATION")).RawText;
                 case WoundContext.Cold:
-                    return "OldWounds.ExtremeCold".Translate();
+                    return "OldWounds.ExtremeCold".Translate().RawText;
                 case WoundContext.Heat:
-                    return "OldWounds.ExtremeHeat".Translate();
+                    return "OldWounds.ExtremeHeat".Translate().RawText;
                 case WoundContext.BurningGround:
                     string terrain = Label<TerrainDef>(cause.terrainDef, cause.terrainLabel);
-                    return terrain.NullOrEmpty() ? "OldWounds.BurningGround".Translate() : "OldWounds.BurningGroundOf".Translate(terrain.Named("TERRAIN"));
+                    return terrain.NullOrEmpty() ? "OldWounds.BurningGround".Translate().RawText : "OldWounds.BurningGroundOf".Translate(terrain.Named("TERRAIN")).RawText;
                 case WoundContext.Vacuum:
-                    return "OldWounds.Vacuum".Translate();
+                    return "OldWounds.Vacuum".Translate().RawText;
                 default:
-                    return "OldWounds.Unrecorded".Translate();
+                    return "OldWounds.Unrecorded".Translate().RawText;
             }
         }
 
@@ -136,12 +155,13 @@ namespace OldWounds
         {
             if (cause.unseen)
             {
-                return "OldWounds.UnseenAttacker".Translate();
+                return "OldWounds.UnseenAttacker".Translate().RawText;
             }
-            string attacker = cause.attacker;
+            // Only a name: an attacker without one reads as what it was, "a warg".
+            string attacker = cause.attackerNamed ? Name(cause.attacker) : cause.attacker;
             if (!attacker.NullOrEmpty() && !cause.attackerDetails.NullOrEmpty())
             {
-                attacker = "OldWounds.AttackerDetails".Translate(attacker.Named("NAME"), cause.attackerDetails.Named("DETAILS"));
+                attacker = "OldWounds.AttackerDetails".Translate(attacker.Named("NAME"), cause.attackerDetails.Named("DETAILS")).RawText;
             }
             // An injury's own label already names its weapon, as "Gunshot (revolver)", so the line names it only for a
             // missing part, or an injury whose label doesn't.
@@ -152,9 +172,9 @@ namespace OldWounds
             }
             if (attacker.NullOrEmpty())
             {
-                return weapon ?? "OldWounds.Unrecorded".Translate();
+                return weapon ?? "OldWounds.Unrecorded".Translate().RawText;
             }
-            return weapon.NullOrEmpty() ? attacker : "OldWounds.AttackerWithWeapon".Translate(attacker.Named("ATTACKER"), weapon.Named("WEAPON"));
+            return weapon.NullOrEmpty() ? attacker : "OldWounds.AttackerWithWeapon".Translate(attacker.Named("ATTACKER"), weapon.Named("WEAPON")).RawText;
         }
 
         private static string WeaponText(WoundCause cause)

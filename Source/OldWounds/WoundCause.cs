@@ -33,9 +33,9 @@ namespace OldWounds
 
     /// <summary>
     /// What caused one wound, kept with the wound itself (see <see cref="WoundCauses"/>). Everything is a copy taken when
-    /// the wound happened: names and labels as text, and defs by their defName with the label beside it, so the cause
+    /// the wound happened: names and labels as text, and defs by their <c>defName</c> with the label beside it, so the cause
     /// still reads the same after the attacker is gone or a mod that added a weapon is removed. Saved inside the hediff's
-    /// own save node, as the child node "oldWounds".
+    /// own save node, as the child node <c>oldWounds</c>.
     /// </summary>
     public class WoundCause
     {
@@ -56,9 +56,11 @@ namespace OldWounds
         internal string place;
         internal string tile;
 
-        // Who: the attacker's name or label, what it was and its faction then. unseen: the player couldn't see it, and
-        // nothing else about it is kept.
+        // Who: the attacker's name or label, what it was and its faction then. `attackerNamed`: the attacker is a
+        // pawn's name, "Vex", not what it was, "a warg". `unseen`: the player couldn't see it, and nothing else about it
+        // is kept.
         internal string attacker;
+        internal bool attackerNamed;
         internal string attackerDetails;
         internal bool unseen;
 
@@ -84,9 +86,11 @@ namespace OldWounds
         internal WoundCause last;
 
         // The cause line and the date, built once per language: neither changes. The elapsed time does, so it isn't kept.
+        // `cachedNames`: whether the cause line has its names highlighted, which the settings can change.
         internal string cachedDescription;
         internal string cachedDate;
         internal LoadedLanguage cachedLanguage;
+        internal bool cachedNames;
 
         public Evidence Evidence => evidence;
 
@@ -96,6 +100,8 @@ namespace OldWounds
         public int Tick => tick;
 
         public string Attacker => attacker;
+
+        public bool AttackerNamed => attackerNamed;
 
         public bool Unseen => unseen;
 
@@ -139,6 +145,7 @@ namespace OldWounds
             Scribe_Values.Look(ref place, "place");
             Scribe_Values.Look(ref tile, "tile");
             Scribe_Values.Look(ref attacker, "attacker");
+            Scribe_Values.Look(ref attackerNamed, "attackerNamed");
             Scribe_Values.Look(ref attackerDetails, "attackerDetails");
             Scribe_Values.Look(ref unseen, "unseen");
             Scribe_Values.Look(ref weaponDef, "weaponDef");

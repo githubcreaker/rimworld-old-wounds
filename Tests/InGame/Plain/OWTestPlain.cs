@@ -8,7 +8,7 @@ namespace OWTest
 {
     /// <summary>
     /// For -owtest=remove: in a game without Old Wounds or Harmony, loads the colony that the harness's main scenario
-    /// saved, whose wounds carry Old Wounds' "oldWounds" nodes, and saves it again under another name. run.sh fails the
+    /// saved, whose wounds carry Old Wounds' <c>oldWounds</c> nodes, and saves it again under another name. run.sh fails the
     /// scenario on any error the game logged, so this checks that the game loads those nodes without one. It also checks
     /// that the new save drops them, as DESIGN.md (section 4.4) says. The harness's reinstall scenario then loads that
     /// save with the mod again. Names nothing from Old Wounds or the harness, so the game can run it without them.

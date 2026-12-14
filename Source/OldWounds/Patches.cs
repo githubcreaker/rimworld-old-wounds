@@ -29,7 +29,7 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// Notes which wound an arriving injury merged into, as burns on one part do. Hediff_Injury's own TryMergeWith
+        /// Notes which wound an arriving injury merged into, as burns on one part do. The injury's own <c>TryMergeWith</c>
         /// calls this one once its checks pass.
         /// </summary>
         [HarmonyPatch(typeof(Hediff), nameof(Hediff.TryMergeWith))]

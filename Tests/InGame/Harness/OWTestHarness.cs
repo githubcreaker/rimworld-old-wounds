@@ -43,10 +43,12 @@ namespace OWTest
             "OldWounds.Settings.Intro", "OldWounds.Settings.Time", "OldWounds.Settings.Age", "OldWounds.Settings.Place",
             "OldWounds.Settings.DateAndSince", "OldWounds.Settings.SinceAndDate", "OldWounds.Settings.DateOnly",
             "OldWounds.Settings.SinceOnly", "OldWounds.Settings.MoveUp", "OldWounds.Settings.MoveDown", "OldWounds.Settings.Precision",
-            "OldWounds.Settings.TwoUnits", "OldWounds.Settings.OneUnit", "OldWounds.Settings.Separator",
+            "OldWounds.Settings.TwoUnits", "OldWounds.Settings.OneUnit", "OldWounds.Settings.Decimal", "OldWounds.Settings.Separator",
             "OldWounds.Settings.SeparatorTip", "OldWounds.Settings.SeparatorDefault", "OldWounds.Settings.SeparatorDefaultTip", "OldWounds.Settings.Preview",
             "OldWounds.Settings.PreviewOld", "OldWounds.Settings.PreviewFresh", "OldWounds.Settings.PreviewBeforeMod",
-            "OldWounds.Settings.NoLine", "OldWounds.Settings.SamplePlace", "OldWounds.Settings.Reset",
+            "OldWounds.Settings.NoLine", "OldWounds.Settings.SamplePlace", "OldWounds.Settings.Reset", "OldWounds.Settings.HighlightNames",
+            "OldWounds.Settings.HighlightNamesTip", "OldWounds.Settings.HighlightTime", "OldWounds.Settings.HighlightTimeTip",
+            "OldWounds.Settings.SampleAttacker", "OldWounds.Settings.SampleFaction",
         };
 
         // Dialog_ModSettings gives the mod its window's contents below a 40 high title, inside the window's margin.
@@ -103,7 +105,7 @@ namespace OWTest
                         {
                             return;
                         }
-                        // A few ticks first, so that the game's own tickAdded, which reinstall falls back to, is above 0.
+                        // A few ticks first, so that the game's own <c>tickAdded</c>, which reinstall falls back to, is above 0.
                         while ((scenario == "main" || scenario == "preview") && Find.TickManager.TicksGame < 10)
                         {
                             Find.TickManager.DoSingleTick();
@@ -335,6 +337,10 @@ namespace OWTest
             Check(tip.Contains(expectedDate + " (just now) · age " + bob.ageTracker.AgeBiologicalYears + " · at " + place),
                 "the missing arm's tooltip gives the date, just now, Bob's age and the place, as the mod ships", tip);
             Check(CountOf(tip, "Cause:") == 1, "the missing arm's tooltip has one cause line", tip);
+            Check(armCause != null && armCause.AttackerNamed, "the missing arm records that Vex is a name", Describe(missingArm));
+            string raw = missingArm.GetTooltip(bob, false);
+            Check(raw.Contains("Cause: " + Named("Vex") + " (") && raw.Contains("(" + Timed("just now") + ")"),
+                "as the mod ships, the tooltip has Vex in the game's color for names and the time since in its color for times", raw);
             string debugTip = Strip(missingArm.GetTooltip(bob, true));
             string debug = Strip(missingArm.DebugString()).TrimEndNewlines().TrimEnd();
             Check(debugTip.Contains("Cause: Vex (") && (debug.NullOrEmpty() || debugTip.EndsWith(debug, StringComparison.Ordinal)),
@@ -429,6 +435,8 @@ namespace OWTest
             tip = gunshot != null ? Tip(gunshot, dee) : "";
             Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && tip.Contains(expectedDate),
                 "once the log has dropped the fight, the mod shows the game's sentence itself, once", tip);
+            string rawTip = gunshot != null ? gunshot.GetTooltip(dee, false) : "";
+            Check(rawTip.Contains(Named("Vex")), "with its names in the game's color for names, as the game wrote it", rawTip);
 
             // Added with nothing that says why: not recorded, but still dated. Dev mode names where it came from.
             Hediff bruise = dee.health.AddHediff(HediffDef.Named("Bruise"), PartNamed(dee, "Leg"));
@@ -465,6 +473,21 @@ namespace OWTest
             tip = groundBurn != null ? Tip(groundBurn, eve) : "";
             Check(tip.Contains("Cause: burning ground (" + ground.label + ")"), "its tooltip names the ground", tip);
             Check(ActionContexts.Depth == 0, "no action frame is left open");
+
+            // An attacker without a name: a wild animal is what it was, and not in the color for names.
+            PawnKindDef animalKind = DefDatabase<PawnKindDef>.GetNamedSilentFail("Rat")
+                ?? DefDatabase<PawnKindDef>.AllDefs.First(k => k.RaceProps != null && k.RaceProps.Animal && !k.RaceProps.Dryad);
+            Pawn animal = PawnGenerator.GeneratePawn(new PawnGenerationRequest(animalKind, null, forceGenerateNewPawn: true));
+            Find.WorldPawns.PassToWorld(animal, PawnDiscardDecideMode.KeepForever);
+            List<Hediff> eveBeforeBite = eve.health.hediffSet.hediffs.ToList();
+            eve.TakeDamage(Plain(DamageDefOf.Scratch, 3f, animal, PartNamed(eve, "Leg")));
+            Hediff scratch = eve.health.hediffSet.hediffs.FirstOrDefault(h => !eveBeforeBite.Contains(h) && h is Hediff_Injury);
+            WoundCause scratchCause = scratch != null ? Cause(scratch) : null;
+            Check(animal.Name == null && scratchCause != null && !scratchCause.AttackerNamed && !scratchCause.Attacker.NullOrEmpty()
+                && scratchCause.Attacker.Contains(animalKind.label), "a scratch from a wild " + animalKind.label + " records what it was, not a name",
+                scratch != null ? Describe(scratch) : "no scratch");
+            string scratchTip = scratch != null ? scratch.GetTooltip(eve, false) : "";
+            Check(scratchTip.Contains("Cause: " + scratchCause?.Attacker) && !scratchTip.Contains(NameHex), "its tooltip names it without the color for names", scratchTip);
 
             // Wounds a pawn is made with: old, with no time or place.
             PreExistingChecks(enemy);
@@ -598,6 +621,24 @@ namespace OWTest
             Expect(s, date, 5 * GenDate.TicksPerHour + 400, -1, null, "5 hours ago", "the largest unit only, of 5 hours");
             s.precision = SincePrecision.TwoUnits;
             Expect(s, date, days, -1, null, "3 days, 5 hours ago", "two units, of 3 days and 5 hours");
+            // Decimal, as the game writes periods elsewhere: no quadrums, so two of them are 30 days.
+            s.precision = SincePrecision.Decimal;
+            Expect(s, date, ago, 34, "Hope", "1.6 years ago · age 34 · at Hope", "decimal");
+            Expect(s, date, days, -1, null, "3.2 days ago", "decimal, of 3 days and 5 hours");
+            Expect(s, date, 2 * GenDate.TicksPerQuadrum, -1, null, "30 days ago", "decimal, of 2 quadrums");
+            Expect(s, date, GenDate.TicksPerDay, -1, null, "1 day ago", "decimal, of a day");
+            Expect(s, date, 5 * GenDate.TicksPerHour + 400, -1, null, "5 hours ago", "decimal, of 5 hours");
+            Expect(s, date, 12 * GenDate.TicksPerYear + GenDate.TicksPerQuadrum, -1, null, "12 years ago", "decimal, of 12 years and a quadrum");
+            Expect(s, date, 600, -1, null, "Just now", "decimal, under an hour ago");
+
+            // The colors: only the time since, or "just now", and nothing with highlighting off.
+            s.Reset();
+            ExpectRaw(s, date, ago, 34, "Hope", date + " (" + Timed("1 year, 2 quadrums") + " ago) · age 34 · at Hope", "as the mod ships, the period");
+            ExpectRaw(s, date, 600, 34, "Hope", date + " (" + Timed("just now") + ") · age 34 · at Hope", "as the mod ships, just now");
+            s.timeStyle = TimeStyle.SinceOnly;
+            ExpectRaw(s, date, 600, 34, "Hope", Timed("Just now") + " · age 34 · at Hope", "starting the line, with its capital inside the color");
+            s.highlightTime = false;
+            ExpectRaw(s, date, ago, 34, "Hope", "1 year, 2 quadrums ago · age 34 · at Hope", "with the time not highlighted");
 
             s.Reset();
             Check(s.IsDefault, "Reset puts every setting back");
@@ -618,10 +659,14 @@ namespace OWTest
             Expect(s, date, ago, 34, "Hope", null, "with every part off");
 
             s.Reset();
-            Check(TimeLine.OnRecord(s, ago) == "On record for 1 year, 2 quadrums", "a wound from before the mod is on record for its time, as the mod ships", TimeLine.OnRecord(s, ago));
-            Check(TimeLine.OnRecord(s, 100) == "On record for less than an hour", "and for less than an hour", TimeLine.OnRecord(s, 100));
+            Check(TimeLine.OnRecord(s, ago) == "On record for " + Timed("1 year, 2 quadrums"), "a wound from before the mod is on record for its time, as the mod ships",
+                TimeLine.OnRecord(s, ago));
+            Check(TimeLine.OnRecord(s, 100) == "On record for " + Timed("less than an hour"), "and for less than an hour", TimeLine.OnRecord(s, 100));
+            s.highlightTime = false;
             s.precision = SincePrecision.OneUnit;
-            Check(TimeLine.OnRecord(s, ago) == "On record for 1 year", "and to the largest unit only", TimeLine.OnRecord(s, ago));
+            Check(TimeLine.OnRecord(s, ago) == "On record for 1 year", "and to the largest unit only, not highlighted", TimeLine.OnRecord(s, ago));
+            s.precision = SincePrecision.Decimal;
+            Check(TimeLine.OnRecord(s, ago) == "On record for 1.6 years", "and as a decimal", TimeLine.OnRecord(s, ago));
             s.timeStyle = TimeStyle.DateOnly;
             Check(TimeLine.OnRecord(s, ago) == null, "with date only, there is no time on record to give");
             s.timeStyle = TimeStyle.SinceOnly;
@@ -645,7 +690,15 @@ namespace OWTest
                     string[] lines = tip.Split('\n').Select(l => l.Trim()).ToArray();
                     Check(lines.Count(l => l == "At " + place + " | just now") == 2 && !lines.Any(l => l.Contains(" · ")),
                         "with the settings changed, both of the merged burn's time lines follow them at once", tip);
-                    live.showTime = live.showPlace = false;
+                    live.Reset();
+                    string raw = burn.GetTooltip(cal, false);
+                    Check(CountOf(raw, Timed("just now")) == 2 && raw.Contains("Cause: " + Named("Vex") + " (") && raw.Contains(": " + Named("Zed") + " ("),
+                        "as the mod ships, both of the burn's attackers are in the color for names and both of its times in the color for times", raw);
+                    live.highlightNames = live.highlightTime = false;
+                    string plain = burn.GetTooltip(cal, false);
+                    Check(!plain.Contains(Named("Vex")) && !plain.Contains(Named("Zed")) && !plain.Contains(Timed("just now")) && Strip(plain) == Strip(raw),
+                        "with highlighting off, the same tooltip has neither color, and reads the same", plain);
+                    live.showTime = live.showAge = live.showPlace = false;
                     tip = Tip(burn, cal);
                     // The cause, then what made it worse, and nothing after.
                     lines = tip.Split('\n').Select(l => l.Trim()).ToArray();
@@ -671,7 +724,9 @@ namespace OWTest
                 live.order = new List<TimeLinePart> { TimeLinePart.Place, TimeLinePart.Age, TimeLinePart.Time };
                 live.showAge = false;
                 live.timeStyle = TimeStyle.SinceAndDate;
-                live.precision = SincePrecision.OneUnit;
+                live.precision = SincePrecision.Decimal;
+                live.highlightNames = false;
+                live.highlightTime = false;
                 foreach (string separator in new[] { " / ", "  ", "[x]", "" })
                 {
                     live.separator = separator;
@@ -699,10 +754,18 @@ namespace OWTest
             }
         }
 
+        // The line's text, whatever its colors.
         private void Expect(OldWoundsSettings s, string date, int ago, int age, string place, string expected, string what)
         {
-            string line = TimeLine.Format(s, date, ago, age, place);
+            string line = Strip(TimeLine.Format(s, date, ago, age, place));
             Check(line == expected, "the time line reads right: " + what, (line ?? "null") + " / expected " + (expected ?? "null"));
+        }
+
+        // The line with its colors.
+        private void ExpectRaw(OldWoundsSettings s, string date, int ago, int age, string place, string expected, string what)
+        {
+            string line = TimeLine.Format(s, date, ago, age, place);
+            Check(line == expected, "the time line is colored right: " + what, (line ?? "null") + " / expected " + (expected ?? "null"));
         }
 
         private static string SettingsFile(OldWoundsMod mod) =>
@@ -715,7 +778,7 @@ namespace OWTest
 
         private static string Show(OldWoundsSettings s) =>
             string.Join(",", s.order) + " time=" + s.showTime + " age=" + s.showAge + " place=" + s.showPlace + " " + s.timeStyle + " " + s.precision
-            + " separator=" + (s.separator == null ? "null" : "\"" + s.separator + "\"");
+            + " separator=" + (s.separator == null ? "null" : "\"" + s.separator + "\"") + " names=" + s.highlightNames + " times=" + s.highlightTime;
 
         // The page as the open window drew it last.
         private void PageChecks()
@@ -726,15 +789,19 @@ namespace OWTest
                 "used " + SettingsWindow.LastHeight + " of " + size.y);
             List<string> outside = SettingsWindow.LastControls.Where(c => c.Value.xMin < 0f || c.Value.yMin < 0f || c.Value.xMax > size.x || c.Value.yMax > size.y)
                 .Select(c => c.Key).ToList();
-            Check(SettingsWindow.LastControls.Count == 14 && outside.Count == 0, "the page's 14 controls are inside it",
+            Check(SettingsWindow.LastControls.Count == 16 && outside.Count == 0, "the page's 16 controls are inside it",
                 SettingsWindow.LastControls.Count + " controls; outside: " + string.Join(", ", outside));
             string date = GenDate.DateFullStringAt(SettingsWindow.SampleAbsTicks, Vector2.zero);
             string[] expected =
             {
                 date + " (1 year, 2 quadrums ago) · age 34 · at New Hope", date + " (just now) · age 34 · at New Hope", "On record for 1 year, 2 quadrums",
             };
-            Check(SettingsWindow.LastPreview.SequenceEqual(expected), "the preview shows the example wounds as the mod ships",
+            Check(SettingsWindow.LastPreview.Select(Strip).SequenceEqual(expected), "the preview shows the example wounds as the mod ships",
                 string.Join(" / ", SettingsWindow.LastPreview));
+            string cause = SettingsWindow.LastPreviewCause;
+            Check(Strip(cause) == "Cause: Vex (mercenary gunner, Red Fang Band), with assault rifle (good)" && cause.Contains(Named("Vex") + " (")
+                && SettingsWindow.LastPreview[0].Contains(Timed("1 year, 2 quadrums")) && SettingsWindow.LastPreview[1].Contains(Timed("just now")),
+                "the preview's older wound has its cause, with the name and the times in the game's colors", cause + " / " + string.Join(" / ", SettingsWindow.LastPreview));
         }
 
         private sealed class PageClick
@@ -776,8 +843,24 @@ namespace OWTest
                 },
                 new PageClick
                 {
+                    control = "highlightNames", what = "the names' highlight switch",
+                    verify = () => !s.highlightNames && !SettingsWindow.LastPreviewCause.Contains(NameHex) ? null : Show(s) + "; " + SettingsWindow.LastPreviewCause,
+                },
+                new PageClick
+                {
+                    control = "highlightTime", what = "the time's highlight switch",
+                    verify = () => !s.highlightTime && !SettingsWindow.LastPreview.Any(l => l != null && l.Contains(TimeHex))
+                        ? null : Show(s) + "; " + string.Join(" / ", SettingsWindow.LastPreview),
+                },
+                new PageClick
+                {
                     control = "show.Time", what = "the When switch",
                     verify = () => !s.showTime ? null : "still shown",
+                },
+                new PageClick
+                {
+                    control = "highlightTime", what = "the time's highlight switch, dimmed with the time off",
+                    verify = () => !s.highlightTime ? null : "it turned on",
                 },
                 new PageClick
                 {
@@ -787,7 +870,7 @@ namespace OWTest
                 new PageClick
                 {
                     control = "reset", what = "the reset button",
-                    verify = () => s.IsDefault && SettingsWindow.LastPreview.FirstOrDefault() == date + " (1 year, 2 quadrums ago) · age 34 · at New Hope"
+                    verify = () => s.IsDefault && SettingsWindow.LastPreview.FirstOrDefault() == date + " (" + Timed("1 year, 2 quadrums") + " ago) · age 34 · at New Hope"
                         ? null : Show(s) + "; preview: " + string.Join(" / ", SettingsWindow.LastPreview),
                 },
             };
@@ -1126,6 +1209,15 @@ namespace OWTest
 
         private static string Strip(string text) => text == null ? null : Regex.Replace(text, "<[^>]+>", "");
 
+        // As the game colors a name, and a time.
+        private static string Named(string name) => name.Colorize(ColoredText.NameColor);
+
+        private static string Timed(string time) => time.Colorize(ColoredText.DateTimeColor);
+
+        private static readonly string NameHex = "#" + ColorUtility.ToHtmlStringRGBA(ColoredText.NameColor);
+
+        private static readonly string TimeHex = "#" + ColorUtility.ToHtmlStringRGBA(ColoredText.DateTimeColor);
+
         // Whether a tooltip says how long ago, as the mod ships: "(just now)" or "(... ago)".
         private static bool HasTimeSince(string tip) => tip != null && Regex.IsMatch(tip, @"\((just now|[^()]+ ago)\)");
 
@@ -1153,7 +1245,7 @@ namespace OWTest
                 {
                     string head = ((NameTriple)pawn.Name).Nick + "|" + h.def.defName + "|" + (h.Part?.Label ?? "body") + "|" + h.loadID;
                     WoundCause c = Cause(h);
-                    lines.Add(c == null ? head + "|none" : head + "|" + c.Evidence + "|" + c.Context + "|" + c.Attacker + "|" + c.attackerDetails + "|" + c.WeaponDef + "|"
+                    lines.Add(c == null ? head + "|none" : head + "|" + c.Evidence + "|" + c.Context + "|" + c.Attacker + "|" + c.AttackerNamed + "|" + c.attackerDetails + "|" + c.WeaponDef + "|"
                         + c.quality + "|" + c.bodyWeapon + "|" + c.damageDef + "|" + c.Doctor + "|" + c.Failed + "|" + c.Operation + "|" + c.terrainDef + "|" + c.Tick + "|"
                         + c.absTick + "|" + c.hasLongitude + "|" + c.longitude.ToString("R") + "|" + c.age + "|" + c.Place + "|" + c.tile + "|" + c.Merges + "|"
                         + c.Last?.Attacker + "|" + c.Last?.Tick);

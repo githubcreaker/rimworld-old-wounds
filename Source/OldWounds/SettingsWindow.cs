@@ -8,7 +8,7 @@ namespace OldWounds
 {
     /// <summary>
     /// The settings page, in Options > Mod options: a row for each part of the time line, with a switch and arrows to move
-    /// it; how the time reads; what goes between the parts; and a preview of the line on example wounds.
+    /// it; how the time reads; what goes between the parts; what to highlight; and a preview on example wounds.
     /// </summary>
     internal static class SettingsWindow
     {
@@ -31,13 +31,23 @@ namespace OldWounds
         internal const int SampleAge = 34;
 
         /// <summary>
-        /// For the tests: each control the last draw made, from the page's corner, by name: "show.Time", "up.1", "down.0"
-        /// (by row), "style", "precision", "separator", "separatorDefault" and "reset".
+        /// For the tests: each control the last draw made, from the page's corner, by name: <c>show.Time</c>, <c>up.1</c>,
+        /// <c>down.0</c> (by row), <c>style</c>, <c>precision</c>, <c>separator</c>, <c>separatorDefault</c>,
+        /// <c>highlightNames</c>, <c>highlightTime</c> and <c>reset</c>.
         /// </summary>
         internal static readonly Dictionary<string, Rect> LastControls = new Dictionary<string, Rect>();
 
-        /// <summary>For the tests: the preview's lines the last draw showed, in its order.</summary>
+        /// <summary>For the tests: the preview's time lines the last draw showed, in its order, as drawn.</summary>
         internal static readonly List<string> LastPreview = new List<string>();
+
+        /// <summary>For the tests: the cause line the last draw showed over the older example wound's time line.</summary>
+        internal static string LastPreviewCause { get; private set; }
+
+        // The older example wound's cause: a named attacker, of a faction, with a good assault rifle.
+        private static readonly WoundCause SampleCause = new WoundCause
+        {
+            evidence = Evidence.Observed, attackerNamed = true, weaponDef = "Gun_AssaultRifle", quality = (int)QualityCategory.Good,
+        };
 
         /// <summary>For the tests: the space the last draw had, and the height it used of it.</summary>
         internal static Vector2 LastSize { get; private set; }
@@ -62,12 +72,16 @@ namespace OldWounds
             listing.Gap(6f);
             PrecisionRow(listing.GetRect(RowHeight), settings);
             SeparatorRow(listing.GetRect(RowHeight), settings);
+            listing.Gap(6f);
+            Switch(listing.GetRect(RowHeight), "highlightNames", ref settings.highlightNames, true);
+            Switch(listing.GetRect(RowHeight), "highlightTime", ref settings.highlightTime, settings.ShowsSince);
 
             listing.GapLine();
             listing.Label("OldWounds.Settings.Preview".Translate());
             string date = GenDate.DateFullStringAt(SampleAbsTicks, Vector2.zero);
             string place = "OldWounds.Settings.SamplePlace".Translate();
-            Preview(listing, "OldWounds.Settings.PreviewOld", TimeLine.Format(settings, date, SampleTicksAgo, SampleAge, place));
+            LastPreviewCause = SampleCauseLine();
+            Preview(listing, "OldWounds.Settings.PreviewOld", TimeLine.Format(settings, date, SampleTicksAgo, SampleAge, place), LastPreviewCause);
             Preview(listing, "OldWounds.Settings.PreviewFresh", TimeLine.Format(settings, date, SampleFreshTicks, SampleAge, place));
             Preview(listing, "OldWounds.Settings.PreviewBeforeMod", TimeLine.OnRecord(settings, SampleTicksAgo));
 
@@ -169,11 +183,37 @@ namespace OldWounds
             TooltipHandler.TipRegion(reset, "OldWounds.Settings.SeparatorDefaultTip".Translate());
         }
 
-        private static void Preview(Listing_Standard listing, string key, string line)
+        /// <summary>A switch in the labels' column, dimmed and not taking clicks when it would change nothing shown.</summary>
+        private static void Switch(Rect row, string name, ref bool value, bool enabled)
+        {
+            Widgets.DrawHighlightIfMouseover(row);
+            Rect check = new Rect(row.x + LabelX, row.y, LabelWidth, row.height);
+            LastControls[name] = check;
+            string key = "OldWounds.Settings." + char.ToUpperInvariant(name[0]) + name.Substring(1);
+            Widgets.CheckboxLabeled(check, key.Translate(), ref value, disabled: !enabled);
+            TooltipHandler.TipRegion(check, (key + "Tip").Translate());
+        }
+
+        /// <summary>"Cause: " and the older example wound's cause, as a tooltip shows it with these settings.</summary>
+        private static string SampleCauseLine()
+        {
+            // Set each time, as they follow the language; the cause's text is cached per language and highlighting.
+            SampleCause.attacker = "OldWounds.Settings.SampleAttacker".Translate().RawText;
+            PawnKindDef kind = DefDatabase<PawnKindDef>.GetNamedSilentFail("Mercenary_Gunner");
+            string faction = "OldWounds.Settings.SampleFaction".Translate().RawText;
+            SampleCause.attackerDetails = kind != null ? kind.label + ", " + faction : faction;
+            return "Cause".Translate().RawText + ": " + CauseText.Description(SampleCause, null);
+        }
+
+        private static void Preview(Listing_Standard listing, string key, string line, string cause = null)
         {
             LastPreview.Add(line);
             listing.Label(key.Translate());
-            listing.Label((line ?? "OldWounds.Settings.NoLine".Translate().ToString()).Colorize(ColoredText.SubtleGrayColor));
+            if (cause != null)
+            {
+                listing.Label(cause.Colorize(ColoredText.SubtleGrayColor));
+            }
+            listing.Label((line ?? "OldWounds.Settings.NoLine".Translate().RawText).Colorize(ColoredText.SubtleGrayColor));
             listing.Gap(2f);
         }
 
