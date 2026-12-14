@@ -252,11 +252,12 @@ job) wins over a broad outer one (a bill).
 
 1. **Tooltip.** A `Hediff.GetTooltip` postfix adds what vanilla doesn't
    show, in vanilla's gray, with names and the time since in vanilla's
-   colors for them, as vanilla's own cause line has them. If vanilla's "Cause:" line is present (live log
-   entry), it adds only the date, age and place: the sentence already names
-   the attacker. If the entry has expired but the injury still has vanilla's
-   sentence (`combatLogText`), the mod shows that sentence as the cause.
-   Otherwise it shows the saved cause, once:
+   colors for them, as vanilla's own cause line has them. If vanilla's
+   "Cause:" line is present (live log entry), it adds only the date, age and
+   place: the sentence already names the attacker. If the entry has expired
+   but the injury still has vanilla's sentence (`combatLogText`), the mod
+   shows that sentence as the cause. Otherwise it shows the saved cause,
+   once:
 
    > Cause: Vex (pirate gunner, Red Fang Band), with revolver (good)
    > 12th of Septober, 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope
@@ -299,11 +300,12 @@ job) wins over a broad outer one (a bill).
 
    The settings are display only: a cause keeps raw ticks, the longitude,
    the age (section 4.3) and plain names, and the text is built from them
-   when drawn (the cause's text is cached per language and name setting),
-   so a change applies to every wound at once, old ones included, and
-   nothing about it is saved with a game. They're kept in RimWorld's Config folder.
-   The separator is saved in brackets, since the game reads XML without its
-   whitespace, which would empty a separator of spaces.
+   when drawn (the cause's text is cached per language, name setting and
+   quality label, which a mod can color and recolor, as Quality Colors
+   does), so a change applies to every wound at once, old ones included, and
+   nothing about it is saved with a game. They're kept in RimWorld's Config
+   folder. The separator is saved in brackets, since the game reads XML
+   without its whitespace, which would empty a separator of spaces.
 
    The page offers switches, arrows and a separator field, not a free-form
    template such as `{DATE} ({AGO} ago) · age {AGE}`, for three reasons.

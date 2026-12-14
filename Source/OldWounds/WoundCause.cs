@@ -86,11 +86,13 @@ namespace OldWounds
         internal WoundCause last;
 
         // The cause line and the date, built once per language: neither changes. The elapsed time does, so it isn't kept.
-        // `cachedNames`: whether the cause line has its names highlighted, which the settings can change.
+        // `cachedNames`: whether the cause line has its names highlighted, which the settings can change. `cachedQuality`:
+        // the weapon quality's label it was built with, which a mod can recolor.
         internal string cachedDescription;
         internal string cachedDate;
         internal LoadedLanguage cachedLanguage;
         internal bool cachedNames;
+        internal string cachedQuality;
 
         public Evidence Evidence => evidence;
 

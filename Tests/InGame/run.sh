@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs Old Wounds' in-game tests: builds the mod and the two test mods, installs them and Harmony in RimWorld's Mods
 # folder, and starts RimWorld once per scenario in each expansion configuration. macOS only. See Tests/InGame/README.md.
-#   Tests/InGame/run.sh [--headless] [--config NAME ...]
+#   Tests/InGame/run.sh [--headless] [--with-mod DIR ...] [--config NAME ...]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -52,10 +52,13 @@ die() {
 
 usage() {
   cat <<EOF
-usage: Tests/InGame/run.sh [--headless] [--shots DIR] [--config NAME ...]
+usage: Tests/InGame/run.sh [--headless] [--shots DIR] [--with-mod DIR ...] [--config NAME ...]
        Tests/InGame/run.sh --preview DIR [--mouse X,Y] [--config NAME]
   --headless     start the game with no window
   --shots DIR    save screenshots of the settings page, from each configuration's main scenario, in DIR/<config>/
+  --with-mod DIR also load the mod in folder DIR, such as a Workshop item, in every scenario; give it again for more.
+                 It is copied into Mods for the run and loads after Harmony, before Old Wounds. remove then loads
+                 Harmony too, as the saved colony holds the mod's own data
   --preview DIR  instead of the tests, stage the scene for the Workshop preview and save a screenshot of it in
                  DIR/<config>/ (core unless --config names another); with --mouse, a second one with the mouse at X,Y
                  (in the first one's pixels, from its top left), to show a tooltip
@@ -72,6 +75,7 @@ shots_dir=
 preview=0
 mouse=
 configs=()
+extra_dirs=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --headless) window_arg=(-Headless) ;;
@@ -81,6 +85,11 @@ while [ $# -gt 0 ]; do
         preview=1
       fi
       shots_dir=$2
+      shift
+      ;;
+    --with-mod)
+      [ -f "${2:-}/About/About.xml" ] || { usage >&2; die "--with-mod needs a mod's folder, with About/About.xml in it"; }
+      extra_dirs+=("$(cd "$2" && pwd)")
       shift
       ;;
     --mouse)
@@ -115,6 +124,23 @@ fi
 if [ ${#configs[@]} -eq 0 ]; then
   read -r -a configs <<<"$ALL_CONFIGS"
 fi
+
+# The mods given with --with-mod: each one's packageId, read from its About.xml, and the copy it gets in Mods. Any other
+# copy in Mods with the same packageId is moved aside for the run, as for Old Wounds and Harmony below.
+extra_ids=()
+park_ids='githubcreaker\.OldWounds|brrainz\.harmony'
+for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
+  id=$(xmllint --xpath 'string(/ModMetaData/packageId)' "${extra_dirs[$i]}/About/About.xml" 2>/dev/null) ||
+    die "couldn't read the packageId in ${extra_dirs[$i]}/About/About.xml"
+  case "$(lower "$id")" in
+    "" | *[!a-z0-9._]*) die "${extra_dirs[$i]}/About/About.xml has no packageId the game would take: \"$id\"" ;;
+    githubcreaker.oldwounds | brrainz.harmony | owtest.*) die "--with-mod ${extra_dirs[$i]}: the tests already load $id" ;;
+  esac
+  case " $(lower "${extra_ids[*]-}") " in *" $(lower "$id") "*) die "--with-mod: $id is given twice" ;; esac
+  extra_ids+=("$id")
+  park_ids="$park_ids|${id//./\\.}"
+  COPIES+=("$MODS/OWTest_Extra$((i + 1))")
+done
 
 # The game ignores -savedatafolder=<folder> when the folder's path has a "=" in it, and would then use the player's own
 # save data.
@@ -176,14 +202,14 @@ done
 [ ! -e "$BACKUP" ] || die "$BACKUP holds RimWorld's logs from a run that didn't finish. Copy them back to $LOG_DIR, then delete it."
 [ ! -e "$PARKED" ] || die "$PARKED holds mods moved out of $MODS by a run that didn't finish. Move them back to $MODS, then delete it."
 
-# Any other copy of the mod or of Harmony in Mods, such as the one the build's DeployToRimWorld option makes, has a test
-# copy's packageId: the game would load only one of the two. Those are moved aside for the run. A Workshop copy can
-# stay: the game adds _steam to its packageId when a local copy has the same one.
+# Any other copy of the mod, of Harmony or of a --with-mod mod in Mods, such as the one the build's DeployToRimWorld
+# option makes, has a test copy's packageId: the game would load only one of the two. Those are moved aside for the run.
+# A Workshop copy can stay: the game adds _steam to its packageId when a local copy has the same one.
 to_park=()
 for about in "$MODS"/*/About/About.xml; do
   [ -f "$about" ] || continue
   dir=${about%/About/About.xml}
-  if LC_ALL=C grep -q -i -E '<packageId>[[:space:]]*(githubcreaker\.OldWounds|brrainz\.harmony)[[:space:]]*</packageId>' "$about"; then
+  if LC_ALL=C grep -q -i -E "<packageId>[[:space:]]*($park_ids)[[:space:]]*</packageId>" "$about"; then
     to_park+=("${dir##*/}")
   fi
 done
@@ -253,8 +279,8 @@ if [ ${#to_park[@]} -gt 0 ]; then
   done
 fi
 
-# The game loads mods from the Mods folder, so all four go there. Harmony is a copy of the Workshop's without its
-# PublishedFileId.txt, so the game takes it for a local mod.
+# The game loads mods from the Mods folder, so all four go there, and any --with-mod ones. Harmony and those are copies
+# without their PublishedFileId.txt, so the game takes them for local mods.
 rsync -a --exclude .DS_Store "$ROOT/Old Wounds/" "$MOD_COPY/"
 mkdir -p "$HARNESS_COPY/Assemblies" "$PLAIN_COPY/Assemblies"
 rsync -a --exclude .DS_Store "$ROOT/Tests/InGame/Harness/About/" "$HARNESS_COPY/About/"
@@ -263,6 +289,12 @@ rsync -a --exclude .DS_Store "$ROOT/Tests/InGame/Plain/About/" "$PLAIN_COPY/Abou
 cp "$ROOT/Tests/InGame/Plain/bin/OWTestPlain.dll" "$PLAIN_COPY/Assemblies/"
 cp -RH "$HARMONY_DIR" "$HARMONY_COPY"
 rm -f "$HARMONY_COPY/About/PublishedFileId.txt"
+for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
+  echo "Loading ${extra_ids[$i]} from ${extra_dirs[$i]} in every scenario"
+  cp -RH "${extra_dirs[$i]}" "$MODS/OWTest_Extra$((i + 1))"
+  rm -f "$MODS/OWTest_Extra$((i + 1))/About/PublishedFileId.txt"
+done
+extras=$(IFS=,; printf '%s' "${extra_ids[*]-}")
 
 # Before each launch: a 1280 x 800 window (1920 x 1200 for --preview), muted, still running when it isn't the front
 # window, no learning helper, and dev mode, as Less Rebuff's tests set them.
@@ -347,8 +379,9 @@ for config in "${configs[@]}"; do
     echo "== $config: $scenario"
     write_prefs
     case "$scenario" in
-      remove) mods="owtest.plain" ;;
-      *) mods="brrainz.harmony,githubcreaker.OldWounds,owtest.harness" ;;
+      # The colony main saved also holds the --with-mod mods' own data, which needs them and Harmony to load.
+      remove) mods="${extras:+brrainz.harmony,$extras,}owtest.plain" ;;
+      *) mods="brrainz.harmony${extras:+,$extras},githubcreaker.OldWounds,owtest.harness" ;;
     esac
     write_mods_config "$dlcs" "$mods"
     # main starts a quick-test colony; the others start at the main menu, where a test mod loads the saved colony.

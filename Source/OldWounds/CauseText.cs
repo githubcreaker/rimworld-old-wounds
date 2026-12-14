@@ -95,7 +95,11 @@ namespace OldWounds
         internal static string Description(WoundCause cause, Hediff hediff)
         {
             bool names = TimeLine.Settings.highlightNames;
-            if (cause.cachedLanguage == LanguageDatabase.activeLanguage && cause.cachedDescription != null && cause.cachedNames == names)
+            // The game's label for the weapon's quality, which a mod such as Quality Colors colors, and can recolor while
+            // the game runs.
+            string quality = cause.quality >= 0 ? ((QualityCategory)cause.quality).GetLabel() : null;
+            if (cause.cachedLanguage == LanguageDatabase.activeLanguage && cause.cachedDescription != null && cause.cachedNames == names
+                && cause.cachedQuality == quality)
             {
                 return cause.cachedDescription;
             }
@@ -121,6 +125,7 @@ namespace OldWounds
             CacheLanguage(cause);
             cause.cachedDescription = text;
             cause.cachedNames = names;
+            cause.cachedQuality = quality;
             return text;
         }
 

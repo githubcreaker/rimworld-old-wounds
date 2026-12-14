@@ -341,6 +341,16 @@ namespace OWTest
             string raw = missingArm.GetTooltip(bob, false);
             Check(raw.Contains("Cause: " + Named("Vex") + " (") && raw.Contains("(" + Timed("just now") + ")"),
                 "as the mod ships, the tooltip has Vex in the game's color for names and the time since in its color for times", raw);
+            Check(raw.Contains("assault rifle (" + QualityCategory.Good.GetLabel() + ")"),
+                "the rifle's quality reads as the game labels it, with any color a mod gives the label", raw);
+            if (ModLister.GetActiveModWithIdentifier(QualityColorsId, ignorePostfix: true) == null)
+            {
+                Log.Message(P + "SKIP the Quality Colors checks: run.sh --with-mod <its folder> loads it");
+            }
+            else
+            {
+                QualityColorsChecks(missingArm, bob);
+            }
             string debugTip = Strip(missingArm.GetTooltip(bob, true));
             string debug = Strip(missingArm.DebugString()).TrimEndNewlines().TrimEnd();
             Check(debugTip.Contains("Cause: Vex (") && (debug.NullOrEmpty() || debugTip.EndsWith(debug, StringComparison.Ordinal)),
@@ -500,6 +510,49 @@ namespace OWTest
 
             // The colony is saved, with what load must find again.
             SaveColony(map);
+        }
+
+        // Quality Colors (Continued), which colors the game's labels for item quality.
+        private const string QualityColorsId = "DawnsGlow.qualcolor";
+
+        /// <summary>
+        /// With Quality Colors loaded: the tooltip keeps the color it gives the rifle's quality, and follows when the color
+        /// changes while the game runs, as it does from that mod's settings.
+        /// </summary>
+        private void QualityColorsChecks(Hediff wound, Pawn pawn)
+        {
+            string good = QualityCategory.Good.GetLabel();
+            Check(good.Contains("<color=#") && Strip(good) == "good", "Quality Colors is loaded and colors the game's quality labels", good);
+            string tip = wound.GetTooltip(pawn, false);
+            Check(tip.Contains("assault rifle (" + good + ")"), "the missing arm's tooltip keeps Quality Colors' color for the rifle's quality", tip);
+
+            // Its colors, as its settings page changes them: the label takes the new color at once. They are in its Mod
+            // class's static `Settings`, found by the mod's `packageId`, as the class's namespace differs between its builds.
+            Mod handle = LoadedModManager.ModHandles.FirstOrDefault(m =>
+                string.Equals(m.Content?.PackageIdPlayerFacing, QualityColorsId, StringComparison.OrdinalIgnoreCase));
+            object settings = handle?.GetType().GetField("Settings")?.GetValue(null);
+            var colors = settings?.GetType().GetField("Colors")?.GetValue(settings) as Dictionary<QualityCategory, Color>;
+            if (!Check(colors != null && colors.ContainsKey(QualityCategory.Good), "Quality Colors' colors can be read, to change one",
+                handle == null ? "no Mod class" : settings == null ? "no settings in " + handle.GetType().FullName : "no colors"))
+            {
+                return;
+            }
+            Color old = colors[QualityCategory.Good];
+            try
+            {
+                colors[QualityCategory.Good] = new Color(1f, 0f, 1f);
+                string changed = QualityCategory.Good.GetLabel();
+                tip = wound.GetTooltip(pawn, false);
+                Check(changed.IndexOf("#FF00FF", StringComparison.OrdinalIgnoreCase) >= 0 && tip.Contains("assault rifle (" + changed + ")")
+                    && !tip.Contains(good),
+                    "with that color changed while the game runs, the tooltip takes the new one at once", tip);
+            }
+            finally
+            {
+                colors[QualityCategory.Good] = old;
+            }
+            tip = wound.GetTooltip(pawn, false);
+            Check(tip.Contains("assault rifle (" + good + ")"), "and with it changed back, the old one", tip);
         }
 
         private void PreExistingChecks(Faction enemy)
@@ -800,8 +853,9 @@ namespace OWTest
                 string.Join(" / ", SettingsWindow.LastPreview));
             string cause = SettingsWindow.LastPreviewCause;
             Check(Strip(cause) == "Cause: Vex (mercenary gunner, Red Fang Band), with assault rifle (good)" && cause.Contains(Named("Vex") + " (")
+                && cause.Contains("assault rifle (" + QualityCategory.Good.GetLabel() + ")")
                 && SettingsWindow.LastPreview[0].Contains(Timed("1 year, 2 quadrums")) && SettingsWindow.LastPreview[1].Contains(Timed("just now")),
-                "the preview's older wound has its cause, with the name and the times in the game's colors", cause + " / " + string.Join(" / ", SettingsWindow.LastPreview));
+                "the preview's older wound has its cause, with the name and the times in the game's colors, and the quality as the game labels it", cause + " / " + string.Join(" / ", SettingsWindow.LastPreview));
         }
 
         private sealed class PageClick
