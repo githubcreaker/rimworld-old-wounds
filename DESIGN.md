@@ -258,6 +258,7 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Visible `Hediff_Injury`, temporary or permanent | Implants, prosthetics, psylinks, mechlinks: not wounds |
 | Visible top-level `Hediff_MissingPart` | Diseases, drugs, pregnancy (a Same Room Lovin' pregnancy must stay out) |
 | `VacuumBurn`, explicitly, though it can't scar | Any hediff while it is not `Visible` (section 4.6) |
+| | Other conditions, even with a battle log sentence: a psychic shock lance's `CompTargetEffect_PsychicShock` writes one on the psychic shock it adds. They keep vanilla's tooltip, which shows the sentence only while the log keeps the entry |
 
 ### 4.5 Display
 
@@ -514,6 +515,7 @@ shows. So there is no other way to do either. Everything else differs:
 | Cause shown | The game's battle log sentence, where the game wrote one | Its own record, taken as each wound is added, for combat, operations and exposure; the game's sentence where it exists |
 | Kept in the save | Nothing of its own | A cause in each wound's save data |
 | Time | How long ago | The date, age and place, recorded when the wound happens; for wounds saved before the mod, how long the game has had them |
+| Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | Wounds only: injuries, scars and missing parts (section 4.4). Other conditions keep vanilla's tooltip, which drops the sentence with the log entry |
 
 ## 8. Name
 
