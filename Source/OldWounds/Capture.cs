@@ -39,7 +39,9 @@ namespace OldWounds
         /// <summary>
         /// Whether a condition of this def can be hidden, as the game decides it: a stage that doesn't make it visible, a
         /// class that overrides <see cref="Hediff.Visible"/> beyond <see cref="HediffWithComps"/>, or a comp that
-        /// overrides <see cref="HediffComp.CompDisallowVisible"/>. None of the game's conditions with a sentence can.
+        /// overrides <see cref="HediffComp.CompDisallowVisible"/>. None of the game's conditions with a sentence can. Read
+        /// from the def, once: a comp that hides a condition added to it at runtime, a def another mod changes after this
+        /// first reads it, or a patch on Visible is not seen (DESIGN.md, section 4.6, item 6).
         /// </summary>
         private static bool CanBeHidden(HediffDef def)
         {

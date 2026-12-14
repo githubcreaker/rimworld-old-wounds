@@ -1093,7 +1093,8 @@ namespace OWTest
                 withheld = null;
             }
             string after = Tip(cut, ivy);
-            Check(after.Contains("Cause: Zed (") || after.Contains("just now"), "Zed's cut shows its cause again once the prefix is gone", after);
+            Check(CountOf(after, "Cause:") == 1 && after.Contains("Cause: Zed (") && after.Contains("just now"),
+                "Zed's cut shows its cause and date again once the prefix is gone", after);
         }
 
         /// <summary>The test prefix: replaces the chosen condition's tooltip and skips the game's method, as another mod could.</summary>

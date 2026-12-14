@@ -104,6 +104,6 @@ Old Wounds was inspired by Tixiv's [Who shot my leg off?](https://steamcommunity
 
 Old Wounds is a separate mod, written from scratch, and contains none of that mod's code, whose source isn't published.
 
-The two mods do exactly two things the same way, because any mod that shows a wound's cause and age has to: they read the battle log's sentence that the game stores on each wound (`combatLogText`) and the time at which the game added the wound (`tickAdded`). Everything else is Old Wounds' own: recording each cause as the wound happens, keeping it in the save, and the tooltip. Both keep the game's sentence showing on any condition that has one, wound or not; Old Wounds records a cause of its own only for wounds. [DESIGN.md](DESIGN.md#7-relation-to-who-shot-my-leg-off) compares the two.
+The two mods do exactly two things the same way, because any mod that shows a wound's cause and age has to: they read the battle log's sentence that the game stores on each wound (`combatLogText`) and the time at which the game added the wound (`tickAdded`). Everything else is Old Wounds' own: recording each cause as the wound happens, keeping it in the save, and the tooltip. Both keep the game's sentence showing on conditions that aren't wounds, though Old Wounds leaves out a condition of a kind that can be hidden, which that mod still shows. Old Wounds records a cause of its own only for wounds. [DESIGN.md](DESIGN.md#7-relation-to-who-shot-my-leg-off) compares the two.
 
 Uses [Harmony](https://github.com/pardeike/Harmony) by Andreas Pardeike.

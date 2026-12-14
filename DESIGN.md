@@ -408,8 +408,12 @@ mod must not weaken that.
    (4.5): no stage with `becomeVisible` false, a class whose `Visible` is
    `Hediff`'s or `HediffWithComps`', and no comp overriding
    `CompDisallowVisible`. None of vanilla's conditions with a sentence can
-   be hidden. A mod that hides a condition by patching `Visible` is not
-   detected.
+   be hidden. The rule reads the def, once per def, so three ways another
+   mod could hide a condition are not detected: patching `Visible`, adding
+   a comp that hides it to the condition at runtime rather than to its
+   def, and changing the def's stages or comps after Old Wounds first read
+   them. No mod known does any of them; they are left until one is
+   reported, as covering them would take more than a display-only rule.
 
 Tests for these run in the Anomaly-only and all-expansions configurations
 (section 6).
@@ -549,7 +553,7 @@ shows. So there is no other way to do either. Everything else differs:
 | Cause shown | The game's battle log sentence, where the game wrote one | Its own record, taken as each wound is added, for combat, operations and exposure; the game's sentence where it exists |
 | Kept in the save | Nothing of its own | A cause in each wound's save data |
 | Time | How long ago | The date, age and place, recorded when the wound happens; for wounds saved before the mod, how long the game has had them |
-| Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | The same for the sentence; a cause of its own only for wounds: injuries, scars and missing parts (sections 4.4 and 4.5) |
+| Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | The same for the sentence, except a condition of a kind that can be hidden (4.6, item 6); a cause of its own only for wounds: injuries, scars and missing parts (sections 4.4 and 4.5) |
 
 ## 8. Name
 
@@ -645,7 +649,7 @@ reproduced these in the game. Each was checked against the build since.
 | The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
 | A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
 | A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): any visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved. Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. A porcupine quill, which only surgery removes, could get a cause of its own: **open**, phase 2. |
-| A condition that was hidden when its sentence was written reveals it once it shows (a later review; another mod's condition) | **Fixed** (4.6, item 6): only a condition whose def can never be hidden gets the game's sentence, with nothing saved. Tested with a test def whose first stage is hidden. |
+| A condition that was hidden when its sentence was written reveals it once it shows (a later review; another mod's condition) | **Fixed** (4.6, item 6): only a condition whose def can never be hidden gets the game's sentence, with nothing saved, so "Who shot my leg off?" shows the sentence on some conditions Old Wounds doesn't. Tested with a test def whose first stage is hidden. A comp that hides it added at runtime, a def changed after it was first read, or a patch on `Visible` is not detected: **known**, until a mod that does one is reported. |
 | Another mod's tooltip prefix that skips the game's method has its text added to (a later review) | **Fixed** (4.5): the postfix takes `__runOriginal`, and leaves an empty tooltip alone. Tested with a prefix replacing and emptying a wound's and a psychic shock's tooltips. |
 | A sentence of spaces only gives an empty cause line (a later review) | **Fixed** (4.5): it counts as none. |
 | The README's example isn't what a logged wound shows | **Fixed:** the README says when the mod's own line shows. |
