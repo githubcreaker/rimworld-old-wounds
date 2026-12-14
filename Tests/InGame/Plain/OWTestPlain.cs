@@ -72,17 +72,19 @@ namespace OWTest
             string loaded = File.ReadAllText(GenFilePaths.FilePathForSavedGame(SaveName));
             Check(loaded.Contains("<oldWounds>"), "the colony loaded was saved with Old Wounds' causes");
             Check(Find.CurrentMap.mapPawns.AllPawns.Any(p => (p.Name as NameTriple)?.Last == "Testwound"), "the test pawns are in the loaded colony");
-            // Saved without this component, so that the harness can load the colony with no error about a missing class.
+            // Saved without the loader's components, this one and the benchmark's, which the game adds to every game, so
+            // that the harness can load the colony with no error about a missing class.
             List<GameComponent> components = Current.Game.components;
-            int index = components.IndexOf(this);
-            components.RemoveAt(index);
+            List<GameComponent> all = components.ToList();
+            components.RemoveAll(c => c.GetType().Assembly == typeof(OWPlainComponent).Assembly);
             try
             {
                 GameDataSaveLoader.SaveGame(RemovedSaveName);
             }
             finally
             {
-                components.Insert(index, this);
+                components.Clear();
+                components.AddRange(all);
             }
             string path = GenFilePaths.FilePathForSavedGame(RemovedSaveName);
             if (!Check(File.Exists(path), "the colony is saved again"))
@@ -92,7 +94,7 @@ namespace OWTest
             string saved = File.ReadAllText(path);
             Check(!saved.Contains("<oldWounds>"), "the new save has none of Old Wounds' causes");
             Check(saved.Contains("Testwound"), "the new save has the test pawns");
-            Check(!saved.Contains("OWTest.OWPlainComponent"), "the new save names no class of the loader");
+            Check(!saved.Contains("Class=\"OWTest."), "the new save names no class of the loader");
         }
 
         private bool Check(bool ok, string what)

@@ -374,9 +374,18 @@ vanilla's fields at draw time:
   the mod keeps capturing but drops its own cause and elapsed lines where
   that mod already shows them. The 1.7 port (Workshop 3852896621) is
   unverified.
-- Cost is unmeasured. Capture runs on additions, not per tick, and the
-  eligibility check runs first. Measure additions, merges, allocations, save
-  size, load time and hover cost against a control.
+- **Cost**, measured with `Tests/InGame/run.sh --perf` (the tests'
+  [README](Tests/InGame/README.md#the-benchmark) has the method and the
+  figures): in a battle of 40 colonists against 80 raiders, 5,000 ticks, Old
+  Wounds' own code took about 40 ms of the battle's 12 s (0.3%), and 8 ms of a
+  0.8 s save. Capture runs on additions, about 8 µs for each of the battle's
+  1,009 hediff additions, and the eligibility check runs first. Most of the
+  time, though, is the exposure frames (action contexts, above), which every
+  pawn's cold, heat and terrain checks open every 60 ticks, battle or not:
+  under half a microsecond each, 77,000 of them. The 655 causes held 164 KB of
+  memory, about 250 bytes each, and 444 KB of a 19 MB save. The battle played
+  out the same with the mod and without. Load time and the tooltip's cost are
+  not measured.
 - RimWorld 1.7 runs on the Waylith engine and .NET 10. The build setup in
   `~/Developer/rimworld-same-room-lovin` (`net10.0`, references to
   `Assembly-CSharp`, `UnityStubs`, `Waylith` and Harmony's 1.7 `0Harmony.dll`)
@@ -525,7 +534,7 @@ stays gray.
 | Tooltip: add only missing details; keep log navigation | **Accepted.** Grouped-row clicks and the history view are moot without history. |
 | Explicit inclusion rule; `VacuumBurn`; pregnancy | **Accepted.** Implants are now excluded entirely. |
 | Harmony as a hard dependency; finalizers in the "no transpilers" claim | **Accepted.** |
-| "Negligible" cost is unmeasured | **Accepted.** |
+| "Negligible" cost is unmeasured | **Accepted**, and since measured: section 4.8. |
 | Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labeled as inferred. |
 | Run all 32 DLC configurations | **Replaced:** Core, all, and each expansion alone. |
 | Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. |

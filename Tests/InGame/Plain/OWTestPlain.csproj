@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     The in-game tests' loader without the mod (packageId owtest.plain): a small mod that names nothing from Old Wounds, so
-    the game can run it without Old Wounds or Harmony. It does nothing unless RimWorld is started with -owtest=remove.
+    the game can run it without Old Wounds or Harmony. It does nothing unless RimWorld is started with -owtest=remove, or
+    with one of the benchmark's scenarios (OWTestPerf.cs).
     Tests/InGame/run.sh builds it and installs it; see Tests/InGame/README.md. It is never shipped.
   -->
   <PropertyGroup>

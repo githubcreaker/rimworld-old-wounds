@@ -2,6 +2,7 @@
 # Runs Old Wounds' in-game tests: builds the mod and the two test mods, installs them and Harmony in RimWorld's Mods
 # folder, and starts RimWorld once per scenario in each expansion configuration. macOS only. See Tests/InGame/README.md.
 #   Tests/InGame/run.sh [--headless] [--with-mod DIR ...] [--config NAME ...]
+#   Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -42,6 +43,7 @@ builds_on() {
   case "$1" in
     load | remove) echo main ;;
     reinstall) echo remove ;;
+    perf-on-* | perf-off-* | perf-probe) echo perf-setup ;;
   esac
 }
 
@@ -54,6 +56,7 @@ usage() {
   cat <<EOF
 usage: Tests/InGame/run.sh [--headless] [--shots DIR] [--with-mod DIR ...] [--config NAME ...]
        Tests/InGame/run.sh --preview DIR [--mouse X,Y] [--config NAME]
+       Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
   --headless     start the game with no window
   --shots DIR    save screenshots of the settings page, from each configuration's main scenario, in DIR/<config>/
   --with-mod DIR also load the mod in folder DIR, such as a Workshop item, in every scenario; give it again for more.
@@ -62,6 +65,9 @@ usage: Tests/InGame/run.sh [--headless] [--shots DIR] [--with-mod DIR ...] [--co
   --preview DIR  instead of the tests, stage the scene for the Workshop preview and save a screenshot of it in
                  DIR/<config>/ (core unless --config names another); with --mouse, a second one with the mouse at X,Y
                  (in the first one's pixels, from its top left), to show a tooltip
+  --perf N       instead of the tests, the benchmark: one large battle, saved once, then played N times with Old Wounds
+                 and N times without, in turn, without the window (core unless --config names another). Its size comes
+                 from OW_PERF_COLONISTS (40), OW_PERF_RAIDERS (80) and OW_PERF_TICKS (5000)
   --config NAME  run only this configuration; give it again for more. NAME is core (no expansion), all, or one of:
                  $DLCS (that expansion alone). By default all seven run.
 EOF
@@ -76,6 +82,7 @@ preview=0
 mouse=
 configs=()
 extra_dirs=()
+perf_pairs=
 while [ $# -gt 0 ]; do
   case "$1" in
     --headless) window_arg=(-Headless) ;;
@@ -85,6 +92,11 @@ while [ $# -gt 0 ]; do
         preview=1
       fi
       shots_dir=$2
+      shift
+      ;;
+    --perf)
+      case "${2:-}" in [1-9] | [1-9][0-9]) ;; *) usage >&2; die "--perf needs how many times to play the battle each way, 1 to 99" ;; esac
+      perf_pairs=$2
       shift
       ;;
     --with-mod)
@@ -120,6 +132,34 @@ if [ "$preview" = 1 ]; then
   screen_width=1920 screen_height=1200
 elif [ -n "$mouse" ]; then
   die "--mouse goes with --preview"
+fi
+if [ -n "$perf_pairs" ]; then
+  [ "$preview" = 0 ] || die "--perf and --preview are separate runs"
+  [ -z "$shots_dir" ] || die "--perf draws nothing: leave out --shots"
+  [ ${#configs[@]} -le 1 ] || die "--perf takes one configuration"
+  [ ${#configs[@]} -eq 1 ] || configs=(core)
+  # Without the window: the battle is played within one frame, and drawing would only load the machine.
+  window_arg=(-Headless)
+  # The battle is saved once, then played with Old Wounds and without in turn, starting with each in alternate pairs,
+  # so that a machine getting busier or quieter weighs on both alike; then once more with Old Wounds' own code timed.
+  SCENARIOS=(perf-setup)
+  for ((i = 1; i <= perf_pairs; i++)); do
+    if [ $((i % 2)) = 1 ]; then
+      SCENARIOS+=("perf-on-$i" "perf-off-$i")
+    else
+      SCENARIOS+=("perf-off-$i" "perf-on-$i")
+    fi
+  done
+  SCENARIOS+=(perf-probe)
+  [ -n "${OW_TEST_TIMEOUT:-}" ] || TIMEOUT=900
+  perf_args=()
+  for v in COLONISTS RAIDERS TICKS; do
+    n=$(printenv "OW_PERF_$v" || true)
+    if [ -n "$n" ]; then
+      case "$n" in *[!0-9]* | 0*) die "OW_PERF_$v must be a positive number" ;; esac
+      perf_args+=("-owperf$(lower "$v")=$n")
+    fi
+  done
 fi
 if [ ${#configs[@]} -eq 0 ]; then
   read -r -a configs <<<"$ALL_CONFIGS"
@@ -352,6 +392,80 @@ config_dlcs() {
   esac
 }
 
+# The benchmark's results: each run's PERF line, with the game's peak memory from /usr/bin/time, as a table; the median
+# of each measure with Old Wounds and without, over the runs that played the same battle; and the probe run's timing of
+# Old Wounds' own code.
+perf_report() {
+  local config=$1 scenario log rss
+  {
+    for scenario in "${SCENARIOS[@]}"; do
+      case "$scenario" in perf-on-* | perf-off-* | perf-probe) ;; *) continue ;; esac
+      log="$RESULTS/$config-$scenario.log"
+      rss=$(LC_ALL=C awk '/maximum resident set size/ { print $1 }' "$RESULTS/stdout-$config-$scenario.txt" 2>/dev/null | tail -n 1)
+      LC_ALL=C grep -a -o -E '\[OWTEST\] PERF .*' "$log" 2>/dev/null | tail -n 1 | sed -E "s/\$/ peak_rss_mb=$(LC_ALL=C awk -v b="${rss:-0}" 'BEGIN { printf "%.1f", b / 1048576 }')/"
+      LC_ALL=C grep -a -o -E '\[OWTEST\] PROBE .*' "$log" 2>/dev/null || true
+    done
+  } | LC_ALL=C awk -v config="$config" '
+    # The median of a list of numbers; lo and hi get the smallest and the largest.
+    function median(list,   n, a, i, j, t) {
+      n = split(list, a, " "); if (n == 0) { lo = hi = 0; return 0 }
+      for (i = 1; i <= n; i++) for (j = i + 1; j <= n; j++) if (a[j] + 0 < a[i] + 0) { t = a[i]; a[i] = a[j]; a[j] = t }
+      lo = a[1]; hi = a[n]
+      return n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2
+    }
+    function range(from, to) { return sprintf("%.1f to %.1f", from, to) }
+    { sub(/^.*\[OWTEST\] /, ""); delete f; for (i = 2; i <= NF; i++) { k = index($i, "="); if (k) f[substr($i, 1, k - 1)] = substr($i, k + 1) } }
+    $1 == "PROBE" && $2 == "total" { for (k in f) total[k] = f[k]; next }
+    $1 == "PROBE" { probes[++np] = sprintf("    %-56s %8s calls %9.2f ms", f["method"], f["calls"], f["ms"]); next }
+    $1 == "PERF" {
+      n++; for (k in f) run[n, k] = f[k]
+      if (f["oldwounds"] != "probe") { b = f["battle"]; if (f["oldwounds"] == "on") on[b]++; else off[b]++ }
+    }
+    END {
+      if (!n) { print "\n  (no benchmark results)"; exit }
+      parts = split(run[1, "chunks_ms"], chunks, ","); chunk = parts ? run[1, "ticks"] / parts : 0
+      # The battle to compare on: the one played most often both ways.
+      for (b in on) if (b in off) { s = (on[b] < off[b] ? on[b] : off[b]) * 1000 + on[b] + off[b]; if (s > best) { best = s; chosen = b } }
+      for (i = 1; i <= n; i++) if (run[i, "battle"] == chosen) { split(run[i, "trace"], chosenTrace, ","); break }
+      split("wall_ms cpu_ms alloc_mb heap_start_mb heap_growth_mb heap_end_mb working_set_start_mb peak_rss_mb save_kb save_ms", keys, " ")
+      printf "\nBenchmark (%s): %s fighters, %s ticks\n", config, run[1, "fighters"], run[1, "ticks"]
+      printf "  %-10s %-5s %8s %8s %9s %8s %9s %8s %8s %8s %7s  %s\n", "run", "OW", "wall ms", "cpu ms", "alloc MB", "heap MB", "start MB", "peak MB", "causes", "held KB", "save KB", "battle"
+      for (i = 1; i <= n; i++) {
+        mode = run[i, "oldwounds"]; same = run[i, "battle"] == chosen; note = ""
+        if (!same && chosen != "") {
+          m = split(run[i, "trace"], trace, ","); for (j = 1; j <= m && trace[j] == chosenTrace[j]; j++) {}
+          note = j == 1 ? "  (another battle from the start)" : sprintf("  (another battle from tick %d to %d)", (j - 2) * chunk, (j - 1) * chunk)
+        }
+        printf "  %-10s %-5s %8s %8s %9s %8s %9s %8s %8s %8s %7s  %s%s\n", substr(run[i, "scenario"], 6), mode, run[i, "wall_ms"], run[i, "cpu_ms"],
+          run[i, "alloc_mb"], run[i, "heap_end_mb"], run[i, "working_set_start_mb"], run[i, "peak_rss_mb"], run[i, "causes"], run[i, "causes_kb"],
+          run[i, "save_kb"], run[i, "battle"], note
+        if (!same || mode == "probe") { if (mode != "probe") left++; continue }
+        for (k = 1; k <= 10; k++) values[mode, keys[k]] = values[mode, keys[k]] " " run[i, keys[k]]
+        count[mode]++
+        if (mode == "on") { causes = run[i, "causes"]; held = run[i, "causes_kb"]; insave = run[i, "save_causes_kb"] }
+      }
+      if (chosen == "") print "\n  No battle was played both with Old Wounds and without: nothing to compare."
+      else {
+      printf "\n  Medians of the %d runs with Old Wounds and %d without that played the same battle", count["on"], count["off"]
+      print left ? " (" left " that played another are left out):" : ":"
+      printf "  %-22s %12s %12s %21s  %-22s %s\n", "", "with OW", "without", "difference", "range with OW", "range without"
+      for (k = 1; k <= 10; k++) {
+        a = median(values["on", keys[k]]); ra = range(lo, hi); z = median(values["off", keys[k]]); rz = range(lo, hi)
+        share = ""; if (z != 0) share = sprintf(" (%+.1f%%)", 100 * (a - z) / z)
+        printf "  %-22s %12.1f %12.1f %+12.1f%-9s  %-22s %s\n", keys[k], a, z, a - z, share, ra, rz
+      }
+      printf "\n  Old Wounds kept %s causes, holding %s KB of memory and %s KB of the save.\n", causes, held, insave
+      }
+      if ("ticks_ms" in total) {
+        for (i = 1; i <= n; i++) if (run[i, "oldwounds"] == "probe") { pw = run[i, "wall_ms"]; ps = run[i, "save_ms"] }
+        printf "\n  Old Wounds\047 own code, timed in the probe run: %s ms of the battle\047s %s ms (%.2f%%), in %s calls,\n", total["ticks_ms"], pw,
+          pw ? 100 * total["ticks_ms"] / pw : 0, total["calls"]
+        printf "  about %s ms of it the timers\047 own; and %s ms of the save\047s %s ms. By patch method:\n", total["timer_cost_ms"], total["save_ms"], ps
+        for (i = 1; i <= np; i++) print probes[i]
+      }
+    }'
+}
+
 failed=0
 summary=()
 for config in "${configs[@]}"; do
@@ -381,12 +495,20 @@ for config in "${configs[@]}"; do
     case "$scenario" in
       # The colony main saved also holds the --with-mod mods' own data, which needs them and Harmony to load.
       remove) mods="${extras:+brrainz.harmony,$extras,}owtest.plain" ;;
+      # The benchmark: the same mods each way but Old Wounds, Harmony included.
+      perf-setup | perf-off-*) mods="brrainz.harmony${extras:+,$extras},owtest.plain" ;;
+      perf-on-* | perf-probe) mods="brrainz.harmony${extras:+,$extras},githubcreaker.OldWounds,owtest.plain" ;;
       *) mods="brrainz.harmony${extras:+,$extras},githubcreaker.OldWounds,owtest.harness" ;;
     esac
     write_mods_config "$dlcs" "$mods"
     # main starts a quick-test colony; the others start at the main menu, where a test mod loads the saved colony.
     start_arg=()
-    if [ "$scenario" = main ] || [ "$scenario" = preview ]; then
+    if [ -n "$perf_pairs" ]; then
+      start_arg=(${perf_args[@]+"${perf_args[@]}"})
+      if [ "$scenario" = perf-setup ]; then
+        start_arg+=(-quicktest)
+      fi
+    elif [ "$scenario" = main ] || [ "$scenario" = preview ]; then
       start_arg=(-quicktest)
       if [ -n "$shots_dir" ]; then
         mkdir -p "$shots_dir/$config"
@@ -400,8 +522,15 @@ for config in "${configs[@]}"; do
     set +e
     # -NoCrashDialog: a crash ends the game instead of waiting for someone to close a dialog. --foreground lets Ctrl-C
     # reach the game.
-    "$TIMEOUT_BIN" --foreground -k 10 "$TIMEOUT" "$GAME" ${start_arg[@]+"${start_arg[@]}"} -NoCrashDialog ${window_arg[@]+"${window_arg[@]}"} \
-      -savedatafolder="$SAVEDATA" -owtest="$scenario" -owtestrun="$run_id" >"$RESULTS/stdout-$config-$scenario.txt" 2>&1
+    # For the benchmark, /usr/bin/time -l gives the game's peak memory, the largest resident set of the processes it
+    # waits for.
+    measure=()
+    if [ -n "$perf_pairs" ]; then
+      measure=(/usr/bin/time -l)
+    fi
+    ${measure[@]+"${measure[@]}"} "$TIMEOUT_BIN" --foreground -k 10 "$TIMEOUT" "$GAME" ${start_arg[@]+"${start_arg[@]}"} -NoCrashDialog \
+      ${window_arg[@]+"${window_arg[@]}"} -savedatafolder="$SAVEDATA" -owtest="$scenario" -owtestrun="$run_id" \
+      >"$RESULTS/stdout-$config-$scenario.txt" 2>&1
     game_status=$?
     set -e
     cp "$LOG_DIR/Player.log" "$log_copy" 2>/dev/null || : >"$log_copy"
@@ -464,6 +593,9 @@ done
 echo
 echo "Summary:"
 printf '%s\n' ${summary[@]+"${summary[@]}"}
+if [ -n "$perf_pairs" ]; then
+  perf_report "${configs[0]}"
+fi
 echo
 echo "Logs: $RESULTS"
 exit "$failed"

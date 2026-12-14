@@ -37,6 +37,28 @@ Tests/InGame/run.sh --preview DIR --mouse 620,337
 uv run Tests/InGame/compose_preview.py DIR/core/preview-tooltip.png TITLE_FONT.ttf "Old Wounds/About/Preview.png"
 ```
 
+### The benchmark
+
+`--perf N` runs, instead of the tests, a large battle with Old Wounds and without, to measure what the mod costs in time and memory. It runs in `core` unless `--config` names another, without the window, and the loader (`Plain/OWTestPerf.cs`) does the work, so the same code runs both ways:
+
+1. `perf-setup` starts a quick-test colony without Old Wounds, adds 40 colonists, drafted, with guns, on the open field nearest the map's center, and 80 pirates about 45 cells off, with orders to assault and never to flee, kidnap or steal. It saves that as the battle.
+2. `perf-on-1`, `perf-off-1` and so on load the battle, paused, and play 5,000 ticks of it within one frame, from one random seed, `N` times with Old Wounds and `N` times without, in turn. Harmony is loaded both ways, so only Old Wounds differs. Each run measures the time the ticks take, the process's CPU time, the bytes allocated and the managed heap before and after. It counts the dead, the downed and the wounds, to compare the battles. With Old Wounds it also counts the causes recorded, and measures the memory they alone hold by releasing every one and collecting. It then saves the colony and measures the save's size and the time it took, and how much of the save is the causes. `/usr/bin/time` gives the game's peak memory.
+3. `perf-probe` plays the battle once more with Old Wounds, each of its patch methods wrapped in a timer, for the time that is Old Wounds' own. It measures what the timers themselves cost too.
+
+```bash
+Tests/InGame/run.sh --perf 5
+```
+
+`OW_PERF_COLONISTS`, `OW_PERF_RAIDERS` and `OW_PERF_TICKS` change the battle's size. At the end, `run.sh` gives a table of the runs, the median of each measure both ways, the causes' memory and the probe's timings.
+
+Old Wounds draws no random numbers, so with the same seed both ways usually play the same battle, to the last wound. The game itself sometimes plays another, without Old Wounds as well as with it, so the medians count only the runs that played the battle played most often both ways. The table marks the others, with the stretch of ticks where they parted. The quick-test map is new each time, so each `--perf` run has a battle of its own: compare runs within one, not across.
+
+Results on 2026-12-14, on an M2 Mac with 24 GB, RimWorld 1.7.5028, five pairs and the probe: all ten timed runs played the same battle, 129 fighters, of whom 62 died and 19 were downed, with 841 wounds. The probe run played another from between ticks 1,500 and 2,000, with 822 wounds, close enough for its timings.
+
+- **Time.** Old Wounds' own code took 43.7 ms of the probe run's 12.0 s of ticks (0.36%), over 81,741 calls; 4.2 ms of that is the timers' own. The exposure frames on the cold, heat and terrain checks took 34 ms of it, 12,811 calls each: every pawn on the map, animals too, every 60 ticks. Recording the battle's 1,009 hediff additions took 8.5 ms, and the merges 1 ms. The runs' medians differ by +1.8% in time and +5.6% in CPU time, well inside each mode's own spread: 10.8 to 11.9 s with the mod, 10.1 to 11.7 s without, and one run of 19.0 s while the Mac was busy. The comparison can't see a cost this small; the probe can.
+- **Memory.** After a full collection, the managed heap starts 0.9 MB larger with the mod loaded, out of 551 MB, and grows 0.6 MB more over the battle: 16.0 against 15.4 MB. The 655 causes alone hold 164 KB, about 250 bytes each. The game's memory, 1.1 to 1.4 GB, moves in steps of about 115 MB from run to run either way, so it shows nothing of the mod.
+- **The save.** It is 451 KB larger, 19.8 against 19.3 MB (+2.3%), 444 KB of it the causes, about 690 bytes each. Old Wounds' part of saving took 8 ms of 0.8 s.
+
 The script prints every check, then `PASSED` or `FAILED` for each scenario, and at the end a summary. It exits with 1 if any failed. A scenario passes only when the game's log is from that launch, the game quit by itself with status 0, the harness logged `RESULT PASS` after at least one check, and the log has no `ERROR`, `FATAL` or `CRITICAL` record after the game logged its command line. Each scenario's log is kept in `$TMPDIR/oldwounds-ingame-tests/results/<configuration>-<scenario>.log`.
 
 ## Scenarios
@@ -59,4 +81,4 @@ The tests don't yet cover frostbite, heat burns or vacuum burns, whose frames wo
 - `Player.log` and `Player-prev.log` are backed up and put back afterward.
 - The game runs with a throwaway save-data folder (`-savedatafolder`), so your saves, mod list, settings and options aren't touched. Its `ModsConfig.xml` lists the configuration's expansions and the scenario's mods, and `Prefs.xml` gives a window, no sound and dev mode.
 
-Environment variables: `RIMWORLD_DIR`, `LOG_DIR` and `HARMONY_DIR` for other install places, `OW_TEST_DIR` for the work folder, `OW_TEST_TIMEOUT` (seconds per launch, default 300). Ctrl-C stops the game and the run, and puts everything back.
+Environment variables: `RIMWORLD_DIR`, `LOG_DIR` and `HARMONY_DIR` for other install places, `OW_TEST_DIR` for the work folder, `OW_TEST_TIMEOUT` (seconds per launch, default 300, or 900 with `--perf`), and the benchmark's `OW_PERF_*`. Ctrl-C stops the game and the run, and puts everything back.
