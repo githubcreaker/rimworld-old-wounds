@@ -248,7 +248,7 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Found wounded | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
 | Disease part loss | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
 | Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. Nothing of the implant or its source (section 4.6) | contextual |
-| Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it: "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's | contextual; the attacker observed |
+| Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it that is a source of consciousness, as the game picks the brain (`BodyPartTagDefOf.ConsciousnessSource`, whatever a race calls the part): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's, and so does any other part another mod removes during the check | contextual; the attacker observed |
 | Fallback | "not recorded (<damage type>)", plus a dev-mode log naming the call site once per site, except for hidden hediffs | unrecorded |
 
 #### What gets a cause
@@ -607,6 +607,7 @@ reproduced these in the game. Each was checked against the build since.
 | A later merged injury's weapon is left out | **Fixed** (4.5). Tested with three later burns: another weapon, a weapon with no attacker, and the label's own. |
 | A renamed pawn's pre-existing wound keeps the old name | **Fixed** (4.5). Tested within one tick. |
 | The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
+| A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
 | The README's example isn't what a logged wound shows | **Fixed:** the README says when the mod's own line shows. |
 | Source fields the game sets late don't rebuild a cause | **Kept.** Vanilla's own label shows them (4.5). |
 | A wound with no known place is dated at longitude 0 | **Open**, minor: only a pawn with no world tile. |

@@ -209,8 +209,8 @@ namespace OldWounds
 
         /// <summary>
         /// The game's check whether a pawn is downed or dead. A pawn that can't die otherwise, as a deathless one, may
-        /// lose its brain here as it is downed: the missing part's cause is the downing, and its attacker what downed
-        /// them. Only a pawn not yet downed can get there.
+        /// lose its brain here as it is downed: the missing brain's cause is the downing, and its attacker what downed
+        /// them. Only a pawn not yet downed can get there; nothing else added here gets the frame (ActionContexts.TryFind).
         /// </summary>
         [HarmonyPatch(typeof(Pawn_HealthTracker), nameof(Pawn_HealthTracker.CheckForStateChange))]
         private static class Pawn_HealthTracker_CheckForStateChange

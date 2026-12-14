@@ -1,4 +1,5 @@
 using System;
+using RimWorld;
 using Verse;
 
 namespace OldWounds
@@ -65,14 +66,16 @@ namespace OldWounds
 
         /// <summary>
         /// The innermost frame for this pawn that applies to this wound, if any. A <see cref="WoundContext.Downed"/>
-        /// frame applies only to a missing part, which the game adds there in place of a death; anything else added
-        /// while the game checks whether the pawn is downed belongs to the frame around it.
+        /// frame applies only to the brain going missing, which the game does there in place of a death: a missing part
+        /// that is a source of consciousness, as the game picks the brain, whatever a race calls it. Anything else added
+        /// while the game checks whether the pawn is downed, as a part another mod removes then, belongs to the frame
+        /// around it.
         /// </summary>
         internal static bool TryFind(Pawn patient, Hediff hediff, out Frame frame)
         {
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || hediff is Hediff_MissingPart))
+                if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff)))
                 {
                     frame = stack[i];
                     return true;
@@ -81,6 +84,9 @@ namespace OldWounds
             frame = default;
             return false;
         }
+
+        private static bool IsBrainLost(Hediff hediff) =>
+            hediff is Hediff_MissingPart && hediff.Part?.def.tags?.Contains(BodyPartTagDefOf.ConsciousnessSource) == true;
 
         /// <summary>The label of the innermost operation under way on this patient, or null for none.</summary>
         internal static string Operation(Pawn patient)

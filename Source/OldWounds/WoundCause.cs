@@ -37,8 +37,8 @@ namespace OldWounds
         /// <summary>A metalhorror bursting out of its host (Anomaly), during an operation or not.</summary>
         Emergence,
         /// <summary>
-        /// A part the game destroyed as the pawn was downed, as it destroys the brain of a pawn that can't die
-        /// otherwise. The attacker fields say what downed them.
+        /// The brain the game destroyed as the pawn was downed, as it does to a pawn that can't die otherwise. The
+        /// attacker fields say what downed them.
         /// </summary>
         Downed,
     }

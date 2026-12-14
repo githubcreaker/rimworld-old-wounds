@@ -537,6 +537,9 @@ namespace OWTest
             // Biotech: a deathless raider's brain, destroyed as Zed downs him.
             DownedChecks(map, enemy, zed, rifle);
 
+            // A part another mod removes while the game checks whether a pawn is downed.
+            ArmInDowningCheck(map, zed);
+
             // The time line's settings, on plain values and on Cal's merged burn.
             SettingsChecks(map, place);
 
@@ -929,6 +932,54 @@ namespace OWTest
             Check(Cause(legLost) is WoundCause lc && lc.Evidence == Evidence.Observed && lc.Attacker == "Zed",
                 "the leg Zed shot off is still his hit", legLost != null ? Describe(legLost) : "no missing leg");
             Check(ActionContexts.Depth == 0, "no action frame is left open after the downing");
+        }
+
+        /// <summary>
+        /// A part another mod removes while the game checks whether a pawn is downed, as a test patch does here: only the
+        /// brain is lost as a pawn is downed, so the arm is the hit it came with, Zed's.
+        /// </summary>
+        private void ArmInDowningCheck(Map map, Pawn zed)
+        {
+            Pawn gil = MakeColonist("Gil", map);
+            BodyPartRecord arm = PartNamed(gil, "Arm");
+            Harmony harmony = new Harmony("owtest.arm");
+            System.Reflection.MethodInfo original = AccessTools.Method(typeof(Pawn_HealthTracker), nameof(Pawn_HealthTracker.CheckForStateChange));
+            armTarget = gil;
+            armPart = arm;
+            armDamage = Plain(DamageDefOf.Cut, 5f, zed, arm);
+            try
+            {
+                harmony.Patch(original, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(RemoveArm))));
+                gil.health.CheckForStateChange(null, null);
+            }
+            finally
+            {
+                harmony.Unpatch(original, HarmonyPatchType.Postfix, harmony.Id);
+                armTarget = null;
+            }
+            Hediff_MissingPart lost = MissingPart(gil, arm);
+            WoundCause cause = Cause(lost);
+            string tip = lost != null ? Tip(lost, gil) : "";
+            Check(lost != null && !gil.Downed && cause != null && cause.Evidence == Evidence.Observed && cause.Context == WoundContext.None
+                && cause.Attacker == "Zed" && !tip.Contains("destroyed when") && !tip.Contains("Downed by"),
+                "an arm another mod removes while the game checks whether Gil is downed is Zed's cut, not lost as he was downed",
+                lost != null ? Describe(lost) + "\n" + tip : "no missing arm");
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the arm");
+        }
+
+        private static Pawn armTarget;
+        private static BodyPartRecord armPart;
+        private static DamageInfo armDamage;
+
+        /// <summary>The test patch: removes the arm once, from inside the game's check, as another mod could.</summary>
+        private static void RemoveArm(Pawn ___pawn)
+        {
+            if (___pawn == null || ___pawn != armTarget)
+            {
+                return;
+            }
+            armTarget = null;
+            ___pawn.health.AddHediff(HediffDefOf.MissingBodyPart, armPart, armDamage);
         }
 
         private void UnseenChecks(Faction enemy, Pawn victim)
