@@ -6,6 +6,7 @@
 	</authors>
 	<packageId>githubcreaker.OldWounds</packageId>
 	<modVersion>0.1.0</modVersion>
+	<url>https://github.com/githubcreaker/rimworld-old-wounds</url>
 	<supportedVersions>
 		<li>1.7</li>
 	</supportedVersions>
