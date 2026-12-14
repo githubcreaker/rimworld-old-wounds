@@ -18,6 +18,11 @@ namespace OldWounds
         /// marker keeps the display from falling back to the game's own fields, which could date the hidden onset.
         /// </summary>
         Hidden,
+        /// <summary>
+        /// The wound was there before the mod was, so nothing is known of its cause: the display falls back to the
+        /// game's own fields, as for a wound with no cause. Only later injuries merged into it are recorded.
+        /// </summary>
+        BeforeMod,
     }
 
     /// <summary>The action a wound happened during, where it wasn't plain damage.</summary>
@@ -29,6 +34,13 @@ namespace OldWounds
         Heat,
         BurningGround,
         Vacuum,
+        /// <summary>A metalhorror bursting out of its host (Anomaly), during an operation or not.</summary>
+        Emergence,
+        /// <summary>
+        /// A part the game destroyed as the pawn was downed, as it destroys the brain of a pawn that can't die
+        /// otherwise. The attacker fields say what downed them.
+        /// </summary>
+        Downed,
     }
 
     /// <summary>
@@ -72,7 +84,8 @@ namespace OldWounds
         internal string damageDef;
         internal string damageLabel;
 
-        // An operation: as the bill named it, who did it, and whether it failed.
+        // An operation: as the bill named it, who did it, and whether it failed. For an emergence, the operation it
+        // happened during.
         internal string operation;
         internal string doctor;
         internal bool failed;
@@ -124,6 +137,8 @@ namespace OldWounds
         public WoundCause Last => last;
 
         internal static WoundCause HiddenMarker() => new WoundCause { evidence = Evidence.Hidden };
+
+        internal static WoundCause BeforeModMarker() => new WoundCause { evidence = Evidence.BeforeMod };
 
         internal void AddMerge(WoundCause cause)
         {

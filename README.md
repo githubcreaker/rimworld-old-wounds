@@ -23,12 +23,14 @@ That cause line is the mod's own record. Most combat wounds also get a sentence 
 - **Operations:** the operation, the doctor, and whether it failed.
 - **Exposure:** extreme cold, extreme heat, burning ground (and which), or vacuum.
 - **Burns and other wounds that merge:** the first cause, and how many times later injuries made the wound worse, with the latest.
+- **A metalhorror's emergence** (Anomaly): "a metalhorror emerged", or "a metalhorror emerged during surgical inspection" when an inspection made it emerge. The inspection's own incision is still the operation's, and nothing tells of the infection.
+- **A brain destroyed as its owner was downed:** a raider who can't die otherwise, as a deathless one, loses the brain when the game rolls their death. The cause reads "brain destroyed when Joe was downed", then "Downed by:" and whoever downed them.
 - **Wounds a pawn arrived with:** "unknown, from before Vex was first seen", with no date.
 - **Anything else:** "not recorded", still with the date and place. In dev mode, the log names the code that added the wound, once for each place.
 
 A cause lasts as long as its wound. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it. Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see when it struck is "an unseen attacker", with nothing more about it.
 
-Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, isn't recorded yet.
+Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, is recorded under that, with its date: "Further damage: extreme heat", or "Further damage recorded 3 times, most recently from extreme heat".
 
 ## Settings
 

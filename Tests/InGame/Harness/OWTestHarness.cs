@@ -42,6 +42,8 @@ namespace OWTest
             "OldWounds.PreExisting", "OldWounds.Unrecorded", "OldWounds.UnrecordedDamage", "OldWounds.DateAndSince",
             "OldWounds.SinceAndDate", "OldWounds.Ago", "OldWounds.JustNow", "OldWounds.Age", "OldWounds.Place", "OldWounds.Separator",
             "OldWounds.MergedOnce", "OldWounds.MergedMany", "OldWounds.OnRecord", "OldWounds.LessThanAnHour",
+            "OldWounds.Emerged", "OldWounds.EmergedDuring", "OldWounds.LostWhenDowned", "OldWounds.DownedBy", "OldWounds.FurtherOnce",
+            "OldWounds.FurtherMany",
             "OldWounds.Settings.Intro", "OldWounds.Settings.Time", "OldWounds.Settings.Age", "OldWounds.Settings.Place",
             "OldWounds.Settings.DateAndSince", "OldWounds.Settings.SinceAndDate", "OldWounds.Settings.DateOnly",
             "OldWounds.Settings.SinceOnly", "OldWounds.Settings.MoveUp", "OldWounds.Settings.MoveDown", "OldWounds.Settings.Precision",
@@ -63,6 +65,7 @@ namespace OWTest
             (typeof(Bill_Medical), "Notify_IterationCompleted"), (typeof(SurgeryOutcome), "ApplyDamage"), (typeof(Recipe_Surgery), "CheckSurgeryFail"),
             (typeof(HediffGiver_Hypothermia), "OnIntervalPassed"), (typeof(HediffGiver_Heat), "OnIntervalPassed"),
             (typeof(HediffGiver_Terrain), "OnIntervalPassed"), (typeof(HediffGiver_VacuumBurn), "OnIntervalPassed"),
+            (typeof(Hediff_MetalhorrorImplant), "Emerge"), (typeof(Pawn_HealthTracker), "CheckForStateChange"),
         };
 
         private readonly bool active;
@@ -525,6 +528,15 @@ namespace OWTest
             // Anomaly: an attacker the player can't see stays unseen.
             UnseenChecks(enemy, dee);
 
+            // Wounds from before the mod, which later injuries merge into.
+            BeforeModChecks(map, vex, zed);
+
+            // Anomaly: a metalhorror's emergence, during a surgical inspection and not.
+            EmergenceChecks(map, mara);
+
+            // Biotech: a deathless raider's brain, destroyed as Zed downs him.
+            DownedChecks(map, enemy, zed, rifle);
+
             // The time line's settings, on plain values and on Cal's merged burn.
             SettingsChecks(map, place);
 
@@ -601,14 +613,25 @@ namespace OWTest
             ThingWithComps held = (ThingWithComps)ThingMaker.MakeThing(rifle);
             held.TryGetComp<CompQuality>()?.SetQuality(QualityCategory.Legendary, null);
             zed.equipment.AddEquipment(held);
+            Hediff shotArm = null;
             try
             {
                 cal.TakeDamage(Plain(DamageDefOf.Burn, 2f, zed, leg, rifle));
+                // A shot whose damage says its weapon's quality: the weapon in Zed's hands may not be the one that fired it.
+                BodyPartRecord arm = PartNamed(cal, "Arm");
+                DamageInfo said = new DamageInfo(DamageDefOf.Bullet, 1f, 0f, -1f, zed, arm, rifle, weaponQuality: QualityCategory.Excellent);
+                said.SetAllowDamagePropagation(false);
+                List<Hediff> calBefore = cal.health.hediffSet.hediffs.ToList();
+                cal.TakeDamage(said);
+                shotArm = cal.health.hediffSet.hediffs.FirstOrDefault(h => !calBefore.Contains(h) && h is Hediff_Injury);
             }
             finally
             {
                 zed.equipment.DestroyAllEquipment();
             }
+            Check(Cause(shotArm)?.quality == (int)QualityCategory.Excellent,
+                "a shot whose damage says the rifle is excellent records that, though the one in Zed's hands is legendary",
+                shotArm != null ? Describe(shotArm) : "no gunshot");
             WoundCause cause = Cause(burn);
             tip = Tip(burn, cal);
             Check(cause?.Last != null && cause.Last.WeaponDef == rifle.defName && cause.Last.quality == (int)QualityCategory.Legendary
@@ -619,8 +642,7 @@ namespace OWTest
             cal.TakeDamage(Plain(DamageDefOf.Burn, 2f, null, leg, revolver));
             tip = Tip(burn, cal);
             Check(cause?.Last != null && cause.Last.WeaponDef == revolver.defName && cause.Last.quality < 0
-                && tip.IndexOf("Made worse 2 times since, the last: revolver", StringComparison.OrdinalIgnoreCase) >= 0
-                && tip.IndexOf("revolver (", StringComparison.OrdinalIgnoreCase) < 0,
+                && tip.Contains("Made worse 2 times since, the last: revolver") && tip.IndexOf("revolver (", StringComparison.OrdinalIgnoreCase) < 0,
                 "a revolver's burn with no attacker reads as the revolver, with no quality", tip);
 
             // Zed again, with the launcher the label names: no need to name it.
@@ -666,11 +688,11 @@ namespace OWTest
             try
             {
                 giver.OnIntervalPassed(patient, null);
-                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, out ActionContexts.Frame frame) && frame.operation == "test operation",
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, out ActionContexts.Frame frame) && frame.operation == "test operation",
                     "the heat check inside an operation pushes and pops its own frame, and leaves the operation's", "depth " + ActionContexts.Depth);
                 harmony.Patch(original, prefix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(SkipOriginal))) { priority = Priority.First });
                 giver.OnIntervalPassed(patient, null);
-                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, out frame) && frame.operation == "test operation",
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, out frame) && frame.operation == "test operation",
                     "with another mod's prefix skipping the heat check, the operation's frame is still there", "depth " + ActionContexts.Depth);
             }
             finally
@@ -682,6 +704,9 @@ namespace OWTest
         }
 
         private static bool SkipOriginal() => false;
+
+        /// <summary>Logs the mod's lines of a tooltip, for a reader of the log to see how a kind of wound reads.</summary>
+        private static void Sample(string what, string tip) => Log.Message(P + "SAMPLE " + what + ":\n" + ModLines(tip));
 
         // The mod's lines of a tooltip: from its cause line on.
         private static string ModLines(string tip) => tip.IndexOf("Cause:", StringComparison.Ordinal) is int at && at >= 0 ? tip.Substring(at) : "";
@@ -720,6 +745,190 @@ namespace OWTest
                 Check(renamed.Contains("from before Renamed was first seen"), "renamed, in the same tick, the pawn has its new name there", renamed);
             }
             Find.WorldPawns.PassToWorld(old, PawnDiscardDecideMode.Discard);
+        }
+
+        /// <summary>
+        /// Wounds from before the mod: no cause, until a later injury merges into one. The wound then records that, and
+        /// only that, under what the game knows of the wound itself (DESIGN.md, section 4.7).
+        /// </summary>
+        private void BeforeModChecks(Map map, Pawn vex, Pawn zed)
+        {
+            Pawn fay = MakeColonist("Fay", map);
+            ThingDef launcher = ThingDef.Named("Gun_IncendiaryLauncher");
+            List<BodyPartRecord> legs = fay.RaceProps.body.AllParts.Where(p => p.def.defName == "Leg").ToList();
+            // A burn with no cause, as one in a save from before the mod.
+            Hediff_Injury burn = (Hediff_Injury)HediffMaker.MakeHediff(HediffDef.Named("Burn"), fay, legs[0]);
+            burn.Severity = 2f;
+            fay.health.AddHediff(burn, legs[0]);
+            WoundCauses.Remove(burn);
+            string tip = Tip(burn, fay);
+            Check(Cause(burn) == null && tip.Contains("Cause: not recorded") && tip.Contains("On record for"),
+                "a burn on Fay's leg from before the mod has no cause, and says how long the game has had it", tip);
+
+            // The heat burns the leg again: the burn merges in, and the wound records it.
+            int token = ActionContexts.Push(WoundContext.Heat, fay);
+            try
+            {
+                fay.TakeDamage(Plain(DamageDefOf.Burn, 1f, null, legs[0]));
+            }
+            finally
+            {
+                ActionContexts.PopTo(token);
+            }
+            WoundCause cause = Cause(burn);
+            tip = Tip(burn, fay);
+            Check(cause != null && cause.Evidence == Evidence.BeforeMod && cause.Tick < 0 && cause.Merges == 1 && cause.Last?.Context == WoundContext.Heat
+                && tip.Contains("Cause: not recorded") && tip.Contains("On record for") && tip.Contains("Further damage: extreme heat")
+                && HasTimeSince(tip) && !tip.Contains("Made worse"),
+                "a burn from the heat merges in: the wound still gives only how long the game has had it, then the heat's burn, dated", tip);
+
+            // Then Zed's: the count is of what the mod has seen.
+            fay.TakeDamage(Plain(DamageDefOf.Burn, 1f, zed, legs[0], launcher));
+            tip = Tip(burn, fay);
+            Check(cause?.Merges == 2 && tip.Contains("Further damage recorded 2 times, most recently from Zed ("),
+                "then Zed's: \"Further damage recorded 2 times, most recently from Zed\"", tip);
+            Sample("a wound from before the mod, burned twice since", tip);
+
+            // One with the game's battle log sentence keeps it as its cause, once the log has dropped the fight.
+            DamageWorker.DamageResult result = fay.TakeDamage(Plain(DamageDefOf.Burn, 2f, vex, legs[1], launcher));
+            BattleLogEntry_RangedImpact entry = new BattleLogEntry_RangedImpact(vex, fay, fay, launcher, launcher.Verbs[0].defaultProjectile, null);
+            Find.BattleLog.Add(entry);
+            result.AssociateWithLog(entry);
+            Hediff_Injury logged = fay.health.hediffSet.hediffs.OfType<Hediff_Injury>().FirstOrDefault(h => h.Part == legs[1]);
+            string sentence = logged != null ? Strip(logged.combatLogText) : null;
+            if (!Check(logged != null && !sentence.NullOrEmpty(), "a logged burn on Fay's other leg has the game's sentence", logged != null ? Describe(logged) : "no burn"))
+            {
+                return;
+            }
+            WoundCauses.Remove(logged);
+            logged.combatLogEntry = null;
+            token = ActionContexts.Push(WoundContext.Heat, fay);
+            try
+            {
+                fay.TakeDamage(Plain(DamageDefOf.Burn, 1f, null, legs[1]));
+            }
+            finally
+            {
+                ActionContexts.PopTo(token);
+            }
+            tip = Tip(logged, fay);
+            Check(Cause(logged)?.Evidence == Evidence.BeforeMod && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence)
+                && tip.Contains("Further damage: extreme heat"), "a burn from the heat merges into it, and the game's sentence is still its cause", tip);
+        }
+
+        /// <summary>
+        /// Anomaly: a metalhorror's emergence wounds its host with no attacker. During the surgical inspection that found
+        /// it, its wounds are the emergence's, and the inspection's own incision is the operation's (DESIGN.md, section
+        /// 4.6). Nothing tells of the infection itself.
+        /// </summary>
+        private void EmergenceChecks(Map map, Pawn doctor)
+        {
+            RecipeDef inspection = DefDatabase<RecipeDef>.GetNamedSilentFail("SurgicalInspection");
+            if (!ModsConfig.AnomalyActive || inspection == null)
+            {
+                Log.Message(P + "SKIP the emergence checks: they need Anomaly");
+                return;
+            }
+            string doctorName = ((NameTriple)doctor.Name).Nick;
+            Pawn gus = MakeColonist("Gus", map);
+            Hediff_MetalhorrorImplant implant = Infect(gus);
+            if (!Check(implant != null && Cause(implant) == null, "Gus carries a metalhorror, which has no cause"))
+            {
+                return;
+            }
+            // Found already, so the inspection makes it emerge.
+            implant.SetVisible();
+            List<Hediff> before = gus.health.hediffSet.hediffs.ToList();
+            Operate(gus, doctor, inspection, null, null);
+            List<Hediff> added = gus.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+            // The inspection's incision is a cut too, from its own kind of damage.
+            List<Hediff> emerged = added.Where(h => Cause(h)?.damageDef != DamageDefOf.SurgicalCut.defName).ToList();
+            Hediff incision = added.FirstOrDefault(h => Cause(h)?.damageDef == DamageDefOf.SurgicalCut.defName);
+            Check(implant.Emerging && emerged.Count > 0 && emerged.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Contextual
+                    && c.Context == WoundContext.Emergence && c.Operation == inspection.label && c.Doctor == null && c.Attacker == null),
+                "the metalhorror emerges during Gus's surgical inspection, and its wounds are the emergence's, not " + doctorName + "'s",
+                string.Join("; ", added.Select(Describe)));
+            string tip = emerged.Count > 0 ? Tip(emerged[0], gus) : "";
+            Check(tip.Contains("Cause: a metalhorror emerged during " + inspection.label) && !tip.Contains(doctorName) && HasTimeSince(tip),
+                "their tooltip says a metalhorror emerged during the inspection, dated, and doesn't name " + doctorName, tip);
+            Sample("a wound from a metalhorror's emergence during an inspection", tip);
+            tip = incision != null ? Tip(incision, gus) : "no incision";
+            Check(Cause(incision) is WoundCause ic && ic.Context == WoundContext.Operation && ic.Doctor == doctorName
+                && tip.Contains("Cause: operation by " + doctorName + ": " + inspection.label), "the inspection's own incision is still " + doctorName + "'s operation", tip);
+            // Not saved: a metalhorror would burst out of Gus once the game runs.
+            gus.health.RemoveHediff(implant);
+
+            // An emergence outside an operation.
+            Pawn hal = MakeColonist("Hal", map);
+            implant = Infect(hal);
+            if (!Check(implant != null, "Hal carries a metalhorror"))
+            {
+                return;
+            }
+            before = hal.health.hediffSet.hediffs.ToList();
+            implant.Emerge("test");
+            emerged = hal.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+            tip = emerged.Count > 0 ? Tip(emerged[0], hal) : "";
+            Check(emerged.Count > 0 && emerged.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Emergence && c.Operation == null)
+                && tip.Contains("Cause: a metalhorror emerged") && !tip.Contains("emerged during"),
+                "outside an operation, Hal's wounds say only that a metalhorror emerged", tip);
+            Sample("a wound from a metalhorror's emergence", tip);
+            hal.health.RemoveHediff(implant);
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the emergences");
+        }
+
+        private static Hediff_MetalhorrorImplant Infect(Pawn pawn)
+        {
+            MetalhorrorUtility.Infect(pawn);
+            return pawn.health.hediffSet.GetFirstHediff<Hediff_MetalhorrorImplant>();
+        }
+
+        /// <summary>
+        /// Biotech: a raider who can't die otherwise loses his brain as he is downed, if the game rolls his death. The
+        /// missing brain's cause is the downing, and what downed him; a part shot off is still the shot's.
+        /// </summary>
+        private void DownedChecks(Map map, Faction enemy, Pawn zed, ThingDef rifle)
+        {
+            if (!ModsConfig.BiotechActive || GeneDefOf.Deathless == null)
+            {
+                Log.Message(P + "SKIP the downed checks: they need Biotech");
+                return;
+            }
+            Pawn rook = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
+                canGeneratePawnRelations: false, forceNoGear: true));
+            rook.Name = new NameTriple("Rook", "Rook", LastName);
+            rook.health.Reset();
+            GenSpawn.Spawn(rook, CellFinder.RandomClosewalkCellNear(map.Center, map, 10), map);
+            rook.genes.AddGene(GeneDefOf.Deathless, xenogene: true);
+            rook.health.overrideDeathOnDownedChance = 1f;
+            List<BodyPartRecord> legs = rook.RaceProps.body.AllParts.Where(p => p.def.defName == "Leg").ToList();
+            foreach (BodyPartRecord leg in legs)
+            {
+                if (rook.Downed || rook.Dead)
+                {
+                    break;
+                }
+                float damage = rook.health.hediffSet.GetPartHealth(leg) + 2f * leg.def.GetMaxHealth(rook);
+                DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, zed, leg, rifle, weaponQuality: QualityCategory.Good);
+                shot.SetAllowDamagePropagation(false);
+                rook.TakeDamage(shot);
+            }
+            BodyPartRecord brain = rook.RaceProps.body.AllParts.First(p => p.def.tags.Contains(BodyPartTagDefOf.ConsciousnessSource));
+            Hediff_MissingPart lost = MissingPart(rook, brain);
+            WoundCause cause = Cause(lost);
+            Check(lost != null && cause != null && cause.Evidence == Evidence.Contextual && cause.Context == WoundContext.Downed && cause.Attacker == "Zed"
+                && cause.WeaponDef == rifle.defName && cause.quality == (int)QualityCategory.Good,
+                "Zed downs Rook, a deathless raider, and the game destroys his brain: the cause is the downing, by Zed",
+                "dead: " + rook.Dead + "; " + string.Join("; ", rook.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible).Select(Describe)));
+            string tip = lost != null ? Tip(lost, rook) : "";
+            string good = Strip(QualityCategory.Good.GetLabel());
+            Check(tip.Contains("Cause: " + brain.Label + " destroyed when Rook was downed") && tip.Contains("Downed by: Zed (")
+                && tip.Contains("), with assault rifle (" + good + ")") && HasTimeSince(tip), "its tooltip says so, then \"Downed by: Zed\", with the rifle, dated", tip);
+            Sample("a brain destroyed as its deathless owner was downed", tip);
+            Hediff_MissingPart legLost = MissingPart(rook, legs[0]);
+            Check(Cause(legLost) is WoundCause lc && lc.Evidence == Evidence.Observed && lc.Attacker == "Zed",
+                "the leg Zed shot off is still his hit", legLost != null ? Describe(legLost) : "no missing leg");
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the downing");
         }
 
         private void UnseenChecks(Faction enemy, Pawn victim)
@@ -1395,8 +1604,11 @@ namespace OWTest
             recipe.surgeryOutcomeEffect = outcome;
             try
             {
-                // Otherwise the game deletes the bill without applying it.
-                Check(recipe.Worker.GetPartsToApplyOn(patient, recipe).Contains(part), recipe.defName + " can be done on " + patient.LabelShort + "'s " + part.Label);
+                // Otherwise the game deletes the bill without applying it. An operation on no part, as an inspection, has none.
+                if (part != null)
+                {
+                    Check(recipe.Worker.GetPartsToApplyOn(patient, recipe).Contains(part), recipe.defName + " can be done on " + patient.LabelShort + "'s " + part.Label);
+                }
                 Bill_Medical bill = new Bill_Medical(recipe, null);
                 patient.BillStack.AddBill(bill);
                 bill.Part = part;
@@ -1443,7 +1655,10 @@ namespace OWTest
         private static List<string> Signatures(Map map)
         {
             List<string> lines = new List<string>();
-            foreach (Pawn pawn in TestPawns(map))
+            // The dead too, in their corpses, which the map's pawns leave out.
+            IEnumerable<Pawn> dead = map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>().Select(c => c.InnerPawn)
+                .Where(p => (p?.Name as NameTriple)?.Last == LastName);
+            foreach (Pawn pawn in TestPawns(map).Concat(dead))
             {
                 foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(h => h is Hediff_Injury || h is Hediff_MissingPart))
                 {

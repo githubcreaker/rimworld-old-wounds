@@ -25,6 +25,17 @@
 	<OldWounds.BurningGround>burning ground</OldWounds.BurningGround>
 	<OldWounds.Vacuum>exposure to vacuum</OldWounds.Vacuum>
 
+	<!-- A metalhorror bursting out of its host. {OPERATION} is the operation it emerged during, as the bill named it,
+	     such as "surgical inspection". -->
+	<OldWounds.Emerged>a metalhorror emerged</OldWounds.Emerged>
+	<OldWounds.EmergedDuring>a metalhorror emerged during {OPERATION}</OldWounds.EmergedDuring>
+
+	<!-- A part the game destroyed as the pawn was downed, as it destroys the brain of a pawn that can't die otherwise.
+	     {PART} is the part, such as "brain", and {PAWN} the pawn. The line after it says what downed them: {CAUSE} as an
+	     attacker above, such as "Vex (pirate gunner, Red Fang Band), with revolver (good)". -->
+	<OldWounds.LostWhenDowned>{PART} destroyed when {PAWN} was downed</OldWounds.LostWhenDowned>
+	<OldWounds.DownedBy>Downed by: {CAUSE}</OldWounds.DownedBy>
+
 	<!-- A wound the pawn already had when the game made them, as a raider's old scar. -->
 	<OldWounds.PreExisting>unknown, from before {PAWN} was first seen</OldWounds.PreExisting>
 	<!-- No cause was recorded; {DAMAGE} is the kind of damage, such as "burn", where it is known. -->
@@ -53,6 +64,10 @@
 	     OldWounds.LessThanAnHour. -->
 	<OldWounds.OnRecord>On record for {PERIOD}</OldWounds.OnRecord>
 	<OldWounds.LessThanAnHour>less than an hour</OldWounds.LessThanAnHour>
+	<!-- Later injuries merged into such a wound, as burns on one part merge, which the mod has seen. {CAUSE} as for
+	     OldWounds.MergedOnce. -->
+	<OldWounds.FurtherOnce>Further damage: {CAUSE}</OldWounds.FurtherOnce>
+	<OldWounds.FurtherMany>Further damage recorded {COUNT} times, most recently from {CAUSE}</OldWounds.FurtherMany>
 
 	<!-- The settings page, in Options > Mod options. -->
 	<OldWounds.Settings.Intro>Each wound's tooltip says, under its cause, when and where it happened. Choose what that line shows and in what order, and what to highlight. A change applies at once to every wound, including those already recorded.</OldWounds.Settings.Intro>

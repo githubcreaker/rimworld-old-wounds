@@ -41,15 +41,28 @@ namespace OldWounds
             // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one.
             if (WoundCauses.TakeMerge(hediff, out Hediff receiver))
             {
-                if (hediff.Visible && receiver.Visible && WoundCauses.TryGet(receiver, out WoundCause first) && first.evidence != Evidence.Hidden
-                    && set.hediffs.Contains(receiver))
+                if (!hediff.Visible || !receiver.Visible || !set.hediffs.Contains(receiver))
                 {
-                    WoundCause latest = Record(pawn, hediff, dinfo, report: false);
-                    if (latest.evidence != Evidence.PreExisting)
-                    {
-                        first.AddMerge(latest);
-                    }
+                    return;
                 }
+                bool known = WoundCauses.TryGet(receiver, out WoundCause first);
+                if (known && first.evidence == Evidence.Hidden)
+                {
+                    return;
+                }
+                WoundCause latest = Record(pawn, hediff, dinfo, report: false);
+                if (latest.evidence == Evidence.PreExisting)
+                {
+                    return;
+                }
+                // A wound from before the mod has no cause to add to: it gets one that knows nothing of the wound
+                // itself, only of what merges into it from now on (section 4.7).
+                if (!known)
+                {
+                    first = WoundCause.BeforeModMarker();
+                    WoundCauses.Set(receiver, first);
+                }
+                first.AddMerge(latest);
                 return;
             }
             // Not in the list after the call: rejected, or removed at once, as the injury that destroyed a part is,
@@ -108,7 +121,7 @@ namespace OldWounds
                 cause.damageLabel = dinfo.Value.Def?.label;
             }
             // The innermost action under way on this pawn wins over the damage it dealt, which names no attacker.
-            if (ActionContexts.TryFind(pawn, out ActionContexts.Frame frame))
+            if (ActionContexts.TryFind(pawn, hediff, out ActionContexts.Frame frame))
             {
                 cause.evidence = Evidence.Contextual;
                 cause.context = frame.context;
@@ -125,6 +138,17 @@ namespace OldWounds
                             TerrainDef terrain = pawn.Position.GetTerrain(pawn.Map);
                             cause.terrainDef = terrain?.defName;
                             cause.terrainLabel = terrain?.label;
+                        }
+                        break;
+                    case WoundContext.Emergence:
+                        // Only the operation's label: never the implant's source or anything else about the infection.
+                        cause.operation = frame.operation;
+                        break;
+                    case WoundContext.Downed:
+                        // The damage is what downed the pawn: its attacker and weapon, as for a hit.
+                        if (dinfo.HasValue)
+                        {
+                            Attribute(cause, dinfo.Value);
                         }
                         break;
                 }
@@ -210,17 +234,21 @@ namespace OldWounds
 
         /// <summary>
         /// The weapon's quality, or -1 for unknown. The damage carries it only where the game sets it, as for a
-        /// bullet's own hit but not for its extra damage, and says Normal otherwise; the weapon in the attacker's hands
-        /// says it for certain. So: that weapon's, if it is the one; else the damage's, unless Normal, which could be
-        /// either.
+        /// bullet's own hit but not for its extra damage, and says Normal otherwise. So: the damage's, unless Normal,
+        /// which could be unset; else that of the weapon in the attacker's hands, if it is the one. The damage's comes
+        /// first, as a mod may change the attacker's weapon between the shot and the hit.
         /// </summary>
         private static int Quality(Thing instigator, ThingDef weapon, DamageInfo dinfo)
         {
+            if (dinfo.WeaponQuality != QualityCategory.Normal)
+            {
+                return (int)dinfo.WeaponQuality;
+            }
             if (instigator is Pawn pawn && pawn.equipment?.Primary is ThingWithComps held && held.def == weapon && held.TryGetQuality(out QualityCategory quality))
             {
                 return (int)quality;
             }
-            return dinfo.WeaponQuality != QualityCategory.Normal ? (int)dinfo.WeaponQuality : -1;
+            return -1;
         }
 
         private static void Describe(WoundCause cause, Thing instigator)

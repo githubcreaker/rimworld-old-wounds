@@ -178,6 +178,62 @@ namespace OldWounds
             }
         }
 
+        /// <summary>
+        /// A metalhorror's emergence (Anomaly), which wounds its host with no attacker, perhaps during the surgical
+        /// inspection that found it: the wounds are the emergence's, not the operation's. The class is in the game
+        /// itself, so the patch applies without Anomaly.
+        /// </summary>
+        [HarmonyPatch(typeof(Hediff_MetalhorrorImplant), nameof(Hediff_MetalhorrorImplant.Emerge))]
+        private static class Hediff_MetalhorrorImplant_Emerge
+        {
+            private static void Prefix(Hediff_MetalhorrorImplant __instance, out int __state)
+            {
+                __state = 0;
+                try
+                {
+                    // Once emerging, the implant calls this again every interval, which does nothing.
+                    Pawn host = __instance.pawn;
+                    if (host != null && !__instance.Emerging)
+                    {
+                        __state = ActionContexts.Push(WoundContext.Emergence, host, operation: ActionContexts.Operation(host));
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("emergence", e);
+                }
+            }
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        /// <summary>
+        /// The game's check whether a pawn is downed or dead. A pawn that can't die otherwise, as a deathless one, may
+        /// lose its brain here as it is downed: the missing part's cause is the downing, and its attacker what downed
+        /// them. Only a pawn not yet downed can get there.
+        /// </summary>
+        [HarmonyPatch(typeof(Pawn_HealthTracker), nameof(Pawn_HealthTracker.CheckForStateChange))]
+        private static class Pawn_HealthTracker_CheckForStateChange
+        {
+            private static void Prefix(Pawn_HealthTracker __instance, Pawn ___pawn, out int __state)
+            {
+                __state = 0;
+                try
+                {
+                    if (___pawn != null && !__instance.Downed && !__instance.Dead)
+                    {
+                        __state = ActionContexts.Push(WoundContext.Downed, ___pawn);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("downing", e);
+                }
+            }
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
         /// <summary>Frostbite from the cold.</summary>
         [HarmonyPatch(typeof(HediffGiver_Hypothermia), nameof(HediffGiver_Hypothermia.OnIntervalPassed))]
         private static class HediffGiver_Hypothermia_OnIntervalPassed

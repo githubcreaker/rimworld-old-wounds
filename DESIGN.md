@@ -154,10 +154,11 @@ and a list view to read the result.
   faction. An attacker hidden from the player is "an unseen attacker", with
   no identity (section 4.6).
 - With what: weapon def name, with its quality only when known: from the
-  weapon in the attacker's hands, if it is that weapon, else from the
   `DamageInfo` unless it says Normal, which it says when nothing set it (a
-  bullet's extra damage doesn't); otherwise none; tool or body part used;
-  damage def.
+  bullet's extra damage doesn't), else from the weapon in the attacker's
+  hands, if it is that weapon; otherwise none. The damage's comes first, as a
+  mod may change the attacker's weapon between the shot and the hit; tool or
+  body part used; damage def.
 - A note: the operation, ritual or exposure.
 - For merged injuries: the first cause, the most recent one and a count.
 
@@ -175,7 +176,8 @@ damageResult)`, which every normal addition passes through. It reads the
 - If it merged, a postfix on `TryMergeWith` has noted the receiver. The
   receiver keeps its first cause and gains a contribution, unless either wound
   isn't `Visible` (section 4.6). A receiver with no cause, from before the
-  mod, gains nothing: the later hit is lost.
+  mod, gets one that knows nothing of the wound itself, only of the
+  contributions from then on (section 4.7).
 - If the addition was rejected, nothing is kept.
 
 The "shot off" case needs no special handling this way. In one call,
@@ -245,7 +247,8 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Rituals | `JobDriver_Blind.Blind` and `JobDriver_Scarify.Scarify`, which run inside a toil: the doer comes from the executing job driver. If the job can't be matched, the performer is unknown. | contextual |
 | Found wounded | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
 | Disease part loss | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
-| Brain lost on death | `CheckForStateChange` adds a missing brain with the original `DamageInfo`; shown as a consequence of that damage, not a brain hit | observed |
+| Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. Nothing of the implant or its source (section 4.6) | contextual |
+| Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it: "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's | contextual; the attacker observed |
 | Fallback | "not recorded (<damage type>)", plus a dev-mode log naming the call site once per site, except for hidden hediffs | unrecorded |
 
 #### What gets a cause
@@ -275,17 +278,22 @@ ritual inside a job) wins over a broad outer one (a bill).
    later injury merged into it can. With no attacker, the weapon is the cause.
    With the debug view on, the block goes before vanilla's debug text.
    Pre-existing and unrecorded causes say so: "unknown, from before Mara was
-   first seen" (the pawn's name as it is now), "not recorded". The display
-   also reads vanilla's fields at draw time, so values set after the addition
-   (a metalhorror's emergence fills the source fields after the damage
-   returns) still show. It never parses translated text and never changes
-   `GetCombatLogInfo`, which also drives log navigation. Immutable fragments
-   are cached per cause. The whole block is kept too, for the last 16 wounds
-   shown (the health tab shows a tooltip for each wound in a row), until the
-   tick, the game's cause line, the cause or its merges, the language, a
-   quality label, the patient's name or the settings change: the game asks for
-   a tooltip's text several times a frame, so the elapsed time is recomputed
-   once a frame while the game runs, and not at all while it's paused.
+   first seen" (the pawn's name as it is now), "not recorded". A brain lost as
+   its owner was downed says what downed them on a line of its own: "Downed
+   by: Vex (pirate gunner, Red Fang Band), with revolver (good)". The lines
+   put names and labels in as they are, where the game's formatting would
+   capitalize what follows a colon ("Further damage: Extreme heat"). The
+   display also reads vanilla's fields at draw time, so values set after the
+   addition (a metalhorror's emergence fills the source fields after the
+   damage returns) still show. It never parses translated text and never
+   changes `GetCombatLogInfo`, which also drives log navigation. Immutable
+   fragments are cached per cause. The whole block is kept too, for the last
+   16 wounds shown (the health tab shows a tooltip for each wound in a row),
+   until the tick, the game's cause line, the cause or its merges, the
+   language, a quality label, the patient's name or the settings change: the
+   game asks for a tooltip's text several times a frame, so the elapsed time
+   is recomputed once a frame while the game runs, and not at all while it's
+   paused.
 
 2. **Row click** is vanilla's: jump to the Log tab while the entry is alive.
    There is no history view, since there is no history.
@@ -357,10 +365,16 @@ mod must not weaken that.
 4. **An operation frame credits only the operation.** `Bill_Medical` calls
    `MetalhorrorUtility.Infect` inside the same method as the operation. The
    implant it adds is hidden and excluded, so the operation is never blamed
-   for it, and nothing hints that it happened.
-5. **Emergence is not "found wounded".** A metalhorror emerging calls
-   `DamageUntilDowned`. The "found wounded" label is only for the named
-   refugee and quest callers.
+   for it, and nothing hints that it happened. A metalhorror that an
+   inspection makes emerge wounds the host inside the operation: those wounds
+   are the emergence's (5), and only the inspection's own incision is the
+   operation's.
+5. **Emergence is its own cause.** A metalhorror emerging calls
+   `DamageUntilDowned`, with no attacker. Its wounds read "a metalhorror
+   emerged", or "a metalhorror emerged during surgical inspection" where an
+   operation made it emerge: never the implant's source or anything else about
+   the infection, and never the doctor. It isn't "found wounded" either, a
+   label only for the named refugee and quest callers.
 
 Tests for these run in the Anomaly-only and all-expansions configurations
 (section 6).
@@ -375,7 +389,12 @@ vanilla's fields at draw time:
   has had the hediff, not a date. A pawn's wounds from its making have the
   tick it was made, often long before anyone saw it, so a date would read as
   the injury's. Zero or a missing value is ambiguous: no line.
-- Otherwise "not recorded".
+- Otherwise "not recorded". A later injury merged into such a wound gives it a
+  cause that records only what merges from then on (`Evidence.BeforeMod`). The
+  wound itself still falls back as above, and the merges read "Further damage:
+  extreme heat", or "Further damage recorded 3 times, most recently from
+  extreme heat": "made worse since" would have no since, and the count is only
+  of what the mod saw.
 - `lastInjury == SurgicalCut` supports "surgical cut" at most. Blinding,
   prosthetic bookkeeping, failed operations and amputations all produce it.
 
@@ -437,11 +456,12 @@ and Same Room Lovin's harnesses, runs them; its
 review's [32-configuration matrix](Old-Wounds-DLC-matrix.md) stays a reference if a bug points at a
 specific combination.
 
-The first release's tests cover 1 (without the cures), 3, 4 (the removal is
-of the bionic arm), 5, 6 and 7, and the unseen attacker. Not yet covered:
-healing and cures, the metalhorror cases, cold, heat and vacuum (built, with
-the same frame as burning ground, which is tested), and each expansion's own
-sources below.
+The first release's tests cover 1 (without the cures), 3, 4 (the removal is of
+the bionic arm), 5, 6 and 7, and the unseen attacker. Since then: an
+emergence, during an inspection and not; a deathless raider's brain; and
+merges into a wound from before the mod. Not yet covered: healing and cures,
+the other metalhorror cases, cold, heat and vacuum (built, with the same frame
+as burning ground, which is tested), and each expansion's own sources below.
 
 In every configuration:
 
@@ -547,7 +567,10 @@ it don't know whether their attacker was a name, so it stays gray. Then the
 fixes from a review of the build (appendix B): merges with a hidden injury,
 the weapon of a later merged injury, a renamed pawn's pre-existing wounds,
 weapon quality when the damage doesn't say it, and frames under another mod's
-skipping prefix.
+skipping prefix. Then the open findings, worded as recommended after the
+review: an emergence's own cause, further damage to a wound from before the
+mod, and a brain destroyed as its owner was downed. The damage's own quality
+now comes before the weapon in hand.
 
 ## Appendix A: review disposition
 
@@ -576,14 +599,14 @@ reproduced these in the game. Each was checked against the build since.
 | Review finding | Disposition |
 |---|---|
 | A hidden injury merging into a visible one shows its cause | **Fixed.** No vanilla injury does it, as only injuries of one def merge; a mod's could. A merge where either wound isn't `Visible` adds nothing (4.4, 4.6). Tested with a hidden burn. |
-| A metalhorror emerging during a surgical inspection is credited to the operation | **Accepted, open.** The emergence wounds the host inside the operation's frame, naming no attacker. It needs a frame of its own, with its own wording (4.6). |
-| A later hit merging into a wound from before the mod is lost | **Accepted, open.** The receiver has no cause to add it to (4.4). It needs a cause that keeps "On record for" for the wound and dates the hits since. |
-| A Deathless pawn's missing brain reads as a direct hit | **Accepted, open.** The context table's "brain lost on death" row isn't built. |
+| A metalhorror emerging during a surgical inspection is credited to the operation | **Fixed** (4.6, item 5): the emergence has a frame of its own, "a metalhorror emerged during surgical inspection", and only the inspection's incision is the operation's. Tested with an inspection and with an emergence outside one. |
+| A later hit merging into a wound from before the mod is lost | **Fixed** (4.7): the wound gets a cause that records only the hits since, "Further damage: extreme heat", under "On record for" and the game's sentence where it has one. Tested with and without a sentence. |
+| A Deathless pawn's missing brain reads as a direct hit | **Fixed** (4.4, context table): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. It names no gene, as a hediff that prevents death does the same. Tested with a deathless raider (Biotech). |
 | "Who shot my leg off?" doubles the tooltip | **Known**, phase 3. Section 4.8 described coexistence as built; it now says it isn't, and the README asks players to use one of the two. |
 | Another mod's skipping prefix pops an outer frame | **Fixed** (4.4, action contexts). Tested with a skipping prefix on the heat check inside an operation. |
 | A later merged injury's weapon is left out | **Fixed** (4.5). Tested with three later burns: another weapon, a weapon with no attacker, and the label's own. |
 | A renamed pawn's pre-existing wound keeps the old name | **Fixed** (4.5). Tested within one tick. |
-| The damage says Normal quality when nothing set it | **Fixed** (4.3). Tested with a legendary rifle in the attacker's hands, and a revolver with no attacker. |
+| The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
 | The README's example isn't what a logged wound shows | **Fixed:** the README says when the mod's own line shows. |
 | Source fields the game sets late don't rebuild a cause | **Kept.** Vanilla's own label shows them (4.5). |
 | A wound with no known place is dated at longitude 0 | **Open**, minor: only a pawn with no world tile. |

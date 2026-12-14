@@ -63,12 +63,16 @@ namespace OldWounds
             }
         }
 
-        /// <summary>The innermost frame for this pawn, if any.</summary>
-        internal static bool TryFind(Pawn patient, out Frame frame)
+        /// <summary>
+        /// The innermost frame for this pawn that applies to this wound, if any. A <see cref="WoundContext.Downed"/>
+        /// frame applies only to a missing part, which the game adds there in place of a death; anything else added
+        /// while the game checks whether the pawn is downed belongs to the frame around it.
+        /// </summary>
+        internal static bool TryFind(Pawn patient, Hediff hediff, out Frame frame)
         {
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient == patient)
+                if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || hediff is Hediff_MissingPart))
                 {
                     frame = stack[i];
                     return true;
@@ -76,6 +80,19 @@ namespace OldWounds
             }
             frame = default;
             return false;
+        }
+
+        /// <summary>The label of the innermost operation under way on this patient, or null for none.</summary>
+        internal static string Operation(Pawn patient)
+        {
+            for (int i = depth - 1; i >= 0; i--)
+            {
+                if (stack[i].patient == patient && stack[i].context == WoundContext.Operation)
+                {
+                    return stack[i].operation;
+                }
+            }
+            return null;
         }
 
         /// <summary>Marks the innermost operation on this patient as failed, for the injuries its failure adds.</summary>
