@@ -61,6 +61,8 @@ dotnet build Source/OldWounds -c Release -p:DeployToRimWorld=true
 
 It mirrors the `Old Wounds` folder into `Mods/OldWounds` (`-p:RimWorldModFolderName=Name` for another name), deleting anything else there, and stops before it copies or deletes anything unless that folder is missing, empty or a copy of this mod. After the first upload, it copies `About/PublishedFileId.txt` back, to be committed.
 
+`About/Manifest.xml` tells mod managers, such as Fluffy's Mod Manager, the mod's version and where to check for a newer one; the game itself doesn't read it. For a new version, change its `version` together with `modVersion` in `About/About.xml`.
+
 ## Tests
 
 The in-game tests run the mod in RimWorld itself, with no expansion, with all five, and with each alone: see [Tests/InGame/README.md](Tests/InGame/README.md).
