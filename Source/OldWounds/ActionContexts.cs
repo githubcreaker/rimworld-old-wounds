@@ -72,8 +72,8 @@ namespace OldWounds
         /// that is a source of consciousness, as the game picks the brain, whatever a race calls it. Anything else added
         /// while the game checks whether the pawn is downed, as a part another mod removes then, belongs to the frame
         /// around it. A <see cref="WoundContext.PorcupineDefense"/> frame applies only to the quill the game adds there:
-        /// one on the core part, as the torso, with no damage. A quill another mod's patch adds there with damage of its
-        /// own, or elsewhere, is not the defense's.
+        /// its own quill def, on the core part, as the torso, with no damage. A quill another mod's patch adds there with
+        /// damage of its own, elsewhere, or of its own def, even of the quill's class, is not the defense's.
         /// </summary>
         internal static bool TryFind(Pawn patient, Hediff hediff, DamageInfo? dinfo, out Frame frame)
         {
@@ -91,7 +91,7 @@ namespace OldWounds
         }
 
         private static bool IsDefenseQuill(Pawn patient, Hediff hediff, DamageInfo? dinfo) =>
-            hediff is Hediff_PorcupineQuill && !dinfo.HasValue && hediff.Part != null && hediff.Part == patient.RaceProps?.body?.corePart;
+            hediff != null && HediffDefOf.PorcupineQuill != null && hediff.def == HediffDefOf.PorcupineQuill && !dinfo.HasValue && hediff.Part != null && hediff.Part == patient.RaceProps?.body?.corePart;
 
         private static bool IsBrainLost(Hediff hediff) =>
             hediff is Hediff_MissingPart && hediff.Part?.def.tags?.Contains(BodyPartTagDefOf.ConsciousnessSource) == true;

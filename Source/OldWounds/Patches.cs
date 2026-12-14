@@ -244,8 +244,9 @@ namespace OldWounds
 
         /// <summary>
         /// A porcupine's defense (Odyssey): as it takes damage, it leaves a quill in the flesh pawn the damage came from,
-        /// unless that was a ranged weapon, with no damage or log. The class is in the game itself, so the patch applies
-        /// without Odyssey.
+        /// unless that was a ranged weapon, with no damage or log. The frame opens only where the game adds the quill, by
+        /// its own test, so a quill another mod adds on a ranged hit isn't the defense's. The class is in the game itself,
+        /// so the patch applies without Odyssey.
         /// </summary>
         [HarmonyPatch(typeof(CompPorcupine), nameof(CompPorcupine.PostPostApplyDamage))]
         private static class CompPorcupine_PostPostApplyDamage
@@ -255,7 +256,9 @@ namespace OldWounds
                 __state = 0;
                 try
                 {
-                    if (dinfo.Instigator is Pawn attacker)
+                    // CompPorcupine.PostPostApplyDamage's own test.
+                    if (dinfo.Instigator is Pawn attacker && attacker.RaceProps.IsFlesh
+                        && (dinfo.WeaponBodyPartGroup != null || dinfo.Weapon == null || dinfo.Weapon.IsMeleeWeapon))
                     {
                         __state = ActionContexts.Push(WoundContext.PorcupineDefense, attacker, source: __instance.parent);
                     }

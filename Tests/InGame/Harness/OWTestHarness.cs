@@ -1325,46 +1325,52 @@ namespace OWTest
         }
 
         private static Pawn otherModTarget;
-        private static Pawn otherModSource;
+        private static Action<Pawn> otherModAdds;
 
-        /// <summary>
-        /// The test patch, as another mod's postfix on the porcupine's defense: more quills in the same pawn, one with
-        /// damage of its own from Ivy on the torso, where the defense's goes, and one with none on an arm.
-        /// </summary>
+        /// <summary>The test patch, as another mod's postfix on the porcupine's defense: what it adds to the pawn hitting it.</summary>
         private static void OtherModQuills(DamageInfo dinfo)
         {
-            if (otherModTarget == null || dinfo.Instigator != otherModTarget)
+            if (otherModTarget != null && dinfo.Instigator == otherModTarget)
             {
-                return;
+                otherModAdds?.Invoke(otherModTarget);
             }
-            Pawn pawn = otherModTarget;
-            pawn.health.AddHediff(HediffDefOf.PorcupineQuill, pawn.RaceProps.body.corePart,
-                new DamageInfo(DamageDefOf.Stab, 1f, 0f, -1f, otherModSource, pawn.RaceProps.body.corePart));
-            pawn.health.AddHediff(HediffDefOf.PorcupineQuill, PartNamed(pawn, "Arm"));
         }
 
-        /// <summary>
-        /// Quills another mod's postfix adds while the porcupine's defense runs: only the game's own, with no damage on
-        /// the torso, is the defense's. One with Ivy's damage, merged into it, is Ivy's; one on an arm is not recorded.
-        /// </summary>
-        private void QuillOtherModChecks(Map map, Pawn porcupine, Pawn ivy, string defended)
+        /// <summary>The porcupine takes this damage while the test patch adds what <paramref name="adds"/> does to its attacker.</summary>
+        private static void WithOtherModQuills(Pawn porcupine, DamageInfo dinfo, Action<Pawn> adds)
         {
-            Pawn uma = MakeColonist("Uma", map);
             Harmony harmony = new Harmony("owtest.quills");
             System.Reflection.MethodInfo method = AccessTools.Method(typeof(CompPorcupine), nameof(CompPorcupine.PostPostApplyDamage));
             try
             {
                 harmony.Patch(method, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(OtherModQuills))));
-                otherModTarget = uma;
-                otherModSource = ivy;
-                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, uma));
+                otherModTarget = (Pawn)dinfo.Instigator;
+                otherModAdds = adds;
+                porcupine.TakeDamage(dinfo);
             }
             finally
             {
                 otherModTarget = null;
-                otherModSource = null;
+                otherModAdds = null;
                 harmony.Unpatch(method, HarmonyPatchType.Postfix, harmony.Id);
             }
+        }
+
+        /// <summary>
+        /// Quills another mod's postfix adds while the porcupine's defense runs: only the game's own, of its own def with
+        /// no damage on the torso, where the game adds one, is the defense's. One with Ivy's damage, merged into it, is
+        /// Ivy's; one on an arm, one on a ranged hit, where the game adds none, and one of a def of the mod's own with
+        /// the quill's class are not recorded.
+        /// </summary>
+        private void QuillOtherModChecks(Map map, Pawn porcupine, Pawn ivy, string defended)
+        {
+            Pawn uma = MakeColonist("Uma", map);
+            WithOtherModQuills(porcupine, new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, uma), pawn =>
+            {
+                pawn.health.AddHediff(HediffDefOf.PorcupineQuill, pawn.RaceProps.body.corePart,
+                    new DamageInfo(DamageDefOf.Stab, 1f, 0f, -1f, ivy, pawn.RaceProps.body.corePart));
+                pawn.health.AddHediff(HediffDefOf.PorcupineQuill, PartNamed(pawn, "Arm"));
+            });
             List<Hediff> quills = uma.health.hediffSet.hediffs.Where(h => h.def == HediffDefOf.PorcupineQuill).ToList();
             Hediff torso = quills.FirstOrDefault(h => h.Part == uma.RaceProps.body.corePart);
             Hediff arm = quills.FirstOrDefault(h => h.Part != uma.RaceProps.body.corePart);
@@ -1376,6 +1382,35 @@ namespace OWTest
             string tip = arm != null ? Tip(arm, uma) : "";
             Check(Cause(arm) is WoundCause ac && ac.Evidence == Evidence.Unrecorded && !tip.Contains(defended),
                 "a quill another mod adds in the defense on Uma's arm is not the defense's", arm != null ? Describe(arm) + "\n" + tip : "no quill on the arm");
+
+            // A ranged hit, for which the game adds no quill: one another mod adds on the torso with no damage isn't the defense's.
+            Pawn max = MakeColonist("Max", map);
+            WithOtherModQuills(porcupine, new DamageInfo(DamageDefOf.Bullet, 1f, 0f, -1f, max, null, ThingDef.Named("Gun_Revolver")),
+                pawn => pawn.health.AddHediff(HediffDefOf.PorcupineQuill, pawn.RaceProps.body.corePart));
+            quills = max.health.hediffSet.hediffs.Where(h => h.def == HediffDefOf.PorcupineQuill).ToList();
+            Check(quills.Count == 1 && Cause(quills[0]) is WoundCause rc && rc.Evidence == Evidence.Unrecorded,
+                "on a ranged hit, a quill another mod adds in Max's torso is not the defense's", string.Join("; ", quills.Select(Describe)));
+
+            // A quill def of another mod's own, with the game's quill class, on the torso with no damage.
+            HediffDef modQuill = new HediffDef
+            {
+                defName = "OWTest_Quill",
+                label = "test quill",
+                hediffClass = typeof(Hediff_PorcupineQuill),
+            };
+            Pawn rob = MakeColonist("Rob", map);
+            WithOtherModQuills(porcupine, new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, rob),
+                pawn => pawn.health.AddHediff(modQuill, pawn.RaceProps.body.corePart));
+            Hediff own = rob.health.hediffSet.hediffs.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
+            Hediff mod = rob.health.hediffSet.hediffs.FirstOrDefault(h => h.def == modQuill);
+            Check(Cause(own)?.Context == WoundContext.PorcupineDefense && Cause(mod) is WoundCause mc && mc.Evidence == Evidence.Unrecorded,
+                "in Rob's torso, the game's quill is the defense's and another mod's quill def, of the same class, is not",
+                Describe(own) + "; " + Describe(mod));
+            if (mod != null)
+            {
+                // No game could load a condition of a def made here.
+                rob.health.RemoveHediff(mod);
+            }
             Check(ActionContexts.Depth == 0, "no action frame is left open after the porcupine's defense");
         }
 
