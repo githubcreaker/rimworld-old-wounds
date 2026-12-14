@@ -71,7 +71,11 @@ namespace OldWounds
             }
         }
 
-        /// <summary>Display: the cause under the game's own text in a wound's tooltip (section 4.5).</summary>
+        /// <summary>
+        /// Display: the cause under the game's own text in a wound's tooltip (section 4.5). Any other condition the player
+        /// can see, such as a psychic shock, gets only the fallback a wound from before the mod gets: the game's battle
+        /// log sentence, where it has one, still shown once the log drops it, and how long the game has had it.
+        /// </summary>
         [HarmonyPatch(typeof(Hediff), nameof(Hediff.GetTooltip))]
         private static class Hediff_GetTooltip
         {
@@ -79,7 +83,7 @@ namespace OldWounds
             {
                 try
                 {
-                    if (!Capture.Eligible(__instance) || !__instance.Visible)
+                    if (!__instance.Visible || !Capture.Eligible(__instance) && __instance.combatLogText.NullOrEmpty())
                     {
                         return;
                     }

@@ -540,6 +540,9 @@ namespace OWTest
             // A part another mod removes while the game checks whether a pawn is downed.
             ArmInDowningCheck(map, zed);
 
+            // A condition that isn't a wound: the game's sentence only.
+            OtherConditionChecks(map, zed);
+
             // The time line's settings, on plain values and on Cal's merged burn.
             SettingsChecks(map, place);
 
@@ -965,6 +968,39 @@ namespace OWTest
                 "an arm another mod removes while the game checks whether Gil is downed is Zed's cut, not lost as he was downed",
                 lost != null ? Describe(lost) + "\n" + tip : "no missing arm");
             Check(ActionContexts.Depth == 0, "no action frame is left open after the arm");
+        }
+
+        /// <summary>
+        /// A condition that isn't a wound gets no cause of its own, only the game's sentence where it wrote one, kept once
+        /// the log drops it, and how long the game has had it: a psychic shock from a psychic shock lance, as the game
+        /// adds it. One with no sentence, as sand in the eyes added directly, gets nothing.
+        /// </summary>
+        private void OtherConditionChecks(Map map, Pawn zed)
+        {
+            Pawn ivy = MakeColonist("Ivy", map);
+            ThingWithComps lance = (ThingWithComps)ThingMaker.MakeThing(ThingDef.Named("Apparel_PsychicShockLance"));
+            lance.GetComp<CompTargetEffect_PsychicShock>().DoEffectOn(zed, ivy);
+            Hediff shock = ivy.health.hediffSet.GetFirstHediffOfDef(HediffDefOf.PsychicShock);
+            string sentence = shock != null ? Strip(shock.combatLogText) : null;
+            if (!Check(shock != null && shock.Visible && !sentence.NullOrEmpty(), "a psychic shock lance gives Ivy a psychic shock with the game's sentence",
+                    shock != null ? Describe(shock) : "no psychic shock"))
+            {
+                return;
+            }
+            string tip = Tip(shock, ivy);
+            Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && tip.Contains("On record for") && Cause(shock) == null,
+                "Ivy's psychic shock shows the game's sentence once while the log has it, and how long she has had it, with no cause of its own", tip);
+            // As the log drops the entry.
+            shock.combatLogEntry = null;
+            tip = Tip(shock, ivy);
+            Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && tip.Contains("On record for"),
+                "Ivy's psychic shock still shows the game's sentence once the log drops it", tip);
+            Sample("a psychic shock from a psychic shock lance, the log entry gone", tip);
+            Hediff sand = ivy.health.AddHediff(HediffDef.Named("SandInEyes"), ivy.RaceProps.body.corePart);
+            string sandTip = sand != null ? Tip(sand, ivy) : "";
+            Check(sand != null && sand.Visible && !sandTip.Contains("Cause:") && !sandTip.Contains("On record for") && Cause(sand) == null,
+                "sand in Ivy's eyes with no sentence gets nothing from Old Wounds", sand != null ? Describe(sand) + "\n" + sandTip : "no sand");
+            Check(ActionContexts.Depth == 0, "no action frame is left open after Ivy's conditions");
         }
 
         private static Pawn armTarget;

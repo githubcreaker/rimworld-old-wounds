@@ -258,7 +258,7 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Visible `Hediff_Injury`, temporary or permanent | Implants, prosthetics, psylinks, mechlinks: not wounds |
 | Visible top-level `Hediff_MissingPart` | Diseases, drugs, pregnancy (a Same Room Lovin' pregnancy must stay out) |
 | `VacuumBurn`, explicitly, though it can't scar | Any hediff while it is not `Visible` (section 4.6) |
-| | Other conditions, even with a battle log sentence: a psychic shock lance's `CompTargetEffect_PsychicShock` writes one on the psychic shock it adds. They keep vanilla's tooltip, which shows the sentence only while the log keeps the entry |
+| | Other conditions: no cause. One with vanilla's sentence is shown as a wound from before the mod (4.5) |
 
 ### 4.5 Display
 
@@ -278,6 +278,20 @@ ritual inside a job) wins over a broad outer one (a bill).
    ("Gunshot (revolver)"), unless the cause hit with something else, as a
    later injury merged into it can. With no attacker, the weapon is the cause.
    With the debug view on, the block goes before vanilla's debug text.
+   Any other visible condition with vanilla's sentence gets what a wound
+   from before the mod gets (4.7), from vanilla's fields alone: the
+   sentence once the log drops the entry, and "On record for". Vanilla
+   writes one on the psychic shock a shock lance adds
+   (`CompTargetEffect_PsychicShock`), and through `AssociateWithLog` on
+   every hediff a damage's result holds: the eye conditions a melee kick
+   adds (`Verb_MeleeApplyHediff`, the `KickMaterialInEyes` tool of sand,
+   dirt, mud, gravel and water terrain) and Odyssey's porcupine quill from
+   a bite or scratch (`additionalHediffsThisPart`). Conditions vanilla adds
+   with no sentence get nothing: a quill from a porcupine's defense
+   (`CompPorcupine` adds it directly), toxic buildup, Anomaly's dark
+   psychic shock, a psychic shock from neural heat. Nothing is saved for
+   these, and no other mod's condition needs support: any with a sentence
+   is shown.
    Pre-existing and unrecorded causes say so: "unknown, from before Mara was
    first seen" (the pawn's name as it is now), "not recorded". A brain lost as
    its owner was downed says what downed them on a line of its own: "Downed
@@ -515,7 +529,7 @@ shows. So there is no other way to do either. Everything else differs:
 | Cause shown | The game's battle log sentence, where the game wrote one | Its own record, taken as each wound is added, for combat, operations and exposure; the game's sentence where it exists |
 | Kept in the save | Nothing of its own | A cause in each wound's save data |
 | Time | How long ago | The date, age and place, recorded when the wound happens; for wounds saved before the mod, how long the game has had them |
-| Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | Wounds only: injuries, scars and missing parts (section 4.4). Other conditions keep vanilla's tooltip, which drops the sentence with the log entry |
+| Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | The same for the sentence; a cause of its own only for wounds: injuries, scars and missing parts (sections 4.4 and 4.5) |
 
 ## 8. Name
 
@@ -610,6 +624,7 @@ reproduced these in the game. Each was checked against the build since.
 | A renamed pawn's pre-existing wound keeps the old name | **Fixed** (4.5). Tested within one tick. |
 | The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
 | A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
+| A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): any visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved. Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. A porcupine quill, which only surgery removes, could get a cause of its own: **open**, phase 2. |
 | The README's example isn't what a logged wound shows | **Fixed:** the README says when the mod's own line shows. |
 | Source fields the game sets late don't rebuild a cause | **Kept.** Vanilla's own label shows them (4.5). |
 | A wound with no known place is dated at longitude 0 | **Open**, minor: only a pawn with no world tile. |

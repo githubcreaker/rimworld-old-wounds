@@ -50,7 +50,10 @@ namespace OldWounds
         private static readonly Kept[] kept = Enumerable.Range(0, 16).Select(_ => new Kept()).ToArray();
         private static int nextKept;
 
-        /// <summary>The block for this wound, or null for none: lines joined with "\n".</summary>
+        /// <summary>
+        /// The block for this wound, or null for none: lines joined with "\n". A condition that isn't a wound never has a
+        /// cause, so it gets what a wound from before the mod gets.
+        /// </summary>
         internal static string For(Hediff hediff, out bool gameShowsCause)
         {
             string sentence = hediff.combatLogText;

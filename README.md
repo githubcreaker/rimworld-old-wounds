@@ -32,6 +32,8 @@ A cause lasts as long as its wound. When a wound heals, a scar is cured or a los
 
 Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, is recorded under that, with its date: "Further damage: extreme heat", or "Further damage recorded 3 times, most recently from extreme heat".
 
+Some conditions that aren't wounds get a battle log sentence from the game too: a psychic shock from a psychic shock lance, sand, dirt, mud, gravel or water kicked into the eyes in a melee fight, and, with Odyssey, a quill from a porcupine's bite or scratch. They get the same as a wound from before the mod: the game's sentence, still shown once the fight leaves the battle log, and how long the pawn has had them. Old Wounds records nothing for them, so they add nothing to the save. A condition the game gives no sentence gets nothing, such as a quill a porcupine leaves in whoever attacks it, or toxic buildup from a venomous bite.
+
 ## Settings
 
 In Options > Mod options > Old Wounds, choose how the line under the cause reads, and what the cause highlights:
@@ -102,6 +104,6 @@ Old Wounds was inspired by Tixiv's [Who shot my leg off?](https://steamcommunity
 
 Old Wounds is a separate mod, written from scratch, and contains none of that mod's code, whose source isn't published.
 
-The two mods do exactly two things the same way, because any mod that shows a wound's cause and age has to: they read the battle log's sentence that the game stores on each wound (`combatLogText`) and the time at which the game added the wound (`tickAdded`). Everything else is Old Wounds' own: recording each cause as the wound happens, keeping it in the save, and the tooltip. They also cover different conditions. That mod keeps the game's sentence showing on any condition that has one, such as the psychic shock a psychic shock lance causes. Old Wounds covers only wounds (injuries, scars and missing parts) and leaves other conditions to the game, which stops showing their sentence once the fight leaves the battle log. [DESIGN.md](DESIGN.md#7-relation-to-who-shot-my-leg-off) compares the two.
+The two mods do exactly two things the same way, because any mod that shows a wound's cause and age has to: they read the battle log's sentence that the game stores on each wound (`combatLogText`) and the time at which the game added the wound (`tickAdded`). Everything else is Old Wounds' own: recording each cause as the wound happens, keeping it in the save, and the tooltip. Both keep the game's sentence showing on any condition that has one, wound or not; Old Wounds records a cause of its own only for wounds. [DESIGN.md](DESIGN.md#7-relation-to-who-shot-my-leg-off) compares the two.
 
 Uses [Harmony](https://github.com/pardeike/Harmony) by Andreas Pardeike.
