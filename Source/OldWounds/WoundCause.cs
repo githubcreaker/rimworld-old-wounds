@@ -1,0 +1,177 @@
+using Verse;
+
+namespace OldWounds
+{
+    /// <summary>How a cause is known (DESIGN.md, principle 2).</summary>
+    public enum Evidence
+    {
+        /// <summary>From the damage itself: its attacker, weapon and kind.</summary>
+        Observed,
+        /// <summary>From an action the wound happened during, such as an operation or exposure to cold.</summary>
+        Contextual,
+        /// <summary>The pawn already had it when the game made them: where and when it happened is unknown.</summary>
+        PreExisting,
+        /// <summary>The wound was added with nothing that says why.</summary>
+        Unrecorded,
+        /// <summary>
+        /// The condition was hidden from the player when it was added. Nothing is recorded or shown for it, and the
+        /// marker keeps the display from falling back to the game's own fields, which could date the hidden onset.
+        /// </summary>
+        Hidden,
+    }
+
+    /// <summary>The action a wound happened during, where it wasn't plain damage.</summary>
+    public enum WoundContext
+    {
+        None,
+        Operation,
+        Cold,
+        Heat,
+        BurningGround,
+        Vacuum,
+    }
+
+    /// <summary>
+    /// What caused one wound, kept with the wound itself (see <see cref="WoundCauses"/>). Everything is a copy taken when
+    /// the wound happened: names and labels as text, and defs by their defName with the label beside it, so the cause
+    /// still reads the same after the attacker is gone or a mod that added a weapon is removed. Saved inside the hediff's
+    /// own save node, as the child node "oldWounds".
+    /// </summary>
+    public class WoundCause
+    {
+        private const int CurrentVersion = 1;
+
+        internal Evidence evidence = Evidence.Unrecorded;
+        internal WoundContext context = WoundContext.None;
+
+        // When: the game tick, the absolute tick and the longitude of the place, for the date there, and the pawn's
+        // biological age. tick is -1 where unknown.
+        internal int tick = -1;
+        internal long absTick = -1;
+        internal bool hasLongitude;
+        internal float longitude;
+        internal int age = -1;
+
+        // Where: the place's name, and its world tile as PlanetTile writes it ("tile,layer").
+        internal string place;
+        internal string tile;
+
+        // Who: the attacker's name or label, what it was and its faction then. unseen: the player couldn't see it, and
+        // nothing else about it is kept.
+        internal string attacker;
+        internal string attackerDetails;
+        internal bool unseen;
+
+        // With what: a weapon def and its quality (-1 where it has none), or what a natural attack used.
+        internal string weaponDef;
+        internal string weaponLabel;
+        internal int quality = -1;
+        internal string bodyWeapon;
+        internal string damageDef;
+        internal string damageLabel;
+
+        // An operation: as the bill named it, who did it, and whether it failed.
+        internal string operation;
+        internal string doctor;
+        internal bool failed;
+
+        // Burning ground: the terrain.
+        internal string terrainDef;
+        internal string terrainLabel;
+
+        // Later injuries the game merged into this wound: how many, and the cause of the latest.
+        internal int merges;
+        internal WoundCause last;
+
+        // The cause line and the date, built once per language: neither changes. The elapsed time does, so it isn't kept.
+        internal string cachedDescription;
+        internal string cachedDate;
+        internal LoadedLanguage cachedLanguage;
+
+        public Evidence Evidence => evidence;
+
+        public WoundContext Context => context;
+
+        /// <summary>The game tick the wound happened at, or -1 where that isn't known.</summary>
+        public int Tick => tick;
+
+        public string Attacker => attacker;
+
+        public bool Unseen => unseen;
+
+        public string WeaponDef => weaponDef;
+
+        public string Operation => operation;
+
+        public string Doctor => doctor;
+
+        public bool Failed => failed;
+
+        public string Place => place;
+
+        public int Merges => merges;
+
+        public WoundCause Last => last;
+
+        internal static WoundCause HiddenMarker() => new WoundCause { evidence = Evidence.Hidden };
+
+        internal void AddMerge(WoundCause cause)
+        {
+            merges++;
+            cause.merges = 0;
+            cause.last = null;
+            last = cause;
+            cachedLanguage = null;
+        }
+
+        /// <summary>Reads or writes the cause in the current save node, as the game's own ExposeData methods do.</summary>
+        internal void ExposeData()
+        {
+            int version = CurrentVersion;
+            Scribe_Values.Look(ref version, "v");
+            Scribe_Values.Look(ref evidence, "evidence");
+            Scribe_Values.Look(ref context, "context");
+            Scribe_Values.Look(ref tick, "tick", -1);
+            Scribe_Values.Look(ref absTick, "absTick", -1);
+            Scribe_Values.Look(ref hasLongitude, "hasLongitude");
+            Scribe_Values.Look(ref longitude, "longitude");
+            Scribe_Values.Look(ref age, "age", -1);
+            Scribe_Values.Look(ref place, "place");
+            Scribe_Values.Look(ref tile, "tile");
+            Scribe_Values.Look(ref attacker, "attacker");
+            Scribe_Values.Look(ref attackerDetails, "attackerDetails");
+            Scribe_Values.Look(ref unseen, "unseen");
+            Scribe_Values.Look(ref weaponDef, "weaponDef");
+            Scribe_Values.Look(ref weaponLabel, "weaponLabel");
+            Scribe_Values.Look(ref quality, "quality", -1);
+            Scribe_Values.Look(ref bodyWeapon, "bodyWeapon");
+            Scribe_Values.Look(ref damageDef, "damageDef");
+            Scribe_Values.Look(ref damageLabel, "damageLabel");
+            Scribe_Values.Look(ref operation, "operation");
+            Scribe_Values.Look(ref doctor, "doctor");
+            Scribe_Values.Look(ref failed, "failed");
+            Scribe_Values.Look(ref terrainDef, "terrainDef");
+            Scribe_Values.Look(ref terrainLabel, "terrainLabel");
+            Scribe_Values.Look(ref merges, "merges");
+            // The latest merged cause, in a node of its own, written only when there is one.
+            if (Scribe.mode != LoadSaveMode.Saving || last != null)
+            {
+                if (Scribe.EnterNode("last"))
+                {
+                    try
+                    {
+                        if (Scribe.mode == LoadSaveMode.LoadingVars)
+                        {
+                            last = new WoundCause();
+                        }
+                        last?.ExposeData();
+                    }
+                    finally
+                    {
+                        Scribe.ExitNode();
+                    }
+                }
+            }
+        }
+    }
+}

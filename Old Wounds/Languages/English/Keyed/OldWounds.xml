@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<LanguageData>
+
+	<!-- What caused a wound, after the game's own "Cause: " in the wound's tooltip on the health tab. -->
+
+	<!-- An attacker: a pawn, a turret or a trap. {NAME} is a name or a label, such as "Vex" or "a thrumbo", and {DETAILS}
+	     what it was and its faction then, such as "pirate gunner, Red Fang Band". -->
+	<OldWounds.AttackerDetails>{NAME} ({DETAILS})</OldWounds.AttackerDetails>
+	<!-- {ATTACKER} as above; {WEAPON} a weapon, with its quality where it has one: "revolver (good)", or what an animal or
+	     an unarmed person hit with, such as "teeth" or "fist". -->
+	<OldWounds.AttackerWithWeapon>{ATTACKER}, with {WEAPON}</OldWounds.AttackerWithWeapon>
+	<!-- An attacker the player couldn't see when it struck, as an invisible creature: nothing more is said of it. -->
+	<OldWounds.UnseenAttacker>an unseen attacker</OldWounds.UnseenAttacker>
+
+	<!-- {OPERATION} is the operation as the bill named it, such as "remove part (left arm)", and {DOCTOR} who did it. -->
+	<OldWounds.OperationBy>operation by {DOCTOR}: {OPERATION}</OldWounds.OperationBy>
+	<OldWounds.Operation>operation: {OPERATION}</OldWounds.Operation>
+	<OldWounds.FailedOperationBy>failed operation by {DOCTOR}: {OPERATION}</OldWounds.FailedOperationBy>
+	<OldWounds.FailedOperation>failed operation: {OPERATION}</OldWounds.FailedOperation>
+
+	<OldWounds.ExtremeCold>extreme cold</OldWounds.ExtremeCold>
+	<OldWounds.ExtremeHeat>extreme heat</OldWounds.ExtremeHeat>
+	<!-- {TERRAIN} is the ground the pawn stood on, such as "lava". -->
+	<OldWounds.BurningGroundOf>burning ground ({TERRAIN})</OldWounds.BurningGroundOf>
+	<OldWounds.BurningGround>burning ground</OldWounds.BurningGround>
+	<OldWounds.Vacuum>exposure to vacuum</OldWounds.Vacuum>
+
+	<!-- A wound the pawn already had when the game made them, as a raider's old scar. -->
+	<OldWounds.PreExisting>unknown, from before {PAWN} was first seen</OldWounds.PreExisting>
+	<!-- No cause was recorded; {DAMAGE} is the kind of damage, such as "burn", where it is known. -->
+	<OldWounds.Unrecorded>not recorded</OldWounds.Unrecorded>
+	<OldWounds.UnrecordedDamage>not recorded ({DAMAGE})</OldWounds.UnrecordedDamage>
+
+	<!-- When and where: {DATE} as the game writes a date, {PERIOD} how long ago, such as "1 year, 2 quadrums". The parts
+	     are joined with OldWounds.Separator. -->
+	<OldWounds.DateAgo>{DATE} ({PERIOD} ago)</OldWounds.DateAgo>
+	<OldWounds.Age>age {AGE}</OldWounds.Age>
+	<OldWounds.Place>at {PLACE}</OldWounds.Place>
+	<OldWounds.Separator> · </OldWounds.Separator>
+
+	<!-- Later injuries of the same kind on the same part, which the game adds to the wound, as with burns. {CAUSE} is
+	     what caused the latest, as after "Cause: " above. -->
+	<OldWounds.MergedOnce>Made worse since: {CAUSE}</OldWounds.MergedOnce>
+	<OldWounds.MergedMany>Made worse {COUNT} times since, the last: {CAUSE}</OldWounds.MergedMany>
+
+	<!-- A wound from before the mod was added, when the game knows only how long it has had it. -->
+	<OldWounds.OnRecord>On record for {PERIOD}</OldWounds.OnRecord>
+
+</LanguageData>

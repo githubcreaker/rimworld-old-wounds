@@ -1,0 +1,273 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Reflection;
+using RimWorld;
+using RimWorld.Planet;
+using UnityEngine;
+using Verse;
+
+namespace OldWounds
+{
+    /// <summary>
+    /// Records a wound's cause as the game adds it (DESIGN.md, section 4.4), from the postfix on
+    /// <see cref="HediffSet.AddDirect"/>, which every normal addition passes through.
+    /// </summary>
+    internal static class Capture
+    {
+        /// <summary>The call sites a dev-mode message has named already, so each is named once.</summary>
+        private static readonly HashSet<string> reportedSites = new HashSet<string>();
+
+        /// <summary>
+        /// The wounds that get a cause: injuries, temporary or permanent (vacuum burns among them), and missing parts.
+        /// Not implants, prosthetics, psylinks, diseases, drugs or pregnancies.
+        /// </summary>
+        internal static bool Eligible(Hediff hediff) => hediff is Hediff_Injury || hediff is Hediff_MissingPart;
+
+        /// <summary>After <see cref="HediffSet.AddDirect"/>: records the cause of the hediff it added.</summary>
+        internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo)
+        {
+            if (hediff == null || !Eligible(hediff))
+            {
+                return;
+            }
+            Pawn pawn = set.pawn;
+            if (pawn == null)
+            {
+                return;
+            }
+            // Merged into a wound the pawn had: that wound keeps its first cause and gains this one as the latest. A
+            // merge while the pawn is being made is part of the old wound, so it isn't counted.
+            if (WoundCauses.TakeMerge(hediff, out Hediff receiver))
+            {
+                if (WoundCauses.TryGet(receiver, out WoundCause first) && first.evidence != Evidence.Hidden && set.hediffs.Contains(receiver))
+                {
+                    WoundCause latest = Record(pawn, hediff, dinfo, report: false);
+                    if (latest.evidence != Evidence.PreExisting)
+                    {
+                        first.AddMerge(latest);
+                    }
+                }
+                return;
+            }
+            // Not in the list after the call: rejected, or removed at once, as the injury that destroyed a part is,
+            // when the part's own missing part takes its place.
+            if (!set.hediffs.Contains(hediff))
+            {
+                return;
+            }
+            // Missing parts the health tab never shows get nothing. The game adds them with no damage: the hand and
+            // fingers under a missing arm, and the parts under an added part, such as the arm under a bionic arm,
+            // which goes on the shoulder.
+            if (hediff is Hediff_MissingPart && (AncestorMissing(set, hediff.Part) || set.PartOrAnyAncestorHasDirectlyAddedParts(hediff.Part)))
+            {
+                return;
+            }
+            // A condition the player isn't shown gets nothing (section 4.6), only a marker that keeps the display
+            // from dating it from the game's own fields once it shows.
+            if (!hediff.Visible)
+            {
+                WoundCauses.Set(hediff, WoundCause.HiddenMarker());
+                return;
+            }
+            WoundCauses.Set(hediff, Record(pawn, hediff, dinfo, report: true));
+        }
+
+        private static bool AncestorMissing(HediffSet set, BodyPartRecord part)
+        {
+            List<Hediff> hediffs = set.hediffs;
+            for (BodyPartRecord ancestor = part?.parent; ancestor != null; ancestor = ancestor.parent)
+            {
+                for (int i = 0; i < hediffs.Count; i++)
+                {
+                    if (hediffs[i] is Hediff_MissingPart && hediffs[i].Part == ancestor)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        /// <summary>The cause of a wound being added now.</summary>
+        internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report)
+        {
+            WoundCause cause = new WoundCause();
+            // Made with the pawn: an old wound, whose time and place are unknown.
+            if (Current.ProgramState != ProgramState.Playing || PawnGenerator.IsBeingGenerated(pawn))
+            {
+                cause.evidence = Evidence.PreExisting;
+                return cause;
+            }
+            StampTimeAndPlace(cause, pawn);
+            if (dinfo.HasValue)
+            {
+                cause.damageDef = dinfo.Value.Def?.defName;
+                cause.damageLabel = dinfo.Value.Def?.label;
+            }
+            // The innermost action under way on this pawn wins over the damage it dealt, which names no attacker.
+            if (ActionContexts.TryFind(pawn, out ActionContexts.Frame frame))
+            {
+                cause.evidence = Evidence.Contextual;
+                cause.context = frame.context;
+                switch (frame.context)
+                {
+                    case WoundContext.Operation:
+                        cause.operation = frame.operation;
+                        cause.doctor = frame.doctor?.LabelShortCap;
+                        cause.failed = frame.failed;
+                        break;
+                    case WoundContext.BurningGround:
+                        if (pawn.Spawned)
+                        {
+                            TerrainDef terrain = pawn.Position.GetTerrain(pawn.Map);
+                            cause.terrainDef = terrain?.defName;
+                            cause.terrainLabel = terrain?.label;
+                        }
+                        break;
+                }
+                return cause;
+            }
+            if (dinfo.HasValue && Attribute(cause, dinfo.Value))
+            {
+                cause.evidence = Evidence.Observed;
+                return cause;
+            }
+            cause.evidence = Evidence.Unrecorded;
+            if (report && Prefs.DevMode)
+            {
+                ReportUnrecorded(pawn, hediff);
+            }
+            return cause;
+        }
+
+        private static void StampTimeAndPlace(WoundCause cause, Pawn pawn)
+        {
+            cause.tick = Find.TickManager.TicksGame;
+            cause.absTick = GenTicks.TicksAbs;
+            cause.age = pawn.ageTracker?.AgeBiologicalYears ?? -1;
+            PlanetTile tile = Find.World != null ? pawn.Tile : PlanetTile.Invalid;
+            if (tile.Valid)
+            {
+                cause.tile = tile.ToString();
+                cause.longitude = Find.WorldGrid.LongLatOf(tile).x;
+                cause.hasLongitude = true;
+            }
+            // The pawn's own place, never the map the player happens to be looking at.
+            Map map = pawn.MapHeld;
+            if (map?.Parent != null)
+            {
+                cause.place = map.Parent.LabelCap;
+            }
+            else if (pawn.GetCaravan() is Caravan caravan)
+            {
+                cause.place = caravan.LabelCap;
+            }
+        }
+
+        /// <summary>
+        /// Who or what dealt the damage, and with what. False when the damage names neither an attacker nor a weapon.
+        /// </summary>
+        private static bool Attribute(WoundCause cause, DamageInfo dinfo)
+        {
+            Thing instigator = dinfo.Instigator;
+            if (instigator is Pawn attacker && attacker.IsHiddenFromPlayer())
+            {
+                // Unseen when it struck: nothing about it, not even its weapon, which could name what it was.
+                cause.unseen = true;
+                return true;
+            }
+            if (instigator != null)
+            {
+                Describe(cause, instigator);
+            }
+            ThingDef weapon = dinfo.Weapon;
+            if (dinfo.WeaponLinkedHediff != null)
+            {
+                // A weapon that is part of the attacker, such as an implanted claw.
+                cause.bodyWeapon = dinfo.WeaponLinkedHediff.label;
+                weapon = null;
+            }
+            else if (weapon != null && instigator != null && weapon == instigator.def)
+            {
+                // A natural attack: the game gives the attacker's own race as the weapon. What it hit with is the tool.
+                cause.bodyWeapon = dinfo.Tool?.labelNoLocation ?? dinfo.Tool?.label ?? dinfo.WeaponBodyPartGroup?.LabelShort;
+                weapon = null;
+            }
+            if (weapon != null)
+            {
+                cause.weaponDef = weapon.defName;
+                cause.weaponLabel = weapon.label;
+                // The damage reports a quality of Normal when the weapon has none, so it counts only for one that has.
+                if (weapon.HasComp(typeof(CompQuality)))
+                {
+                    cause.quality = (int)dinfo.WeaponQuality;
+                }
+            }
+            return instigator != null || weapon != null;
+        }
+
+        private static void Describe(WoundCause cause, Thing instigator)
+        {
+            List<string> details = new List<string>(2);
+            if (instigator is Pawn pawn)
+            {
+                bool named = pawn.Name != null && !pawn.Name.Numerical;
+                if (named)
+                {
+                    cause.attacker = pawn.LabelShortCap;
+                    if (!pawn.KindLabel.NullOrEmpty())
+                    {
+                        details.Add(pawn.KindLabel);
+                    }
+                }
+                else
+                {
+                    cause.attacker = Find.ActiveLanguageWorker.WithIndefiniteArticle(pawn.KindLabel.NullOrEmpty() ? pawn.LabelNoCount : pawn.KindLabel);
+                }
+            }
+            else
+            {
+                cause.attacker = Find.ActiveLanguageWorker.WithIndefiniteArticle(instigator.LabelNoCount);
+            }
+            if (instigator.Faction != null && !instigator.Faction.Name.NullOrEmpty())
+            {
+                details.Add(instigator.Faction.Name);
+            }
+            if (details.Count > 0)
+            {
+                cause.attackerDetails = string.Join(", ", details);
+            }
+        }
+
+        /// <summary>In dev mode, names the code that added a wound with no cause, once for each place.</summary>
+        private static void ReportUnrecorded(Pawn pawn, Hediff hediff)
+        {
+            string site = CallSite();
+            if (!reportedSites.Add(site))
+            {
+                return;
+            }
+            Log.Message("[Old Wounds] No cause recorded for " + hediff.def.defName + " on " + pawn.LabelShort + ", added by " + site
+                + ". Later additions from there aren't reported.");
+        }
+
+        private static string CallSite()
+        {
+            StackFrame[] frames = new StackTrace(2, false).GetFrames();
+            Assembly own = typeof(Capture).Assembly;
+            foreach (StackFrame frame in frames)
+            {
+                MethodBase method = frame.GetMethod();
+                Type type = method?.DeclaringType;
+                if (type == null || type.Assembly == own || type == typeof(HediffSet) || type == typeof(Pawn_HealthTracker)
+                    || type.FullName?.StartsWith("HarmonyLib", StringComparison.Ordinal) == true)
+                {
+                    continue;
+                }
+                return type.FullName + "." + method.Name;
+            }
+            return "an unknown caller";
+        }
+    }
+}

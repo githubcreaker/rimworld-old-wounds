@@ -1,0 +1,230 @@
+using System;
+using HarmonyLib;
+using RimWorld;
+using Verse;
+
+namespace OldWounds
+{
+    /// <summary>
+    /// The mod's Harmony patches: prefixes, postfixes and finalizers only, no transpilers (DESIGN.md, section 4.8).
+    /// Each catches its own exceptions and logs each kind once, so a fault in the mod never stops the game's own code.
+    /// </summary>
+    internal static class Patches
+    {
+        /// <summary>Capture: every normal addition of a hediff passes through here (section 4.4).</summary>
+        [HarmonyPatch(typeof(HediffSet), nameof(HediffSet.AddDirect))]
+        private static class HediffSet_AddDirect
+        {
+            private static void Postfix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo)
+            {
+                try
+                {
+                    Capture.AfterAdd(__instance, hediff, dinfo);
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("capture", e);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Notes which wound an arriving injury merged into, as burns on one part do. Hediff_Injury's own TryMergeWith
+        /// calls this one once its checks pass.
+        /// </summary>
+        [HarmonyPatch(typeof(Hediff), nameof(Hediff.TryMergeWith))]
+        private static class Hediff_TryMergeWith
+        {
+            private static void Postfix(Hediff __instance, Hediff other, bool __result)
+            {
+                try
+                {
+                    if (__result && other != null && other != __instance && Capture.Eligible(__instance))
+                    {
+                        WoundCauses.NoteMerge(other, __instance);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("merge", e);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Storage: the cause in the hediff's own save node. Every hediff class that overrides ExposeData in the game
+        /// calls this one.
+        /// </summary>
+        [HarmonyPatch(typeof(Hediff), nameof(Hediff.ExposeData))]
+        private static class Hediff_ExposeData
+        {
+            private static void Postfix(Hediff __instance)
+            {
+                try
+                {
+                    WoundCauses.Expose(__instance);
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("save", e);
+                }
+            }
+        }
+
+        /// <summary>Display: the cause under the game's own text in a wound's tooltip (section 4.5).</summary>
+        [HarmonyPatch(typeof(Hediff), nameof(Hediff.GetTooltip))]
+        private static class Hediff_GetTooltip
+        {
+            private static void Postfix(Hediff __instance, bool showHediffsDebugInfo, ref string __result)
+            {
+                try
+                {
+                    if (!Capture.Eligible(__instance) || !__instance.Visible)
+                    {
+                        return;
+                    }
+                    string block = CauseText.For(__instance, out bool gameShowsCause);
+                    if (block.NullOrEmpty())
+                    {
+                        return;
+                    }
+                    // Under the game's own cause line where it has one, else after a blank line, as the game sets apart
+                    // each part of the tooltip.
+                    string separator = gameShowsCause ? "\n" : "\n\n";
+                    // In dev mode the game's debug text comes last: the block goes before it, beside the cause.
+                    if (showHediffsDebugInfo)
+                    {
+                        string debug = __instance.DebugString()?.TrimEndNewlines().TrimEnd();
+                        if (!debug.NullOrEmpty() && __result.EndsWith(debug, StringComparison.Ordinal))
+                        {
+                            string before = __result.Substring(0, __result.Length - debug.Length).TrimEnd();
+                            __result = before + separator + block + "\n\n" + debug;
+                            return;
+                        }
+                    }
+                    __result = __result + separator + block;
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("tooltip", e);
+                }
+            }
+        }
+
+        /// <summary>
+        /// An operation: from the start of the bill's completion to its end, wounds the patient gets are the
+        /// operation's. The bill is deleted at the end, so its label is taken now.
+        /// </summary>
+        [HarmonyPatch(typeof(Bill_Medical), nameof(Bill_Medical.Notify_IterationCompleted))]
+        private static class Bill_Medical_Notify_IterationCompleted
+        {
+            private static void Prefix(Bill_Medical __instance, Pawn billDoer, out int __state)
+            {
+                __state = -1;
+                try
+                {
+                    Pawn patient = __instance.GiverPawn;
+                    if (patient != null)
+                    {
+                        __state = ActionContexts.Push(WoundContext.Operation, patient, billDoer, __instance.Label);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("operation", e);
+                }
+            }
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        /// <summary>A failed operation's injuries, which its outcome deals before the surgery check returns.</summary>
+        [HarmonyPatch(typeof(SurgeryOutcome), "ApplyDamage")]
+        private static class SurgeryOutcome_ApplyDamage
+        {
+            private static void Prefix(SurgeryOutcome __instance, Pawn patient)
+            {
+                try
+                {
+                    if (__instance.failure)
+                    {
+                        ActionContexts.MarkFailed(patient);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("operation outcome", e);
+                }
+            }
+        }
+
+        /// <summary>Anything the operation adds after a failed check, such as the hediff a recipe gives on failure.</summary>
+        [HarmonyPatch(typeof(Recipe_Surgery), "CheckSurgeryFail")]
+        private static class Recipe_Surgery_CheckSurgeryFail
+        {
+            private static void Postfix(bool __result, Pawn patient)
+            {
+                try
+                {
+                    if (__result)
+                    {
+                        ActionContexts.MarkFailed(patient);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("operation check", e);
+                }
+            }
+        }
+
+        /// <summary>Frostbite from the cold.</summary>
+        [HarmonyPatch(typeof(HediffGiver_Hypothermia), nameof(HediffGiver_Hypothermia.OnIntervalPassed))]
+        private static class HediffGiver_Hypothermia_OnIntervalPassed
+        {
+            private static void Prefix(Pawn pawn, out int __state) => __state = Exposure(WoundContext.Cold, pawn);
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        /// <summary>Burns from the heat.</summary>
+        [HarmonyPatch(typeof(HediffGiver_Heat), nameof(HediffGiver_Heat.OnIntervalPassed))]
+        private static class HediffGiver_Heat_OnIntervalPassed
+        {
+            private static void Prefix(Pawn pawn, out int __state) => __state = Exposure(WoundContext.Heat, pawn);
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        /// <summary>Burns from the ground, such as lava.</summary>
+        [HarmonyPatch(typeof(HediffGiver_Terrain), nameof(HediffGiver_Terrain.OnIntervalPassed))]
+        private static class HediffGiver_Terrain_OnIntervalPassed
+        {
+            private static void Prefix(Pawn pawn, out int __state) => __state = Exposure(WoundContext.BurningGround, pawn);
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        /// <summary>Vacuum burns (Odyssey). The giver's class is in the game itself, so the patch applies without it.</summary>
+        [HarmonyPatch(typeof(HediffGiver_VacuumBurn), nameof(HediffGiver_VacuumBurn.OnIntervalPassed))]
+        private static class HediffGiver_VacuumBurn_OnIntervalPassed
+        {
+            private static void Prefix(Pawn pawn, out int __state) => __state = Exposure(WoundContext.Vacuum, pawn);
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        private static int Exposure(WoundContext context, Pawn pawn)
+        {
+            try
+            {
+                return pawn != null ? ActionContexts.Push(context, pawn) : -1;
+            }
+            catch (Exception e)
+            {
+                WoundCauses.ReportOnce("exposure", e);
+                return -1;
+            }
+        }
+    }
+}

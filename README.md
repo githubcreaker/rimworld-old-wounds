@@ -1,0 +1,69 @@
+# Old Wounds
+
+A RimWorld 1.7 mod that shows how each wound, scar and missing body part came about, in its tooltip on the health tab: who or what caused it, with which weapon, when, where and at what age.
+
+The game forgets most of this. It names an injury's cause only while the fight is still in the battle log, which drops old fights, and operations, frostbite and heat burns get no cause at all. Old Wounds records the cause as the injury happens and keeps it with the injury in the save. [DESIGN.md](DESIGN.md) explains why the game has these gaps and how the mod closes them.
+
+Requires [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077).
+
+Inspired by Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121), and written from scratch: see [Credits](#credits).
+
+## What it shows
+
+Under the game's own text in a wound's tooltip, in the game's grey for a cause:
+
+```text
+Cause: Vex (pirate gunner, Red Fang Band), with assault rifle (good)
+12th of Septober, 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope
+```
+
+- **Combat:** the attacker, what it was and its faction then, and the weapon with its quality, or what an animal or an unarmed attacker hit with. An injury's own label already names its weapon, as "Gunshot (assault rifle)", so its cause line doesn't repeat it. While the battle log still has the fight, the game shows its own cause line, and the mod adds only the date and place. Once the log has dropped it, the mod shows the game's sentence itself.
+- **Operations:** the operation, the doctor, and whether it failed.
+- **Exposure:** extreme cold, extreme heat, burning ground (and which), or vacuum.
+- **Burns and other wounds that merge:** the first cause, and how many times later injuries made the wound worse, with the latest.
+- **Wounds a pawn arrived with:** "unknown, from before Vex was first seen", with no date.
+- **Anything else:** "not recorded", still with the date and place. In dev mode, the log names the code that added the wound, once for each place.
+
+A cause lasts as long as its wound. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it. Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see when it struck is "an unseen attacker", with nothing more about it.
+
+Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year").
+
+## Adding and removing it
+
+It's safe to add to a game in progress: wounds from then on get their causes. It's safe to remove too: the game ignores the causes in a save without the mod, with no error, and its next save drops them. The in-game tests check both.
+
+## Building
+
+RimWorld 1.7 runs on the Waylith engine and .NET 10. With the .NET 10 SDK or later, RimWorld from Steam and Harmony from the Steam Workshop in their default places on macOS, from the repository root:
+
+```bash
+dotnet build Source/OldWounds -c Release
+```
+
+That writes `Old Wounds/1.7/Assemblies/OldWounds.dll`. Pass `-p:RimWorldInstallDir="/path/to/RimWorld"` or `-p:RimWorldManagedDir="/path/to/folder"` for the game elsewhere, and `-p:HarmonyAssembly="/path/to/0Harmony.dll"` for Harmony. Only a Release build writes the mod's DLL; any other build goes to `Source/OldWounds/bin/`.
+
+To copy the mod into RimWorld's `Mods` folder, ready to test in the game or to upload:
+
+```bash
+dotnet build Source/OldWounds -c Release -p:DeployToRimWorld=true
+```
+
+It mirrors the `Old Wounds` folder into `Mods/OldWounds` (`-p:RimWorldModFolderName=Name` for another name), deleting anything else there, and stops before it copies or deletes anything unless that folder is missing, empty or a copy of this mod. After the first upload, it copies `About/PublishedFileId.txt` back, to be committed.
+
+## Tests
+
+The in-game tests run the mod in RimWorld itself, with no expansion, with all five, and with each alone: see [Tests/InGame/README.md](Tests/InGame/README.md).
+
+```bash
+Tests/InGame/run.sh
+```
+
+## Credits
+
+Old Wounds was inspired by Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121). As its Workshop description explains, the game already saves each wound's battle log sentence and when it happened, but stops showing the sentence once the fight leaves the battle log; that mod keeps the game's "Cause:" line showing, and says how long ago the wound happened.
+
+Old Wounds is a separate mod, written from scratch, and contains none of that mod's code, whose source isn't published.
+
+The two mods do exactly two things the same way, because any mod that shows a wound's cause and age has to: they read the battle log's sentence that the game stores on each wound (`combatLogText`) and the time at which the game added the wound (`tickAdded`). Everything else is Old Wounds' own: recording each cause as the wound happens, keeping it in the save, and the tooltip. [DESIGN.md](DESIGN.md#7-relation-to-who-shot-my-leg-off) compares the two.
+
+Uses [Harmony](https://github.com/pardeike/Harmony) by Andreas Pardeike.

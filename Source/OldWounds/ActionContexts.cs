@@ -1,0 +1,90 @@
+using System;
+using Verse;
+
+namespace OldWounds
+{
+    /// <summary>
+    /// The actions a wound can happen during (DESIGN.md, "Action contexts"): an operation, or exposure to cold, heat,
+    /// burning ground or vacuum. A patch pushes a frame for its patient as the action starts and pops it, in a Harmony
+    /// finalizer, as the action ends, whether it returned or threw. The capture takes the innermost frame for the
+    /// wounded pawn. Frames are structs in an array, as the exposure frames are pushed for every pawn at every health
+    /// interval: pushing and popping one allocates nothing.
+    /// </summary>
+    internal static class ActionContexts
+    {
+        internal struct Frame
+        {
+            public WoundContext context;
+            public Pawn patient;
+            public Pawn doctor;
+            public string operation;
+            public bool failed;
+        }
+
+        // One stack per thread: the game adds hediffs on its main thread, but a frame must never leak to another.
+        [ThreadStatic] private static Frame[] stack;
+        [ThreadStatic] private static int depth;
+
+        /// <summary>Pushes a frame and returns its index, which the finalizer gives back to <see cref="PopTo"/>.</summary>
+        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, string operation = null)
+        {
+            if (stack == null)
+            {
+                stack = new Frame[8];
+            }
+            else if (depth == stack.Length)
+            {
+                Array.Resize(ref stack, depth * 2);
+            }
+            stack[depth] = new Frame { context = context, patient = patient, doctor = doctor, operation = operation };
+            return depth++;
+        }
+
+        /// <summary>Pops the frame at index and any pushed after it, which only a missing finalizer would leave.</summary>
+        internal static void PopTo(int index)
+        {
+            if (index < 0 || stack == null)
+            {
+                return;
+            }
+            for (int i = index; i < depth; i++)
+            {
+                stack[i] = default;
+            }
+            if (index < depth)
+            {
+                depth = index;
+            }
+        }
+
+        /// <summary>The innermost frame for this pawn, if any.</summary>
+        internal static bool TryFind(Pawn patient, out Frame frame)
+        {
+            for (int i = depth - 1; i >= 0; i--)
+            {
+                if (stack[i].patient == patient)
+                {
+                    frame = stack[i];
+                    return true;
+                }
+            }
+            frame = default;
+            return false;
+        }
+
+        /// <summary>Marks the innermost operation on this patient as failed, for the injuries its failure adds.</summary>
+        internal static void MarkFailed(Pawn patient)
+        {
+            for (int i = depth - 1; i >= 0; i--)
+            {
+                if (stack[i].patient == patient && stack[i].context == WoundContext.Operation)
+                {
+                    stack[i].failed = true;
+                    return;
+                }
+            }
+        }
+
+        internal static int Depth => depth;
+    }
+}

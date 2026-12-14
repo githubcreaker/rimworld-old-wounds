@@ -1,0 +1,670 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using HarmonyLib;
+using OldWounds;
+using RimWorld;
+using RimWorld.Planet;
+using Verse;
+
+namespace OWTest
+{
+    /// <summary>
+    /// In-game tests for Old Wounds (see Tests/InGame/README.md). Inert unless the game is started with -owtest=main, load
+    /// or reinstall. main starts a quick-test colony, wounds test pawns in each way the mod records, checks the causes
+    /// and the tooltips, and saves the colony. load loads that colony and checks that every cause came back as saved.
+    /// reinstall loads the colony that the loader without the mod (Tests/InGame/Plain) saved again, and checks the
+    /// fallback for wounds saved without the mod. Each check is logged as "[OWTEST] PASS ..." or, as a warning,
+    /// "[OWTEST] FAIL ...", then one "[OWTEST] RESULT" line, and the game quits.
+    /// </summary>
+    public class OWTestComponent : GameComponent
+    {
+        internal const string P = "[OWTEST] ";
+        internal const string SaveName = "OWTest_Colony";
+        internal const string RemovedSaveName = "OWTest_Removed";
+        private const string LastName = "Testwound";
+        private static readonly string[] Scenarios = { "main", "load", "reinstall" };
+
+        // Every key the mod translates: all must exist in English.
+        private static readonly string[] Keys =
+        {
+            "OldWounds.AttackerDetails", "OldWounds.AttackerWithWeapon", "OldWounds.UnseenAttacker", "OldWounds.OperationBy",
+            "OldWounds.Operation", "OldWounds.FailedOperationBy", "OldWounds.FailedOperation", "OldWounds.ExtremeCold",
+            "OldWounds.ExtremeHeat", "OldWounds.BurningGroundOf", "OldWounds.BurningGround", "OldWounds.Vacuum",
+            "OldWounds.PreExisting", "OldWounds.Unrecorded", "OldWounds.UnrecordedDamage", "OldWounds.DateAgo", "OldWounds.Age",
+            "OldWounds.Place", "OldWounds.Separator", "OldWounds.MergedOnce", "OldWounds.MergedMany", "OldWounds.OnRecord",
+        };
+
+        // The methods the mod patches.
+        private static readonly (Type type, string method)[] Patched =
+        {
+            (typeof(HediffSet), "AddDirect"), (typeof(Hediff), "TryMergeWith"), (typeof(Hediff), "ExposeData"), (typeof(Hediff), "GetTooltip"),
+            (typeof(Bill_Medical), "Notify_IterationCompleted"), (typeof(SurgeryOutcome), "ApplyDamage"), (typeof(Recipe_Surgery), "CheckSurgeryFail"),
+            (typeof(HediffGiver_Hypothermia), "OnIntervalPassed"), (typeof(HediffGiver_Heat), "OnIntervalPassed"),
+            (typeof(HediffGiver_Terrain), "OnIntervalPassed"), (typeof(HediffGiver_VacuumBurn), "OnIntervalPassed"),
+        };
+
+        private readonly bool active;
+        private readonly string scenario;
+        private int step;
+        private int frames;
+        private int checks;
+        private int failures;
+        private int errorsBefore;
+
+        public OWTestComponent(Game game)
+        {
+            active = GenCommandLine.TryGetCommandLineArg("owtest", out scenario) && Scenarios.Contains(scenario);
+        }
+
+        private static string ExpectFile => Path.Combine(GenFilePaths.SaveDataFolderPath, "owtest-expect.txt");
+
+        public override void GameComponentUpdate()
+        {
+            if (!active)
+            {
+                return;
+            }
+            try
+            {
+                switch (step)
+                {
+                    case 0:
+                        if (Current.ProgramState != ProgramState.Playing || Find.CurrentMap == null || LongEventHandler.ShouldWaitForEvent)
+                        {
+                            return;
+                        }
+                        // A few ticks first, so that the game's own tickAdded, which reinstall falls back to, is above 0.
+                        while (scenario == "main" && Find.TickManager.TicksGame < 10)
+                        {
+                            Find.TickManager.DoSingleTick();
+                        }
+                        GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
+                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions());
+                        // Errors from here on are the tests'. run.sh also counts those the game logged as it started.
+                        errorsBefore = ErrorCount();
+                        StartupChecks();
+                        switch (scenario)
+                        {
+                            case "main":
+                                MainChecks();
+                                break;
+                            case "load":
+                                LoadChecks();
+                                break;
+                            case "reinstall":
+                                ReinstallChecks();
+                                break;
+                        }
+                        Finish(null);
+                        return;
+                    case 10:
+                        if (++frames == 30)
+                        {
+                            Root.Shutdown();
+                        }
+                        return;
+                }
+            }
+            catch (Exception e)
+            {
+                Finish("exception: " + e);
+            }
+        }
+
+        private static string Expansions()
+        {
+            List<string> on = new List<string>();
+            if (ModsConfig.RoyaltyActive)
+            {
+                on.Add("Royalty");
+            }
+            if (ModsConfig.IdeologyActive)
+            {
+                on.Add("Ideology");
+            }
+            if (ModsConfig.BiotechActive)
+            {
+                on.Add("Biotech");
+            }
+            if (ModsConfig.AnomalyActive)
+            {
+                on.Add("Anomaly");
+            }
+            if (ModsConfig.OdysseyActive)
+            {
+                on.Add("Odyssey");
+            }
+            return on.Count == 0 ? "none" : string.Join(",", on);
+        }
+
+        // ----- In every scenario
+
+        private void StartupChecks()
+        {
+            Check(LoadedModManager.RunningModsListForReading.Any(m => string.Equals(m.PackageId, "githubcreaker.OldWounds", StringComparison.OrdinalIgnoreCase)),
+                "Old Wounds is loaded");
+            foreach ((Type type, string method) in Patched)
+            {
+                HarmonyLib.Patches info = Harmony.GetPatchInfo(AccessTools.Method(type, method));
+                Check(info != null && info.Owners.Contains("githubcreaker.OldWounds"), "Old Wounds patches " + type.Name + "." + method);
+            }
+            List<string> missing = Keys.Where(k => !k.CanTranslate()).ToList();
+            Check(missing.Count == 0, "every text the mod shows has its English translation", "missing: " + string.Join(", ", missing));
+        }
+
+        // ----- main: wounds of every kind, then the save
+
+        private void MainChecks()
+        {
+            Map map = Find.CurrentMap;
+            Faction enemy = Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false);
+            Check(enemy != null, "the world has an enemy faction for the attackers");
+            Pawn vex = MakeAttacker("Vex", enemy);
+            Pawn zed = MakeAttacker("Zed", enemy);
+            Pawn mara = MakeColonist("Mara", map);
+            ThingDef rifle = ThingDef.Named("Gun_AssaultRifle");
+            string place = map.Parent.LabelCap;
+
+            // Bob's arm (DESIGN.md, section 6, test 1). A scar on his hand from Zed first.
+            Pawn bob = MakeColonist("Bob", map);
+            BodyPartRecord arm = PartNamed(bob, "Arm");
+            BodyPartRecord hand = arm.parts.First(p => p.def.defName == "Hand");
+            Hediff_Injury scar = (Hediff_Injury)HediffMaker.MakeHediff(HediffDef.Named("Cut"), bob, hand);
+            scar.Severity = 2f;
+            bob.health.AddHediff(scar, hand, new DamageInfo(DamageDefOf.Cut, 2f, 0f, -1f, zed, hand));
+            scar.TryGetComp<HediffComp_GetsPermanent>().IsPermanent = true;
+            Check(Cause(scar) is WoundCause scarCause && scarCause.Evidence == Evidence.Observed && scarCause.Attacker == "Zed",
+                "a cut on Bob's hand from Zed is recorded as Zed's", Describe(scar));
+
+            // Vex shoots the arm off with a good assault rifle: more than twice the arm's health, which the game doesn't
+            // reduce to spare the part.
+            float damage = bob.health.hediffSet.GetPartHealth(arm) + 2f * arm.def.GetMaxHealth(bob);
+            DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, vex, arm, rifle, weaponQuality: QualityCategory.Good);
+            shot.SetAllowDamagePropagation(false);
+            bob.TakeDamage(shot);
+            Hediff_MissingPart missingArm = MissingPart(bob, arm);
+            Check(missingArm != null, "Vex's shot takes Bob's arm off");
+            Check(!bob.health.hediffSet.hediffs.Contains(scar), "the scar on Bob's hand went with the arm");
+            WoundCause armCause = Cause(missingArm);
+            Check(armCause != null && armCause.Evidence == Evidence.Observed && armCause.Attacker == "Vex" && armCause.attackerDetails != null
+                && armCause.attackerDetails.Contains(enemy.Name) && armCause.WeaponDef == rifle.defName && armCause.quality == (int)QualityCategory.Good,
+                "the missing arm records Vex, of " + enemy.Name + ", with a good assault rifle", Describe(missingArm));
+            Check(armCause != null && armCause.Tick == Find.TickManager.TicksGame && armCause.Place == place && armCause.age == bob.ageTracker.AgeBiologicalYears,
+                "the missing arm records when, where and at what age", Describe(missingArm));
+            Check(bob.health.hediffSet.hediffs.Count(h => h is Hediff_MissingPart && h.Part != arm && IsUnder(h.Part, arm)) > 0
+                && bob.health.hediffSet.hediffs.Where(h => h is Hediff_MissingPart && h.Part != arm && IsUnder(h.Part, arm)).All(h => Cause(h) == null),
+                "the missing hand and fingers under the arm, which the health tab doesn't show, record nothing");
+            string expectedDate = GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(map.Tile));
+            string tip = Tip(missingArm, bob);
+            Check(tip.Contains("Cause: Vex (") && tip.Contains(enemy.Name) && tip.Contains("with " + rifle.label + " (good)"),
+                "the missing arm's tooltip names Vex, the faction and the good assault rifle", tip);
+            Check(tip.Contains(expectedDate) && tip.Contains("age " + bob.ageTracker.AgeBiologicalYears) && tip.Contains("at " + place),
+                "the missing arm's tooltip gives the date, Bob's age and the place", tip);
+            Check(CountOf(tip, "Cause:") == 1, "the missing arm's tooltip has one cause line", tip);
+            string debugTip = Strip(missingArm.GetTooltip(bob, true));
+            string debug = Strip(missingArm.DebugString()).TrimEndNewlines().TrimEnd();
+            Check(debugTip.Contains("Cause: Vex (") && (debug.NullOrEmpty() || debugTip.EndsWith(debug, StringComparison.Ordinal)),
+                "with the debug view on, the cause comes before the game's debug text", debugTip);
+
+            // A bionic arm, which goes on the shoulder, replaces the missing one: its cause goes with it.
+            RecipeDef install = DefDatabase<RecipeDef>.GetNamed("InstallBionicArm");
+            BodyPartRecord shoulder = arm.parent;
+            Operate(bob, mara, install, shoulder, null);
+            Check(!bob.health.hediffSet.hediffs.Contains(missingArm) && bob.health.hediffSet.hediffs.Any(h => h is Hediff_AddedPart && h.Part == shoulder),
+                "Mara installs a bionic arm in place of the missing one");
+            // The game marks the arm under the bionic arm as missing, which the health tab doesn't show.
+            List<Hediff> underShoulder = bob.health.hediffSet.hediffs.Where(h => h.Part != null && IsUnder(h.Part, shoulder)).ToList();
+            Check(underShoulder.All(h => Cause(h) == null), "nothing on Bob's shoulder and arm records a cause any more",
+                string.Join("; ", underShoulder.Select(Describe)));
+
+            // Removing it again: the shoulder is missing with the operation as its cause.
+            Operate(bob, mara, DefDatabase<RecipeDef>.GetNamed("RemoveBodyPart"), shoulder, null);
+            Hediff_MissingPart removed = MissingPart(bob, shoulder);
+            WoundCause removedCause = Cause(removed);
+            Check(removed != null && removedCause != null && removedCause.Evidence == Evidence.Contextual && removedCause.Context == WoundContext.Operation
+                && removedCause.Doctor == "Mara" && !removedCause.Failed && !removedCause.Operation.NullOrEmpty(),
+                "removing the bionic arm leaves the shoulder missing, with Mara's operation as its cause", Describe(removed));
+            tip = removed != null ? Tip(removed, bob) : "";
+            // The game's Translate capitalizes the operation after the colon.
+            Check(tip.IndexOf("Cause: operation by Mara: " + removedCause?.Operation, StringComparison.OrdinalIgnoreCase) >= 0, "its tooltip names the operation and Mara",
+                tip + " | operation recorded: [" + removedCause?.Operation + "]");
+
+            // A failed operation (section 6, test 4): every wound it gives is the failed operation's.
+            Pawn ann = MakeColonist("Ann", map);
+            BodyPartRecord annShoulder = PartNamed(ann, "Arm").parent;
+            SurgeryOutcomeEffectDef failure = new SurgeryOutcomeEffectDef
+            {
+                defName = "OWTest_Failure",
+                outcomes = new List<SurgeryOutcome> { new SurgeryOutcome_Failure { chance = 1f, totalDamage = 10, failure = true, applyEffectsToPart = true } },
+            };
+            List<Hediff> before = ann.health.hediffSet.hediffs.ToList();
+            Operate(ann, mara, install, annShoulder, failure);
+            List<Hediff> fromFailure = ann.health.hediffSet.hediffs.Where(h => !before.Contains(h) && (h is Hediff_Injury || h is Hediff_MissingPart)).ToList();
+            Check(fromFailure.Count > 0 && !ann.health.hediffSet.hediffs.Any(h => h is Hediff_AddedPart), "Mara's failed operation wounds Ann and installs nothing");
+            Check(fromFailure.Count > 0 && fromFailure.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == "Mara"),
+                "each wound from it records Mara's failed operation", string.Join("; ", fromFailure.Select(Describe)));
+            tip = fromFailure.Count > 0 ? Tip(fromFailure[0], ann) : "";
+            Check(tip.Contains("Cause: failed operation by Mara: "), "their tooltip says the operation failed", tip);
+
+            // Merges (section 6, test 3): two burns on one leg, from Vex then Zed, are one wound.
+            Pawn cal = MakeColonist("Cal", map);
+            BodyPartRecord leg = PartNamed(cal, "Leg");
+            cal.TakeDamage(Plain(DamageDefOf.Burn, 3f, vex, leg));
+            cal.TakeDamage(Plain(DamageDefOf.Burn, 3f, zed, leg));
+            List<Hediff> burns = cal.health.hediffSet.hediffs.Where(h => h.def.defName == "Burn" && h.Part == leg).ToList();
+            WoundCause burnCause = burns.Count == 1 ? Cause(burns[0]) : null;
+            Check(burns.Count == 1, "Zed's burn merges into Vex's on Cal's leg", burns.Count + " burns");
+            Check(burnCause != null && burnCause.Attacker == "Vex" && burnCause.Merges == 1 && burnCause.Last?.Attacker == "Zed",
+                "the burn keeps Vex as its first cause and Zed as the latest", burns.Count == 1 ? Describe(burns[0]) : "");
+            tip = burns.Count == 1 ? Tip(burns[0], cal) : "";
+            Check(tip.Contains("Cause: Vex (") && tip.Contains("Made worse since: Zed ("), "its tooltip gives both", tip);
+            // A tended burn doesn't merge: the next is a wound of its own.
+            if (burns.Count == 1)
+            {
+                burns[0].Tended(1f, 1f);
+            }
+            cal.TakeDamage(Plain(DamageDefOf.Burn, 3f, zed, leg));
+            burns = cal.health.hediffSet.hediffs.Where(h => h.def.defName == "Burn" && h.Part == leg).ToList();
+            Check(burns.Count == 2 && Cause(burns[1]) is WoundCause second && second.Attacker == "Zed" && second.Merges == 0 && Cause(burns[0])?.Merges == 1,
+                "after the burn is tended, Zed's next burn is a wound of its own", string.Join("; ", burns.Select(Describe)));
+
+            // The game's own battle log sentence: shown by the game while the log keeps the fight, then by the mod.
+            Pawn dee = MakeColonist("Dee", map);
+            BodyPartRecord torso = dee.RaceProps.body.corePart;
+            DamageInfo hit = Plain(DamageDefOf.Bullet, 5f, vex, torso, rifle);
+            DamageWorker.DamageResult result = dee.TakeDamage(hit);
+            BattleLogEntry_RangedImpact entry = new BattleLogEntry_RangedImpact(vex, dee, dee, rifle, rifle.Verbs[0].defaultProjectile, null);
+            Find.BattleLog.Add(entry);
+            result.AssociateWithLog(entry);
+            Hediff gunshot = dee.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part == torso);
+            string sentence = gunshot != null ? Strip(gunshot.combatLogText) : null;
+            Check(gunshot != null && !sentence.NullOrEmpty() && Cause(gunshot)?.Attacker == "Vex", "a logged shot at Dee has the game's sentence and Vex as its cause");
+            tip = gunshot != null ? Tip(gunshot, dee) : "";
+            Check(CountOf(tip, "Cause:") == 1 && tip.Contains(sentence ?? "?") && !tip.Contains("Cause: Vex (") && tip.Contains(expectedDate),
+                "while the log keeps the fight, the tooltip has the game's cause line, and the mod adds only when and where", tip);
+            if (gunshot != null)
+            {
+                // As after the battle log drops the fight and the game saves: the entry is gone, the sentence stays.
+                gunshot.combatLogEntry = null;
+            }
+            tip = gunshot != null ? Tip(gunshot, dee) : "";
+            Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && tip.Contains(expectedDate),
+                "once the log has dropped the fight, the mod shows the game's sentence itself, once", tip);
+
+            // Added with nothing that says why: not recorded, but still dated. Dev mode names where it came from.
+            Hediff bruise = dee.health.AddHediff(HediffDef.Named("Bruise"), PartNamed(dee, "Leg"));
+            Check(Cause(bruise)?.Evidence == Evidence.Unrecorded && Cause(bruise).Tick == Find.TickManager.TicksGame,
+                "a bruise added with no damage records no cause, only when", Describe(bruise));
+            tip = Tip(bruise, dee);
+            Check(tip.Contains("Cause: not recorded") && tip.Contains(expectedDate), "its tooltip says so, with the date", tip);
+            Check(Log.Messages.Any(m => m.text.StartsWith("[Old Wounds] No cause recorded for Bruise", StringComparison.Ordinal) && m.text.Contains("OWTest")),
+                "dev mode names the code that added it");
+
+            // Burning ground: the frame around HediffGiver_Terrain names the ground. This ground burns for the test only.
+            Pawn eve = MakeColonist("Eve", map);
+            TerrainDef ground = eve.Position.GetTerrain(map);
+            int savedBurnDamage = ground.burnDamage;
+            float savedBurnInterval = ground.burnIntervalTicks;
+            float savedIgnite = ground.ignitePawnsIntervalTicks;
+            List<Hediff> eveBefore = eve.health.hediffSet.hediffs.ToList();
+            try
+            {
+                ground.burnDamage = 5;
+                ground.burnIntervalTicks = 0.001f;
+                ground.ignitePawnsIntervalTicks = 0f;
+                new HediffGiver_Terrain().OnIntervalPassed(eve, null);
+            }
+            finally
+            {
+                ground.burnDamage = savedBurnDamage;
+                ground.burnIntervalTicks = savedBurnInterval;
+                ground.ignitePawnsIntervalTicks = savedIgnite;
+            }
+            Hediff groundBurn = eve.health.hediffSet.hediffs.FirstOrDefault(h => !eveBefore.Contains(h) && h is Hediff_Injury);
+            Check(groundBurn != null && Cause(groundBurn) is WoundCause gc && gc.Evidence == Evidence.Contextual && gc.Context == WoundContext.BurningGround
+                && gc.terrainDef == ground.defName, "a burn from the ground records the ground, " + ground.label, groundBurn != null ? Describe(groundBurn) : "no burn");
+            tip = groundBurn != null ? Tip(groundBurn, eve) : "";
+            Check(tip.Contains("Cause: burning ground (" + ground.label + ")"), "its tooltip names the ground", tip);
+            Check(ActionContexts.Depth == 0, "no action frame is left open");
+
+            // Wounds a pawn is made with: old, with no time or place.
+            PreExistingChecks(enemy);
+
+            // Anomaly: an attacker the player can't see stays unseen.
+            UnseenChecks(enemy, dee);
+
+            // The colony is saved, with what load must find again.
+            SaveColony(map);
+        }
+
+        private void PreExistingChecks(Faction enemy)
+        {
+            Pawn old = null;
+            for (int i = 0; i < 40 && old == null; i++)
+            {
+                Pawn p = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
+                    canGeneratePawnRelations: false, fixedBiologicalAge: 75f, fixedChronologicalAge: 80f));
+                if (p.health.hediffSet.hediffs.Any(h => h is Hediff_Injury || h is Hediff_MissingPart))
+                {
+                    old = p;
+                }
+                else
+                {
+                    Find.WorldPawns.PassToWorld(p, PawnDiscardDecideMode.Discard);
+                }
+            }
+            if (!Check(old != null, "an old pawn is made with old wounds"))
+            {
+                return;
+            }
+            List<Hediff> wounds = old.health.hediffSet.hediffs.Where(h => h is Hediff_Injury || (h is Hediff_MissingPart && Cause(h) != null)).ToList();
+            Check(wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting && c.Tick < 0),
+                "each wound the pawn was made with is recorded as older than the pawn's arrival, with no time", string.Join("; ", wounds.Select(Describe)));
+            string tip = Tip(wounds[0], old);
+            Check(tip.Contains("Cause: unknown, from before " + old.LabelShort + " was first seen") && !tip.Contains(" ago)"),
+                "its tooltip says the cause is unknown, without a date", tip);
+            Find.WorldPawns.PassToWorld(old, PawnDiscardDecideMode.Discard);
+        }
+
+        private void UnseenChecks(Faction enemy, Pawn victim)
+        {
+            HediffDef invisibility = DefDatabase<HediffDef>.GetNamedSilentFail("HoraxianInvisibility");
+            if (!ModsConfig.AnomalyActive || invisibility == null)
+            {
+                Log.Message(P + "SKIP the unseen attacker checks: they need Anomaly");
+                return;
+            }
+            Pawn ghost = MakeAttacker("Ghost", enemy);
+            ghost.health.AddHediff(invisibility);
+            // Faded out long ago, so the player can't see it now.
+            ghost.mindState.lastBecameVisibleTick = -999999;
+            ghost.mindState.lastBecameInvisibleTick = Find.TickManager.TicksGame - 100000;
+            if (!Check(ghost.IsHiddenFromPlayer(), "an attacker with Horaxian invisibility is hidden from the player"))
+            {
+                return;
+            }
+            BodyPartRecord leg = PartNamed(victim, "Leg");
+            List<Hediff> before = victim.health.hediffSet.hediffs.ToList();
+            victim.TakeDamage(Plain(DamageDefOf.Cut, 3f, ghost, leg));
+            Hediff cut = victim.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
+            WoundCause cause = Cause(cut);
+            Check(cause != null && cause.Unseen && cause.Attacker == null && cause.attackerDetails == null && cause.WeaponDef == null && cause.bodyWeapon == null,
+                "the unseen attacker's cut records nothing about it", cut != null ? Describe(cut) : "no cut");
+            string tip = cut != null ? Tip(cut, victim) : "";
+            Check(tip.Contains("Cause: an unseen attacker") && !tip.Contains("Ghost") && !tip.Contains(enemy.Name), "its tooltip says only \"an unseen attacker\"", tip);
+        }
+
+        private void SaveColony(Map map)
+        {
+            List<string> expected = Signatures(map);
+            File.WriteAllLines(ExpectFile, expected);
+            // Saved without this component, so that the loader without the mod can load the colony with no error about
+            // a missing class. The game adds the component back when the harness loads the colony.
+            List<GameComponent> components = Current.Game.components;
+            int index = components.IndexOf(this);
+            components.RemoveAt(index);
+            try
+            {
+                GameDataSaveLoader.SaveGame(SaveName);
+            }
+            finally
+            {
+                components.Insert(index, this);
+            }
+            string path = GenFilePaths.FilePathForSavedGame(SaveName);
+            if (!Check(File.Exists(path), "the colony is saved"))
+            {
+                return;
+            }
+            string text = File.ReadAllText(path);
+            MatchCollection nodes = Regex.Matches(text, "<oldWounds>.*?</oldWounds>", RegexOptions.Singleline);
+            int bytes = nodes.Sum(m => m.Length);
+            Log.Message(P + "the save has " + nodes.Count + " oldWounds nodes, " + bytes + " bytes in all, of " + text.Length + " (" + (100.0 * bytes / text.Length).ToString("0.0")
+                + "%)");
+            Check(nodes.Count >= expected.Count(s => !s.EndsWith("|none", StringComparison.Ordinal)), "the save holds a cause for each test wound that has one");
+            Check(!text.Contains("OWTest.OWTestComponent"), "the save names no class of the harness");
+        }
+
+        // ----- load: the colony main saved, with the mod
+
+        private void LoadChecks()
+        {
+            Check(LoadedFromMenu.Done, "the colony was loaded from the main menu");
+            Map map = Find.CurrentMap;
+            if (!Check(File.Exists(ExpectFile), "main left what the load must find"))
+            {
+                return;
+            }
+            List<string> expected = File.ReadAllLines(ExpectFile).ToList();
+            List<string> found = Signatures(map);
+            List<string> lost = expected.Except(found).ToList();
+            List<string> gained = found.Except(expected).ToList();
+            Check(lost.Count == 0 && gained.Count == 0 && expected.Count > 0, "every test wound has the cause it was saved with (" + expected.Count + " wounds)",
+                "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
+            Pawn bob = TestPawn(map, "Bob");
+            Hediff missing = bob != null ? MissingPart(bob, PartNamed(bob, "Arm").parent) : null;
+            string tip = missing != null ? Tip(missing, bob) : "";
+            Check(tip.Contains("Cause: operation by Mara: ") && tip.Contains(" ago)"), "Bob's missing shoulder still shows Mara's operation, with its date", tip);
+            Pawn cal = TestPawn(map, "Cal");
+            Hediff merged = cal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && Cause(h)?.Merges == 1);
+            tip = merged != null ? Tip(merged, cal) : "";
+            Check(tip.Contains("Made worse since: Zed ("), "Cal's merged burn still shows Zed as the latest", tip);
+            NewWoundCheck(map);
+        }
+
+        // ----- reinstall: the colony saved again without the mod
+
+        private void ReinstallChecks()
+        {
+            Check(LoadedFromMenu.Done, "the colony was loaded from the main menu");
+            Map map = Find.CurrentMap;
+            List<Pawn> pawns = TestPawns(map).ToList();
+            List<Hediff> wounds = pawns.SelectMany(p => p.health.hediffSet.hediffs).Where(h => h is Hediff_Injury || h is Hediff_MissingPart).ToList();
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) == null), "saved without the mod, the test wounds have no recorded cause", wounds.Count + " wounds");
+            Pawn bob = TestPawn(map, "Bob");
+            Hediff missing = bob != null ? MissingPart(bob, PartNamed(bob, "Arm").parent) : null;
+            string tip = missing != null ? Tip(missing, bob) : "";
+            Check(tip.Contains("Cause: not recorded") && tip.Contains("On record for "), "Bob's missing shoulder falls back to how long it has been on record", tip);
+            Pawn dee = TestPawn(map, "Dee");
+            Hediff gunshot = dee?.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && !h.combatLogText.NullOrEmpty());
+            string sentence = gunshot != null ? Strip(gunshot.combatLogText) : null;
+            tip = gunshot != null ? Tip(gunshot, dee) : "";
+            Check(gunshot != null && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence), "Dee's gunshot still shows the game's sentence, once", tip);
+            NewWoundCheck(map);
+        }
+
+        /// <summary>After a load, a new wound is recorded as before.</summary>
+        private void NewWoundCheck(Map map)
+        {
+            Pawn ann = TestPawn(map, "Ann");
+            Pawn vex = Find.WorldPawns.AllPawnsAliveOrDead.FirstOrDefault(p => (p.Name as NameTriple)?.Nick == "Vex" && (p.Name as NameTriple)?.Last == LastName);
+            if (!Check(ann != null && vex != null, "Ann and Vex are in the loaded colony"))
+            {
+                return;
+            }
+            List<Hediff> before = ann.health.hediffSet.hediffs.ToList();
+            ann.TakeDamage(Plain(DamageDefOf.Cut, 2f, vex, PartNamed(ann, "Leg")));
+            Hediff cut = ann.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
+            Check(Cause(cut) is WoundCause c && c.Attacker == "Vex" && c.Tick == Find.TickManager.TicksGame, "a new cut from Vex is recorded", cut != null ? Describe(cut) : "no cut");
+        }
+
+        // ----- Helpers
+
+        private static WoundCause Cause(Hediff hediff) => WoundCauses.TryGet(hediff, out WoundCause cause) ? cause : null;
+
+        private static Pawn MakeColonist(string name, Map map)
+        {
+            Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Colonist, Faction.OfPlayer, forceGenerateNewPawn: true,
+                canGeneratePawnRelations: false, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f, forceNoGear: true));
+            pawn.Name = new NameTriple(name, name, LastName);
+            // Without the wounds and conditions it was made with, so that each check sees only its own.
+            pawn.health.Reset();
+            GenSpawn.Spawn(pawn, CellFinder.RandomClosewalkCellNear(map.Center, map, 10), map);
+            return pawn;
+        }
+
+        private static Pawn MakeAttacker(string name, Faction faction)
+        {
+            Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(faction), faction, forceGenerateNewPawn: true,
+                canGeneratePawnRelations: false, forceNoGear: true));
+            pawn.Name = new NameTriple(name, name, LastName);
+            Find.WorldPawns.PassToWorld(pawn, PawnDiscardDecideMode.KeepForever);
+            return pawn;
+        }
+
+        /// <summary>A humanlike kind of the faction's: not every faction has a basic member kind.</summary>
+        private static PawnKindDef MemberKind(Faction faction) => faction.def.basicMemberKind ?? faction.RandomPawnKind() ?? PawnKindDefOf.Villager;
+
+        private static IEnumerable<Pawn> TestPawns(Map map) => map.mapPawns.AllPawns.Where(p => (p.Name as NameTriple)?.Last == LastName);
+
+        private static Pawn TestPawn(Map map, string name) => TestPawns(map).FirstOrDefault(p => ((NameTriple)p.Name).Nick == name);
+
+        private static BodyPartRecord PartNamed(Pawn pawn, string defName) => pawn.RaceProps.body.AllParts.First(p => p.def.defName == defName);
+
+        private static Hediff_MissingPart MissingPart(Pawn pawn, BodyPartRecord part) =>
+            pawn.health.hediffSet.hediffs.OfType<Hediff_MissingPart>().FirstOrDefault(h => h.Part == part);
+
+        private static bool IsUnder(BodyPartRecord part, BodyPartRecord ancestor)
+        {
+            for (BodyPartRecord p = part; p != null; p = p.parent)
+            {
+                if (p == ancestor)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static DamageInfo Plain(DamageDef def, float amount, Thing instigator, BodyPartRecord part, ThingDef weapon = null)
+        {
+            DamageInfo dinfo = new DamageInfo(def, amount, 0f, -1f, instigator, part, weapon);
+            dinfo.SetAllowDamagePropagation(false);
+            return dinfo;
+        }
+
+        /// <summary>Completes an operation as a doctor would, with the outcome given (null: always succeeds).</summary>
+        private void Operate(Pawn patient, Pawn doctor, RecipeDef recipe, BodyPartRecord part, SurgeryOutcomeEffectDef outcome)
+        {
+            SurgeryOutcomeEffectDef saved = recipe.surgeryOutcomeEffect;
+            recipe.surgeryOutcomeEffect = outcome;
+            try
+            {
+                // Otherwise the game deletes the bill without applying it.
+                Check(recipe.Worker.GetPartsToApplyOn(patient, recipe).Contains(part), recipe.defName + " can be done on " + patient.LabelShort + "'s " + part.Label);
+                Bill_Medical bill = new Bill_Medical(recipe, null);
+                patient.BillStack.AddBill(bill);
+                bill.Part = part;
+                bill.Notify_IterationCompleted(doctor, new List<Thing>());
+            }
+            finally
+            {
+                recipe.surgeryOutcomeEffect = saved;
+            }
+        }
+
+        /// <summary>The tooltip as text, without its color tags.</summary>
+        private static string Tip(Hediff hediff, Pawn pawn) => Strip(hediff.GetTooltip(pawn, false));
+
+        private static string Strip(string text) => text == null ? null : Regex.Replace(text, "<[^>]+>", "");
+
+        private static int CountOf(string text, string part) => text == null ? 0 : Regex.Matches(text, Regex.Escape(part)).Count;
+
+        private static string Describe(Hediff hediff)
+        {
+            if (hediff == null)
+            {
+                return "no hediff";
+            }
+            WoundCause c = Cause(hediff);
+            return hediff.def.defName + " on " + (hediff.Part?.Label ?? "body") + ": " + (c == null ? "no cause"
+                : c.Evidence + "/" + c.Context + " attacker=" + c.Attacker + " details=" + c.attackerDetails + " weapon=" + c.WeaponDef + " quality=" + c.quality
+                + " doctor=" + c.Doctor + " failed=" + c.Failed + " op=" + c.Operation + " tick=" + c.Tick + " place=" + c.Place + " merges=" + c.Merges);
+        }
+
+        /// <summary>A line for each eligible wound of the test pawns, which main saves and load compares.</summary>
+        private static List<string> Signatures(Map map)
+        {
+            List<string> lines = new List<string>();
+            foreach (Pawn pawn in TestPawns(map))
+            {
+                foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(h => h is Hediff_Injury || h is Hediff_MissingPart))
+                {
+                    string head = ((NameTriple)pawn.Name).Nick + "|" + h.def.defName + "|" + (h.Part?.Label ?? "body") + "|" + h.loadID;
+                    WoundCause c = Cause(h);
+                    lines.Add(c == null ? head + "|none" : head + "|" + c.Evidence + "|" + c.Context + "|" + c.Attacker + "|" + c.attackerDetails + "|" + c.WeaponDef + "|"
+                        + c.quality + "|" + c.bodyWeapon + "|" + c.damageDef + "|" + c.Doctor + "|" + c.Failed + "|" + c.Operation + "|" + c.terrainDef + "|" + c.Tick + "|"
+                        + c.absTick + "|" + c.hasLongitude + "|" + c.longitude.ToString("R") + "|" + c.age + "|" + c.Place + "|" + c.tile + "|" + c.Merges + "|"
+                        + c.Last?.Attacker + "|" + c.Last?.Tick);
+                }
+            }
+            lines.Sort(StringComparer.Ordinal);
+            return lines;
+        }
+
+        private static int ErrorCount() => Log.Messages.Count(m => m.type == LogMessageType.Error);
+
+        private bool Check(bool ok, string what, string detail = null)
+        {
+            checks++;
+            if (ok)
+            {
+                Log.Message(P + "PASS " + what);
+            }
+            else
+            {
+                failures++;
+                Log.Warning(P + "FAIL " + what + (detail.NullOrEmpty() ? "" : " (" + detail + ")"));
+            }
+            return ok;
+        }
+
+        private void Finish(string abortReason)
+        {
+            int errors = ErrorCount() - errorsBefore;
+            // A scenario that made no check tests nothing, so it fails.
+            bool pass = abortReason == null && failures == 0 && errors == 0 && checks > 0;
+            Log.Message(P + "RESULT " + (pass ? "PASS" : "FAIL") + " scenario=" + scenario + " checks=" + checks + " failed=" + failures + " errors=" + errors
+                + (abortReason == null ? checks == 0 ? " no checks ran" : "" : " aborted: " + abortReason));
+            step = 10;
+            frames = 0;
+        }
+    }
+
+    /// <summary>
+    /// For -owtest=load and reinstall, which start without -quicktest, at the main menu: loads the colony that main saved,
+    /// or that the loader without the mod saved again.
+    /// </summary>
+    [StaticConstructorOnStartup]
+    public static class LoadedFromMenu
+    {
+        /// <summary>Whether the harness loaded the colony from the main menu, with no game running, as after a restart.</summary>
+        public static bool Done { get; private set; }
+
+        static LoadedFromMenu()
+        {
+            if (GenCommandLine.TryGetCommandLineArg("owtest", out string scenario) && (scenario == "load" || scenario == "reinstall"))
+            {
+                string name = scenario == "load" ? OWTestComponent.SaveName : OWTestComponent.RemovedSaveName;
+                LongEventHandler.QueueLongEvent(() => Load(name), "LoadingLongEvent", false, null);
+            }
+        }
+
+        private static void Load(string name)
+        {
+            string path = GenFilePaths.FilePathForSavedGame(name);
+            if (!File.Exists(path))
+            {
+                Log.Error(OWTestComponent.P + "RESULT FAIL checks=0 failed=0 errors=1 aborted: no colony saved at " + path);
+                Root.Shutdown();
+                return;
+            }
+            Done = GenScene.InEntryScene && Current.Game == null;
+            Log.Message(OWTestComponent.P + "loading the colony " + name);
+            GameDataSaveLoader.LoadGame(name);
+        }
+    }
+}

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ModMetaData>
+	<name>Old Wounds</name>
+	<authors>
+		<li>githubcreaker</li>
+	</authors>
+	<packageId>githubcreaker.OldWounds</packageId>
+	<modVersion>0.1.0</modVersion>
+	<supportedVersions>
+		<li>1.7</li>
+	</supportedVersions>
+	<modDependencies>
+		<li>
+			<packageId>brrainz.harmony</packageId>
+			<displayName>Harmony</displayName>
+			<steamWorkshopUrl>steam://url/CommunityFilePage/2009463077</steamWorkshopUrl>
+			<downloadUrl>https://github.com/pardeike/HarmonyRimWorld/releases/latest</downloadUrl>
+		</li>
+	</modDependencies>
+	<loadAfter>
+		<li>brrainz.harmony</li>
+	</loadAfter>
+	<description>Shows how each wound, scar and missing body part came about, in its tooltip on the health tab: who or what caused it, with which weapon, when, where and at what age.
+
+The game forgets most of this. It names an injury's cause only while the fight is still in the battle log, which drops old fights, and operations, frostbite and heat burns get no cause at all. Old Wounds records the cause when the injury happens, for combat, operations (and whether they failed), and exposure to cold, heat, burning ground and vacuum, and keeps it with the injury in your save.
+
+A cause lasts as long as its injury. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it.
+
+Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see is "an unseen attacker".
+
+Wounds from before you added the mod show what the game still knows, such as the battle log's sentence.
+
+Inspired by Tixiv's "Who shot my leg off?". Old Wounds is written from scratch and contains none of that mod's code. The two do only two things the same way, as any mod that shows a wound's cause and age must: they read the battle log's sentence and the time the game added the wound, which the game itself keeps on each wound. The rest is Old Wounds' own.
+
+Requires Harmony.</description>
+</ModMetaData>

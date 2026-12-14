@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    The in-game test harness: a small mod (packageId owtest.harness) that does nothing unless RimWorld is started with
+    -owtest=<scenario>. Tests/InGame/run.sh builds it and installs it; see Tests/InGame/README.md. It is never shipped.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>OWTestHarness</AssemblyName>
+    <RootNamespace>OWTest</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <DebugType>none</DebugType>
+    <OutputPath>bin/</OutputPath>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+  </PropertyGroup>
+
+  <!--
+    RimWorld 1.7's managed DLLs, as for the mod itself. On macOS the game's folder defaults to the Steam install; override
+    with dotnet build -p:RimWorldManagedDir="/path/to/folder"
+  -->
+  <PropertyGroup Condition="'$(RimWorldManagedDir)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
+    <RimWorldManagedDir>$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS/</RimWorldManagedDir>
+  </PropertyGroup>
+  <PropertyGroup>
+    <_RimWorldDir Condition="'$(RimWorldManagedDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(RimWorldManagedDir)'))</_RimWorldDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp">
+      <HintPath>$(_RimWorldDir)Assembly-CSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityStubs">
+      <HintPath>$(_RimWorldDir)UnityStubs.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Harmony, to check that the mod's patches are in place. -->
+  <PropertyGroup Condition="'$(HarmonyAssembly)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
+    <HarmonyAssembly>$(HOME)/Library/Application Support/Steam/steamapps/workshop/content/294100/2009463077/1.7/Assemblies/0Harmony.dll</HarmonyAssembly>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="0Harmony">
+      <HintPath>$(HarmonyAssembly)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!--
+    The mod, whose code the harness calls directly. It is referenced as a project, not as its built DLL, so building the
+    harness builds the mod first, and an IDE sees the harness's uses of the mod's code (with the DLL, Rider took members
+    that only the harness uses for unused). Private=false: the game loads the mod's DLL from the mod, so no copy of it
+    goes into the harness's output, where the game would load it a second time.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="../../../Source/OldWounds/OldWounds.csproj">
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Target Name="CheckHarnessReferences" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(_RimWorldDir)Assembly-CSharp.dll')" Text="RimWorld 1.7's Assembly-CSharp.dll was not found in '$(_RimWorldDir)'. Pass the folder that holds it: dotnet build -p:RimWorldManagedDir=&quot;/path/to/folder&quot;" />
+  </Target>
+</Project>

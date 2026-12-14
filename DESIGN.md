@@ -1,0 +1,480 @@
+# Old Wounds: design proposal
+
+Written 2026-12-13 against RimWorld **1.7.5028 rev893**, decompiled with
+`ilspycmd`. Class and method names below refer to that build's
+`Assembly-CSharp.dll`.
+
+**Revision 4 (2026-12-13).** Phase 1 is built (`Source/OldWounds`) and has
+in-game tests (`Tests/InGame`). Where the build departs from the proposal,
+the text below now describes the build; [section 10](#10-first-release)
+lists the departures.
+
+**Revision 3 (2026-12-13).** A cause now lives exactly as long as its
+condition: there is no history of healed or replaced parts. Tests cover
+Core only, all expansions, and each expansion alone.
+
+**Revision 2** followed an external review,
+[Old-Wounds-review.md](Old-Wounds-review.md), and its DLC matrix,
+[Old-Wounds-DLC-matrix.md](Old-Wounds-DLC-matrix.md). Its findings were
+checked against the decompiled code and hold. Revision 3 makes several of
+them moot; [Appendix A](#appendix-a-review-disposition) says which.
+
+To regenerate the decompiled source:
+
+```bash
+~/.dotnet/tools/ilspycmd --disable-updatecheck -p -o <outdir> -r "$HOME/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS" "$HOME/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS/Assembly-CSharp.dll"
+```
+
+## 1. What "Who shot my leg off?" does
+
+Tixiv's mod (Workshop 3491552121, packageId `Tixiv.WhoShotMyLegOff`, for
+1.5 and 1.6, last updated June 2025). Its Workshop description explains how
+it works:
+
+- Each wound already saves its battle log sentence and when it happened,
+  but the game stops showing the sentence once the fight is purged from the
+  pawn's battle log, which the description calls a likely oversight. The mod
+  patches only the function that gets a wound's battle log entry, so the
+  grey "Cause: ..." line stays.
+- It also shows on the wound when it happened ("Occurred X ago").
+- Because the game already saves both, it works on wounds from before it was
+  installed, and it is safe to remove.
+
+The text is the game's own, kept with the wound, so it disappears when the
+wound does: a healed wound or a replaced limb keeps no text. Its limits:
+
+- It only shows what vanilla already wrote. Vanilla writes a cause in about
+  10 combat code paths. Everything else (surgery, starting scars, frostbite,
+  quests, rituals, disease) still shows nothing.
+- Time is relative only ("occurred 1 year ago"), never a date or a place.
+- It is a fixed sentence, in the language the game had when it wrote it,
+  with no attacker, faction or weapon to reason about.
+
+## 2. How vanilla records an injury's cause
+
+Each `Hediff` saves these fields:
+
+| Field | Set by | Shown |
+|---|---|---|
+| `tickAdded` | `Hediff.PostAdd`: every hediff, at the current tick | nowhere |
+| `combatLogText` | `DamageWorker.DamageResult.AssociateWithLog`: `log.ToGameStringFromPOV(null)`; also written directly by `CompTargetEffect_PsychicShock` | tooltip "Cause:" line, only while the entry is alive |
+| `combatLogEntry` | same; a `WeakReference<LogEntry>`, nulled on save once inactive | click a row to jump to the Log tab |
+| `sourceDef`, `sourceLabel`, `sourceToolLabel`, `sourceBodyPartGroup`, `sourceHediffDef` | `DamageWorker_AddInjury`, from the `DamageInfo` | `Hediff_Injury.LabelInBrackets`, e.g. "gunshot (revolver)" |
+| `Hediff_MissingPart.lastInjury` | `HediffSet.AddDirect`, when a part's health reaches 0 | the label: "shot off", "lost to frostbite" |
+
+`AssociateWithLog` is called from only these places: `Bullet`,
+`Verb_MeleeAttack`, `DamageWorker` (explosions), `Verb_ShootBeam`,
+`PowerBeam`, `Tornado`, `Fire`, `Building_TrapDamager`,
+`RoofCollapserImmediate` and `Hediff_DarknessExposure`. It runs after the
+damage has been applied, and it writes to every hediff in the damage result,
+including a `MissingPart` the hit created.
+
+`Hediff.GetTooltip` prints "Cause: <text>" only if `GetCombatLogInfo`
+returns `true`, and that needs `combatLogEntry.Target != null`.
+`Hediff.ExposeData` keeps saving `combatLogText` forever, so the text is
+still in old saves. That part of the original mod's description is right.
+
+## 3. Why the gaps exist
+
+| What the player sees | Vanilla cause |
+|---|---|
+| A wound's "Cause:" line disappears after a while | `BattleLog` keeps 20 battles. Past that, it drops the oldest once its last entry is 7 days (420,000 ticks) old. Worse, `Battle.Notify_PawnDiscarded` deletes every entry that concerns a discarded pawn. `WorldPawnGC` discards dead raiders routinely, so the line can vanish within days of the fight. |
+| Scars and missing limbs on starting colonists and recruits | `AgeInjuryUtility.GenerateRandomOldAgeInjuries` invents them during pawn generation: a 15% roll per eighth of life expectancy (humanlikes), with some becoming amputations and half of lost legs getting a peg leg (installed with no surgeon). These have no cause by design. |
+| Surgery scars, amputations, harvested organs | `Recipe_RemoveBodyPart.DamagePart` and `HealthUtility.GiveRandomSurgeryInjuries` call `TakeDamage` with no instigator and no log. The surgeon is recorded only in a `DidSurgery` tale. |
+| Frostbite, heat burns, vacuum burns | `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn` call `TakeDamage` with no instigator. Heat and terrain burns use the same `Burn` def as fire, but only fire writes a log. |
+| Wounds on refugees, quest pawns and pod survivors | `HealthUtility.DamageUntilDowned` and `DamageLegsUntilIncapableOfMoving`; no log. A metalhorror's emergence uses `DamageUntilDowned` too. |
+| Rituals, executions, entities, acid and more | About 50 files call `TakeDamage` without `AssociateWithLog`: `JobDriver_Blind` (a `SurgicalCut`), `ExecutionUtility`, `JobDriver_Scarify` (adds a permanent injury directly), `CompDevourer`, `Projectile_Liquid`, `PitGate`, psychic rituals... |
+| A body part lost to disease | A carcinoma stage with `destroyPart` adds `MissingBodyPart` from `Hediff.TickInterval`, with no `DamageInfo`. |
+| Later hits on a merged injury | Seven Core injuries have `canMerge`: `Burn`, `ElectricalBurn`, `ChemicalBurn`, `AcidBurn` (all via `BurnBase`), `Crush`, `Shredded` and `Frostbite`. Anomaly adds `PsychicInjury` and `PsychicInjurySkin`, Odyssey `VacuumBurn`. `Hediff.TryMergeWith` folds the new injury into the old one, which keeps its first cause and `tickAdded`. |
+| A missing part says "shot off" but not with what | `HediffSet.AddDirect` doesn't copy `sourceDef` and the other source fields to the new `MissingPart`. |
+
+**Not a gap: losing or replacing a part clears it.** `Hediff_MissingPart.PostAdd`
+and `Hediff_AddedPart.PostAdd` call `Pawn_HealthTracker.RestorePart`, which
+removes every hediff on that part and its children. Natural part
+installation does the same through
+`MedicalRecipesUtility.RestorePartAndSpawnAllPreviousParts`. Old Wounds
+relies on this (section 4.1).
+
+## 4. Proposal
+
+Record the cause when the injury happens, for every path, not only combat.
+Keep it with the condition, and show it better than a grey sentence.
+
+### 4.1 Principles
+
+1. **A cause lives exactly as long as its condition.** It shows while the
+   hediff exists: an unhealed wound, a scar, a missing part. It goes when the
+   hediff goes: the wound heals, a treatment cures the scar, or the part is
+   restored or replaced. There is no record of healed or replaced parts.
+
+   Example: a rifle shot blows off Bob's arm. The missing arm shows the
+   shooter, the rifle, the date and the place. Bob's old hand scar disappears
+   with the arm, as in vanilla. A bionic arm is installed later: the missing
+   arm, and its cause, are gone. If the bionic is removed again, the arm is
+   missing with a new cause, the removal operation.
+
+2. **Evidence before inference.** Every cause says how it is known:
+   *observed* (from `DamageInfo` or a vanilla log sentence), *contextual*
+   (from a matched action such as an operation or a ritual), *inferred*
+   (a heuristic, such as disease part loss), *pre-existing* (present when the
+   pawn was generated, date unknown) or *unrecorded*. The display never
+   presents an inference as fact.
+
+3. **Never reveal what the game hides.** See section 4.6.
+
+4. **Leave vanilla fields alone.** `combatLogText` and the source fields are
+   read, never written. Other mods use them.
+
+5. **The cause is stored on the hediff itself,** so it is saved, moved and
+   discarded with it.
+
+### 4.2 Why clearing healed wounds costs nothing
+
+Because the cause is stored on the hediff itself (section 4.4), vanilla's own
+removal discards it. The mod needs no code to notice healing, replacement or
+cures, whatever route removes the hediff: `RemoveHediff`, `RestorePart`,
+another mod editing the list directly. Nothing grows over a long colony.
+
+Keeping every injury forever would cost more, not less. It needs an archive
+that outlives the hediffs, saved separately and capped so it doesn't bloat;
+code that sees every removal route (`RestorePart` bypasses `RemoveHediff`, and
+other mods edit the list directly), which was the hardest part of revision 2;
+and a list view to read the result.
+
+### 4.3 What a cause holds
+
+- How it is known (principle 2).
+- When: game tick, absolute tick and the place's longitude (for the date),
+  and the pawn's biological age then.
+- Where: a place label, plus the tile and its layer when valid. Never the map
+  the player happens to be viewing.
+- Who: an instigator snapshot (name, kind, faction at the time). The
+  instigator may be a pawn, an animal, a turret or a trap, with or without a
+  faction. An attacker hidden from the player is "an unseen attacker", with
+  no identity (section 4.6).
+- With what: weapon def name, with quality only when the weapon reports it
+  (`DamageInfo` defaults to Normal); tool or body part used; damage def.
+- A note: the operation, ritual or exposure.
+- For merged injuries: the first cause, the most recent one and a count.
+
+Def names are saved as strings with fallback labels, so removed content
+still displays. There are no hard references to pawns, defs, world objects or
+log entries.
+
+### 4.4 Capture and storage
+
+**Capture** is a postfix on `HediffSet.AddDirect(hediff, dinfo,
+damageResult)`, which every normal addition passes through. It reads the
+`DamageInfo` and the current action context (below). Then:
+
+- If the hediff is in the list after the call, the cause is attached to it.
+- If it merged, a postfix on `TryMergeWith` has noted the receiver. The
+  receiver keeps its first cause and gains a contribution.
+- If the addition was rejected, nothing is kept.
+
+The "shot off" case needs no special handling this way. In one call,
+`DamageWorker_AddInjury` adds the injury (with a **null** part argument: the
+part is on `injury.Part`, which can differ from `DamageInfo.HitPart`). The
+part's health reaches 0, and `AddDirect` adds a `MissingPart` in a nested
+call, passing the same `DamageInfo`. `Hediff_MissingPart.PostAdd` then
+removes the injury and older scars on the arm. The `MissingPart` gets its
+cause from its own `AddDirect` call; the injury's cause leaves with the
+injury. The hidden child `MissingPart`s (hand, fingers) need none: the
+health tab shows only the top-most missing part
+(`GetMissingPartsCommonAncestors`). `Hediff_MissingPart.PostAdd` adds them
+through `AddDirect` with no `DamageInfo`, so capture skips a `MissingPart`
+whose parent part is already missing; otherwise each would log as
+unrecorded. For the same reason it skips one under an added part:
+`Hediff_AddedPart.PostAdd` marks the parts under a prosthetic as missing (a
+bionic arm goes on the shoulder, so the arm under it is "missing"), and the
+health tab never shows those.
+
+Vanilla's battle sentence arrives later, but `AssociateWithLog` writes it to
+the surviving `MissingPart` itself, so the display reads it there. For a
+merged injury, the sentence is written to the incoming object that never
+joined the list. The mod doesn't pass it on: the merge's own capture already
+recorded that hit's attacker and weapon, which is what "Made worse since"
+shows.
+
+Things capture never sees, and doesn't need to:
+
+- `CheckPredicateAfterAddingHediff` (behind `WouldDieAfterAddingHediff`)
+  adds and removes hypothetical hediffs on the list directly, bypassing
+  `AddDirect`.
+- Pawn generation retries: `Pawn_HealthTracker.Reset` clears the hediffs and
+  their causes go with them.
+- Severity changes in place (`HealthUtility.AdjustSeverity`).
+
+A hediff that another mod inserts directly gets no cause and displays as
+unrecorded, with whatever vanilla fields it has.
+
+**Storage:** a postfix on `Hediff.ExposeData` writes one versioned child node,
+`oldWounds`, inside the hediff's own save node. All 27 vanilla hediff classes
+that override `ExposeData` call the base method, so the postfix runs for
+each. In memory, causes sit in a weak table keyed by the hediff object.
+Without the mod, the loader never reads the unknown node (it has no
+unread-node check), and the next save drops it. The in-game tests' `remove`
+scenario checks this with a populated save, in every configuration.
+
+Every pawn's eligible hediffs carry their cause, so a captured raider's wounds
+stay explained after recruitment.
+
+#### Action contexts
+
+Contexts are frames on a stack scoped to the current game, the patient and
+the action. A frame is popped only by the code that pushed it, in a Harmony
+finalizer, so an exception or a skipped original still pops it and the
+original exception is preserved. A specific inner frame (a ritual inside a
+job) wins over a broad outer one (a bill).
+
+| Context | Source | How known |
+|---|---|---|
+| Damage with an instigator | `DamageInfo` | observed |
+| Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from `Recipe_Surgery.CheckSurgeryFail`'s return value, not from re-running anything. | contextual |
+| Generated pawn | `PawnGenerator.IsBeingGenerated(pawn)`; also `AgeInjuryUtility`'s peg leg | pre-existing, date unknown |
+| Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
+| Rituals | `JobDriver_Blind.Blind` and `JobDriver_Scarify.Scarify`, which run inside a toil: the doer comes from the executing job driver. If the job can't be matched, the performer is unknown. | contextual |
+| Found wounded | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
+| Disease part loss | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
+| Brain lost on death | `CheckForStateChange` adds a missing brain with the original `DamageInfo`; shown as a consequence of that damage, not a brain hit | observed |
+| Fallback | "not recorded (<damage type>)", plus a dev-mode log naming the call site once per site, except for hidden hediffs | unrecorded |
+
+#### What gets a cause
+
+| Include | Exclude |
+|---|---|
+| Visible `Hediff_Injury`, temporary or permanent | Implants, prosthetics, psylinks, mechlinks: not wounds |
+| Visible top-level `Hediff_MissingPart` | Diseases, drugs, pregnancy (a Same Room Lovin' pregnancy must stay out) |
+| `VacuumBurn`, explicitly, though it can't scar | Any hediff while it is not `Visible` (section 4.6) |
+
+### 4.5 Display
+
+1. **Tooltip.** A `Hediff.GetTooltip` postfix adds what vanilla doesn't
+   show, in vanilla's grey. If vanilla's "Cause:" line is present (live log
+   entry), it adds only the date, age and place: the sentence already names
+   the attacker. If the entry has expired but the injury still has vanilla's
+   sentence (`combatLogText`), the mod shows that sentence as the cause.
+   Otherwise it shows the saved cause, once:
+
+   > Cause: Vex (pirate gunner, Red Fang Band), with revolver (good)
+   > 12th of Septober, 5502 (1 year, 3 days ago) · age 34 · at New Hope
+
+   The weapon is left out where the injury's own label already names it
+   ("Gunshot (revolver)"). With the debug view on, the block goes before
+   vanilla's debug text. Pre-existing and unrecorded causes say so:
+   "unknown, from before Mara was first seen", "not recorded". The display
+   also reads vanilla's fields at draw time,
+   so values set after the addition (a metalhorror's emergence fills the
+   source fields after the damage returns) still show. It never parses
+   translated text and never changes `GetCombatLogInfo`, which also drives
+   log navigation. Immutable fragments are cached; the elapsed time is
+   recomputed when drawn.
+
+2. **Row click** is vanilla's: jump to the Log tab while the entry is alive.
+   There is no history view, since there is no history.
+
+Compact Hediffs calls `Hediff.GetTooltip` per hediff, so the block shows
+there too. Nice Health Tab is unverified.
+
+### 4.6 Hidden information (Anomaly)
+
+Some Anomaly mechanics depend on the player not knowing: whether a colonist
+carries a metalhorror, who infected them, what attacked from the dark. The
+mod must not weaken that.
+
+1. **Hidden conditions get nothing.** A hediff that isn't `Visible` gets no
+   cause recorded or shown, and no dev log. The metalhorror implant is not a
+   wound and is excluded anyway; its `ImplantSource` is never read or stored.
+2. **Late discovery shows only the discovery.** A wound added while it
+   isn't `Visible` gets a hidden marker instead of a cause, so once it is
+   visible it shows no cause and no date: never its hidden onset, source or
+   attacker. The marker also keeps the existing-save fallback (section 4.7)
+   from dating it by `tickAdded`. A "noticed on <date>" line is left for
+   phase 2.
+3. **Unseen attackers stay unseen.** If the instigator is hidden from the
+   player when it strikes (`InvisibilityUtility.IsHiddenFromPlayer`), the
+   cause is "an unseen attacker", with no name, kind or faction. Only a
+   sentence vanilla itself wrote, which the player could already read in the
+   log, is shown as is.
+4. **An operation frame credits only the operation.** `Bill_Medical` calls
+   `MetalhorrorUtility.Infect` inside the same method as the operation. The
+   implant it adds is hidden and excluded, so the operation is never blamed
+   for it, and nothing hints that it happened.
+5. **Emergence is not "found wounded".** A metalhorror emerging calls
+   `DamageUntilDowned`. The "found wounded" label is only for the named
+   refugee and quest callers.
+
+Tests for these run in the Anomaly-only and all-expansions configurations
+(section 6).
+
+### 4.7 Existing saves
+
+No migration pass. A hediff without an `oldWounds` node falls back to
+vanilla's fields at draw time:
+
+- `combatLogText` verbatim, plus the source fields.
+- A positive `tickAdded` gives "On record for <period>": how long the game
+  has had the hediff, not a date. A pawn's wounds from its making have the
+  tick it was made, often long before anyone saw it, so a date would read as
+  the injury's. Zero or a missing value is ambiguous: no line.
+- Otherwise "not recorded".
+- `lastInjury == SurgicalCut` supports "surgical cut" at most. Blinding,
+  prosthetic bookkeeping, failed operations and amputations all produce it.
+
+### 4.8 Compatibility and cost
+
+- **Harmony is a hard dependency.** About.xml declares `brrainz.harmony` in
+  `modDependencies` and `loadAfter`, unlike Same Room Lovin', which uses it
+  optionally. The missing-dependency message is not tested yet.
+- Prefixes, postfixes and finalizers. No transpilers.
+- If "Who shot my leg off?" (packageId `Tixiv.WhoShotMyLegOff`) is active,
+  the mod keeps capturing but drops its own cause and elapsed lines where
+  that mod already shows them. The 1.7 port (Workshop 3852896621) is
+  unverified.
+- Cost is unmeasured. Capture runs on additions, not per tick, and the
+  eligibility check runs first. Measure additions, merges, allocations, save
+  size, load time and hover cost against a control.
+- RimWorld 1.7 runs on the Waylith engine and .NET 10. The build setup in
+  `~/Developer/rimworld-same-room-lovin` (`net10.0`, references to
+  `Assembly-CSharp`, `UnityStubs`, `Waylith` and Harmony's 1.7 `0Harmony.dll`)
+  carries over, and so can its `Tests/InGame` harness.
+
+## 5. Phases
+
+1. **First release:** capture on `AddDirect` with merges, storage on the
+   hediff, the hidden-information rules, the tooltip and the fallback for
+   existing saves. Contexts: damage with an instigator, operations with
+   outcomes, generated pawns and exposure.
+2. **More attribution:** rituals, refugees and quests, disease inference,
+   Anomaly entities and duplicated pawns.
+3. **Extras:** settings, translations, coexistence with "Who shot my leg
+   off?".
+
+## 6. Testing
+
+Configurations: **Core only, all five expansions, and each expansion
+alone** (seven in all). `Tests/InGame/run.sh`, adapted from Less Rebuff's
+and Same Room Lovin's harnesses, runs them; its
+[README](Tests/InGame/README.md) lists what each scenario checks. The
+review's [32-configuration matrix](Old-Wounds-DLC-matrix.md) stays a reference if a bug points at a
+specific combination.
+
+The first release's tests cover 1 (without the cures), 3, 4 (the removal is
+of the bionic arm), 5, 6 and 7, and the unseen attacker. Not yet covered:
+healing and cures, the metalhorror cases, cold, heat and vacuum (built, with
+the same frame as burning ground, which is tested), and each expansion's own
+sources below.
+
+In every configuration:
+
+1. **Bob's arm.** A pawn with a hand scar loses the arm to a named shooter
+   with a rifle. The missing arm shows the shooter, the rifle, the date and
+   the place; the hand scar is gone. Install a bionic arm: no cause remains
+   for that arm, in the tooltip or in the save. Remove the bionic: the arm is
+   missing with the removal operation as its cause. Save and reload at each
+   step.
+2. **Healing clears.** A cut heals fully; a scar is cured (biosculpter,
+   healer mech serum where available). Nothing remains in the tooltip or the
+   save.
+3. **Merges.** Two burns from different sources on one part: first cause,
+   most recent, count. Repeat with a tended injury, which doesn't merge.
+4. **Operations.** Success, failure, and a removal-only operation.
+5. **Expired log.** Discard the attacker and let the battle log drop the
+   fight: the cause still shows.
+6. **Old save.** Load a save made without the mod: fallback text only, no
+   invented surgeon, attacker or date.
+7. **Removal.** Remove the mod from a copy of a populated save, load, save,
+   reinstall. Count errors and log size.
+
+With Anomaly (Anomaly alone and all expansions):
+
+- An undiscovered metalhorror: nothing in any tooltip, and no dev log.
+  Then a successful inspection, a failed one, an infected surgeon operating,
+  and an emergence.
+- An attack by an unseen entity: "an unseen attacker", no identity.
+
+Each other expansion alone exercises its own injury sources: Royalty
+(psylink rituals), Ideology (blinding, scarification, biosculpter cures),
+Biotech (genes that prevent or cure scars, sterilization failures), Odyssey
+(vacuum burns, orbit and surface places).
+
+## 7. Relation to "Who shot my leg off?"
+
+Old Wounds was inspired by Tixiv's mod and contains none of its code, whose
+source isn't published.
+
+The two mods do exactly two things the same way, which any mod that shows a
+wound's cause and age has to: both read vanilla's `combatLogText` (the
+battle log's sentence, stored on the hediff) and `tickAdded` (the tick at
+which the hediff was added). They are the only fields in which vanilla
+keeps who caused a wound and when it was added (section 2); its other fields
+name only the weapon or the kind of damage, which the wound's label already
+shows. So there is no other way to do either. Everything else differs:
+
+| | "Who shot my leg off?" | Old Wounds |
+|---|---|---|
+| Cause shown | The game's battle log sentence, where the game wrote one | Its own record, taken as each wound is added, for combat, operations and exposure; the game's sentence where it exists |
+| Kept in the save | Nothing of its own | A cause in each wound's save data |
+| Time | How long ago | The date, age and place, recorded when the wound happens; for wounds saved before the mod, how long the game has had them |
+
+## 8. Name
+
+**Old Wounds**, chosen 2026-12-13. Project folder:
+`~/Developer/rimworld-old-wounds`. `packageId`: `githubcreaker.OldWounds`,
+after the existing mods' ids; the Harmony id is the same.
+
+Also considered: Scar Tissue, Patient History, Wound Ledger.
+
+A quick web search found no RimWorld mod named Old Wounds. Search the
+Workshop itself, and check the package id, before publishing.
+
+## 9. Decisions
+
+1. Don't mirror a summary into vanilla `combatLogText`. (Settled in
+   revision 2.)
+2. A cause lives as long as its condition; healed and replaced parts keep no
+   history. Every pawn's live wounds carry their cause. (Revision 3;
+   replaces the earlier archive for player-relevant pawns.)
+3. The attacker's side is out of scope. Without an archive it could only
+   list wounds still present on other pawns.
+4. Tests: Core only, all expansions, each expansion alone. (Revision 3.)
+5. Installed prosthetics and implants get no "installed by" text: they are
+   not wounds.
+6. The merged hit's vanilla sentence is not passed on to the receiver
+   (section 4.4). The merge's own capture covers it.
+7. Existing saves get "On record for <period>", not a date (section 4.7).
+
+## 10. First release
+
+Built 2026-12-13 as version 0.1.0 (`Old Wounds/1.7/Assemblies/OldWounds.dll`).
+Departures from the proposal above, each now described where it applies:
+
+- Child `MissingPart`s under a missing part or an added part are skipped
+  (4.4).
+- Merges don't pass on the incoming object's battle sentence (4.4).
+- With a live log entry, the mod adds the date, age and place, not attacker
+  details; with an expired entry, it shows vanilla's sentence as the cause
+  (4.5).
+- A wound added while hidden gets a hidden marker; "noticed on" waits for
+  phase 2 (4.6).
+- Existing saves show "On record for", not a date (4.7).
+- Not built yet: coexistence with "Who shot my leg off?" (phase 3).
+
+## Appendix A: review disposition
+
+| Review finding | Disposition |
+|---|---|
+| Capture at `AddHediff` loses the destroying injury and older scars; nested adds, null part, merges | **Accepted, simplified in revision 3.** The `MissingPart` gets its cause from its own nested `AddDirect` call, and losing the scars is now intended. Merges handled in section 4.4. |
+| Merges: one hediff, several events; seven merging defs in Core | **Accepted**; the earlier count of four was wrong. |
+| Archive, closure and pruning can't wait for phase 2 | **Moot** in revision 3: there is no archive. |
+| Separate evidence from inference; no false surgeons or heat burns | **Accepted.** Principle 2 and the context table. |
+| Hidden conditions must never leak (metalhorror) | **Accepted** and expanded: section 4.6. |
+| `GameComponent` removal dumps the ledger twice | **Accepted** (verified in `ScribeExtractor`). Storage is a child node of each hediff. |
+| Leave `combatLogText` untouched | **Accepted.** |
+| Tooltip: add only missing details; keep log navigation | **Accepted.** Grouped-row clicks and the history view are moot without history. |
+| Explicit inclusion rule; `VacuumBurn`; pregnancy | **Accepted.** Implants are now excluded entirely. |
+| Harmony as a hard dependency; finalizers in the "no transpilers" claim | **Accepted.** |
+| "Negligible" cost is unmeasured | **Accepted.** |
+| Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labelled as inferred. |
+| Run all 32 DLC configurations | **Replaced:** Core, all, and each expansion alone. |
+| Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. |

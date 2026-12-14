@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>Old Wounds test loader, without the mod</name>
+  <author>githubcreaker</author>
+  <packageId>owtest.plain</packageId>
+  <supportedVersions>
+    <li>1.7</li>
+  </supportedVersions>
+  <description>In-game tests for Old Wounds (Tests/InGame in its repository): loads a colony saved with Old Wounds in a game without it, and saves it again. Does nothing unless RimWorld is started with -owtest=remove.</description>
+</ModMetaData>
