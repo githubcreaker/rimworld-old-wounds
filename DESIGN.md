@@ -249,6 +249,7 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Disease part loss | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
 | Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. Nothing of the implant or its source (section 4.6) | contextual |
 | Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it that is a source of consciousness, as the game picks the brain (`BodyPartTagDefOf.ConsciousnessSource`, whatever a race calls the part): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's, and so does any other part another mod removes during the check | contextual; the attacker observed |
+| Porcupine defense (Odyssey) | A frame on `CompPorcupine.PostPostApplyDamage`, which puts a quill in the torso of a flesh pawn that hits the animal other than with a ranged weapon, with no `DamageInfo` and no sentence. It applies only to a `Hediff_PorcupineQuill` on that pawn: "injured by a porcupine's quills while attacking it", the animal's kind kept as a def with its label. A quill from a bite or scratch is the porcupine's, observed | contextual |
 | Fallback | "not recorded (<damage type>)", plus a dev-mode log naming the call site once per site, except for hidden hediffs | unrecorded |
 
 #### What gets a cause
@@ -258,7 +259,7 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Visible `Hediff_Injury`, temporary or permanent | Implants, prosthetics, psylinks, mechlinks: not wounds |
 | Visible top-level `Hediff_MissingPart` | Diseases, drugs, pregnancy (a Same Room Lovin' pregnancy must stay out) |
 | `VacuumBurn`, explicitly, though it can't scar | Any hediff while it is not `Visible` (section 4.6) |
-| | Other conditions: no cause. One with vanilla's sentence is shown as a wound from before the mod (4.5) |
+| Odyssey's `Hediff_PorcupineQuill`, which stays until surgery removes it | Other conditions: no cause. One with vanilla's sentence is shown as a wound from before the mod (4.5) |
 
 ### 4.5 Display
 
@@ -287,12 +288,12 @@ ritual inside a job) wins over a broad outer one (a bill).
    (`CompTargetEffect_PsychicShock`), and through `AssociateWithLog` on
    every hediff a damage's result holds: the eye conditions a melee kick
    adds (`Verb_MeleeApplyHediff`, the `KickMaterialInEyes` tool of sand,
-   dirt, mud, gravel and water terrain) and Odyssey's porcupine quill from
-   a bite or scratch (`additionalHediffsThisPart`). Conditions vanilla adds
-   with no sentence get nothing: a quill from a porcupine's defense
-   (`CompPorcupine` adds it directly), toxic buildup, Anomaly's dark
-   psychic shock, a psychic shock from neural heat. Nothing is saved for
-   these. Another mod's condition with a sentence is shown by the same
+   dirt, mud, gravel and water terrain). Conditions vanilla adds with no
+   sentence get nothing: toxic buildup, Anomaly's dark psychic shock, a
+   psychic shock from neural heat. Nothing is saved for these. Odyssey's
+   porcupine quills are wounds instead (4.4): one from a bite or scratch
+   (`additionalHediffsThisPart`) has the sentence and the porcupine as its
+   attacker, and one from its defense the defense's frame. Another mod's condition with a sentence is shown by the same
    rule, which reads only the def; a mod with its own rules on what a
    condition discloses, beyond the def's visibility, may still need
    support of its own.
@@ -557,7 +558,7 @@ shows. So there is no other way to do either. Everything else differs:
 | Cause shown | The game's battle log sentence, where the game wrote one | Its own record, taken as each wound is added, for combat, operations and exposure; the game's sentence where it exists |
 | Kept in the save | Nothing of its own | A cause in each wound's save data |
 | Time | How long ago | The date, age and place, recorded when the wound happens; for wounds saved before the mod, how long the game has had them |
-| Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | The same for the sentence, except a condition of a kind that can be hidden (4.6, item 6); a cause of its own only for wounds: injuries, scars and missing parts (sections 4.4 and 4.5) |
+| Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | The same for the sentence, except a condition of a kind that can be hidden (4.6, item 6); a cause of its own only for wounds: injuries, scars, missing parts and Odyssey's porcupine quills (sections 4.4 and 4.5) |
 
 ## 8. Name
 
@@ -652,7 +653,8 @@ reproduced these in the game. Each was checked against the build since.
 | A renamed pawn's pre-existing wound keeps the old name | **Fixed** (4.5). Tested within one tick. |
 | The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
 | A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
-| A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): a visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved, unless it is of a kind that can be hidden (next row). Tested with a psychic shock lance's shock, sand in the eyes added with no sentence and, with Odyssey, both kinds of porcupine quill. A porcupine quill, which only surgery removes, could get a cause of its own: **open**, phase 2. |
+| A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): a visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved, unless it is of a kind that can be hidden (next row). Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. Porcupine quills were tested here too, until they got a cause of their own (next row). |
+| A porcupine quill, which only surgery removes, has no cause of its own, and one from the porcupine's defense shows nothing (a later note) | **Fixed** (4.4): quills are wounds. One from a bite or scratch is the porcupine's; one from its defense is the defense's, from a frame on `CompPorcupine.PostPostApplyDamage`: "injured by a porcupine's quills while attacking it". Tested with both, a second defense quill merging into the first, and a save and load. |
 | A condition that was hidden when its sentence was written reveals it once it shows (a later review; another mod's condition) | **Fixed** (4.6, item 6): only a condition whose def can never be hidden gets the game's sentence, with nothing saved, so "Who shot my leg off?" shows the sentence on some conditions Old Wounds doesn't. Tested with a test def whose first stage is hidden. A comp that hides it added at runtime, a def changed after it was first read, or a patch on `Visible` is not detected: **known**, until a mod that does one is reported. |
 | Another mod's tooltip prefix that skips the game's method has its text added to (a later review) | **Fixed** (4.5): the postfix takes `__runOriginal`, and leaves an empty tooltip alone. Tested with a prefix replacing and emptying a wound's and a psychic shock's tooltips. |
 | A sentence of spaces only gives an empty cause line (a later review) | **Fixed** (4.5): it counts as none. |

@@ -24,6 +24,7 @@ That cause line is the mod's own record. Most combat wounds also get a sentence 
 - **Exposure:** extreme cold, extreme heat, burning ground (and which), or vacuum.
 - **Burns and other wounds that merge:** the first cause, and how many times later injuries made the wound worse, with the latest.
 - **A metalhorror's emergence** (Anomaly): "a metalhorror emerged", or "a metalhorror emerged during surgical inspection" when an inspection made it emerge. The inspection's own incision is still the operation's, and nothing tells of the infection.
+- **A porcupine's quills** (Odyssey): a quill is a wound too, as only surgery removes it. One from a bite or scratch is the porcupine's. One a porcupine leaves in whoever attacks it reads "injured by a porcupine's quills while attacking it".
 - **A brain destroyed as its owner was downed:** a raider who can't die otherwise, as a deathless one, loses the brain when the game rolls their death. The cause reads "brain destroyed when Joe was downed", then "Downed by:" and whoever downed them.
 - **Wounds a pawn arrived with:** "unknown, from before Vex was first seen", with no date.
 - **Anything else:** "not recorded", still with the date and place. In dev mode, the log names the code that added the wound, once for each place.
@@ -32,7 +33,7 @@ A cause lasts as long as its wound. When a wound heals, a scar is cured or a los
 
 Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, is recorded under that, with its date: "Further damage: extreme heat", or "Further damage recorded 3 times, most recently from extreme heat".
 
-Some conditions that aren't wounds get a battle log sentence from the game too: a psychic shock from a psychic shock lance, sand, dirt, mud, gravel or water kicked into the eyes in a melee fight, and, with Odyssey, a quill from a porcupine's bite or scratch. They get the same as a wound from before the mod: the game's sentence, still shown once the fight leaves the battle log, and how long the pawn has had them. Old Wounds records nothing for them, so they add nothing to the save. A condition the game gives no sentence gets nothing, such as a quill a porcupine leaves in whoever attacks it, or toxic buildup from a venomous bite. Nor does a condition of a kind that can be hidden, as another mod's hidden infection: it may have been hidden when the sentence was written.
+Some conditions that aren't wounds get a battle log sentence from the game too: a psychic shock from a psychic shock lance, and sand, dirt, mud, gravel or water kicked into the eyes in a melee fight. They get the same as a wound from before the mod: the game's sentence, still shown once the fight leaves the battle log, and how long the pawn has had them. Old Wounds records nothing for them, so they add nothing to the save. A condition the game gives no sentence gets nothing, such as toxic buildup from a venomous bite. Nor does a condition of a kind that can be hidden, as another mod's hidden infection: it may have been hidden when the sentence was written.
 
 ## Settings
 

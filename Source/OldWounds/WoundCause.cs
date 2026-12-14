@@ -41,6 +41,11 @@ namespace OldWounds
         /// attacker fields say what downed them.
         /// </summary>
         Downed,
+        /// <summary>
+        /// A quill a porcupine's defense left in the pawn attacking it (Odyssey). The weapon fields name the animal's race,
+        /// whose quills they are.
+        /// </summary>
+        PorcupineDefense,
     }
 
     /// <summary>

@@ -22,6 +22,8 @@ namespace OldWounds
             public Pawn doctor;
             public string operation;
             public bool failed;
+            /// <summary>What the context comes from, where it names a thing: the porcupine whose quills they are.</summary>
+            public Thing source;
         }
 
         // One stack per thread: the game adds hediffs on its main thread, but a frame must never leak to another.
@@ -29,7 +31,7 @@ namespace OldWounds
         [ThreadStatic] private static int depth;
 
         /// <summary>Pushes a frame and returns its token, which the finalizer gives back to <see cref="PopTo"/>.</summary>
-        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, string operation = null)
+        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, string operation = null, Thing source = null)
         {
             if (stack == null)
             {
@@ -39,7 +41,7 @@ namespace OldWounds
             {
                 Array.Resize(ref stack, depth * 2);
             }
-            stack[depth] = new Frame { context = context, patient = patient, doctor = doctor, operation = operation };
+            stack[depth] = new Frame { context = context, patient = patient, doctor = doctor, operation = operation, source = source };
             return ++depth;
         }
 
@@ -69,13 +71,14 @@ namespace OldWounds
         /// frame applies only to the brain going missing, which the game does there in place of a death: a missing part
         /// that is a source of consciousness, as the game picks the brain, whatever a race calls it. Anything else added
         /// while the game checks whether the pawn is downed, as a part another mod removes then, belongs to the frame
-        /// around it.
+        /// around it. A <see cref="WoundContext.PorcupineDefense"/> frame applies only to a quill.
         /// </summary>
         internal static bool TryFind(Pawn patient, Hediff hediff, out Frame frame)
         {
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff)))
+                if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
+                    && (stack[i].context != WoundContext.PorcupineDefense || hediff is Hediff_PorcupineQuill))
                 {
                     frame = stack[i];
                     return true;

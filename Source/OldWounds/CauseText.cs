@@ -278,6 +278,11 @@ namespace OldWounds
                     return cause.operation.NullOrEmpty()
                         ? "OldWounds.Emerged".Translate().RawText
                         : Fill("OldWounds.EmergedDuring", cause.operation.Named("OPERATION"));
+                case WoundContext.PorcupineDefense:
+                    string animal = Label<ThingDef>(cause.weaponDef, cause.weaponLabel);
+                    return animal.NullOrEmpty()
+                        ? "OldWounds.QuillsAny".Translate().RawText
+                        : Fill("OldWounds.Quills", Find.ActiveLanguageWorker.WithIndefiniteArticle(animal).Named("ANIMAL"));
                 case WoundContext.Downed:
                     string part = hediff?.Part?.Label ?? "?";
                     return Fill("OldWounds.LostWhenDowned", part.Named("PART"), patient.Named("PAWN"));

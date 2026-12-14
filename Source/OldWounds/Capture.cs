@@ -19,10 +19,11 @@ namespace OldWounds
         private static readonly HashSet<string> reportedSites = new HashSet<string>();
 
         /// <summary>
-        /// The wounds that get a cause: injuries, temporary or permanent (vacuum burns among them), and missing parts.
-        /// Not implants, prosthetics, psylinks, diseases, drugs or pregnancies.
+        /// The wounds that get a cause: injuries, temporary or permanent (vacuum burns among them), missing parts, and
+        /// Odyssey's porcupine quills, which stay until surgery removes them. Not implants, prosthetics, psylinks, diseases,
+        /// drugs or pregnancies.
         /// </summary>
-        internal static bool Eligible(Hediff hediff) => hediff is Hediff_Injury || hediff is Hediff_MissingPart;
+        internal static bool Eligible(Hediff hediff) => hediff is Hediff_Injury || hediff is Hediff_MissingPart || hediff is Hediff_PorcupineQuill;
 
         /// <summary>Per condition def, whether one of its conditions can ever be hidden.</summary>
         private static readonly Dictionary<HediffDef, bool> canBeHidden = new Dictionary<HediffDef, bool>();
@@ -193,6 +194,14 @@ namespace OldWounds
                             TerrainDef terrain = pawn.Position.GetTerrain(pawn.Map);
                             cause.terrainDef = terrain?.defName;
                             cause.terrainLabel = terrain?.label;
+                        }
+                        break;
+                    case WoundContext.PorcupineDefense:
+                        // The animal's race, as a def with its label, as a weapon is kept.
+                        if (frame.source?.def != null)
+                        {
+                            cause.weaponDef = frame.source.def.defName;
+                            cause.weaponLabel = frame.source.def.label;
                         }
                         break;
                     case WoundContext.Emergence:

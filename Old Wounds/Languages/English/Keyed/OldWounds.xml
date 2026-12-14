@@ -24,6 +24,10 @@
 	<OldWounds.BurningGroundOf>burning ground ({TERRAIN})</OldWounds.BurningGroundOf>
 	<OldWounds.BurningGround>burning ground</OldWounds.BurningGround>
 	<OldWounds.Vacuum>exposure to vacuum</OldWounds.Vacuum>
+	<!-- A quill a porcupine's defense left in the pawn attacking it (Odyssey). ANIMAL is its kind, with an article: "a porcupine". -->
+	<OldWounds.Quills>injured by {ANIMAL}'s quills while attacking it</OldWounds.Quills>
+	<!-- The same, where the animal's kind isn't known. -->
+	<OldWounds.QuillsAny>injured by an animal's quills while attacking it</OldWounds.QuillsAny>
 
 	<!-- A metalhorror bursting out of its host. {OPERATION} is the operation it emerged during, as the bill named it,
 	     such as "surgical inspection". -->

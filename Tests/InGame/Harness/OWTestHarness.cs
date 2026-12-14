@@ -43,7 +43,7 @@ namespace OWTest
             "OldWounds.SinceAndDate", "OldWounds.Ago", "OldWounds.JustNow", "OldWounds.Age", "OldWounds.Place", "OldWounds.Separator",
             "OldWounds.MergedOnce", "OldWounds.MergedMany", "OldWounds.OnRecord", "OldWounds.LessThanAnHour",
             "OldWounds.Emerged", "OldWounds.EmergedDuring", "OldWounds.LostWhenDowned", "OldWounds.DownedBy", "OldWounds.FurtherOnce",
-            "OldWounds.FurtherMany",
+            "OldWounds.FurtherMany", "OldWounds.Quills", "OldWounds.QuillsAny",
             "OldWounds.Settings.Intro", "OldWounds.Settings.Time", "OldWounds.Settings.Age", "OldWounds.Settings.Place",
             "OldWounds.Settings.DateAndSince", "OldWounds.Settings.SinceAndDate", "OldWounds.Settings.DateOnly",
             "OldWounds.Settings.SinceOnly", "OldWounds.Settings.MoveUp", "OldWounds.Settings.MoveDown", "OldWounds.Settings.Precision",
@@ -66,6 +66,7 @@ namespace OWTest
             (typeof(HediffGiver_Hypothermia), "OnIntervalPassed"), (typeof(HediffGiver_Heat), "OnIntervalPassed"),
             (typeof(HediffGiver_Terrain), "OnIntervalPassed"), (typeof(HediffGiver_VacuumBurn), "OnIntervalPassed"),
             (typeof(Hediff_MetalhorrorImplant), "Emerge"), (typeof(Pawn_HealthTracker), "CheckForStateChange"),
+            (typeof(CompPorcupine), "PostPostApplyDamage"),
         };
 
         private readonly bool active;
@@ -1117,10 +1118,10 @@ namespace OWTest
         }
 
         /// <summary>
-        /// Odyssey's porcupine quills. One from a porcupine's scratch gets the melee hit's sentence, as the game's melee
-        /// attack writes it, and keeps it once the log drops it. One the porcupine's defense leaves in Jun as she hits it
-        /// has no sentence, and gets nothing: Jun, as a second quill on a part merges into the first, which keeps its
-        /// sentence.
+        /// Odyssey's porcupine quills, which are wounds with a cause. One from a porcupine's scratch is the porcupine's,
+        /// with the melee hit's sentence, as the game's melee attack writes it, kept once the log drops it. One the
+        /// porcupine's defense leaves in Jun as she hits it has no sentence and no damage: it is the defense's, and a second
+        /// merges into it. Jun, as a second quill on a part merges into the first.
         /// </summary>
         private void QuillChecks(Map map, Pawn ivy)
         {
@@ -1142,16 +1143,31 @@ namespace OWTest
                 {
                     quill.combatLogEntry = null;
                     string tip = Tip(quill, ivy);
-                    Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && tip.Contains("On record for") && Cause(quill) == null,
-                        "the quill from the scratch still shows the game's sentence once the log drops it", tip);
+                    Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && HasTimeSince(tip) && !tip.Contains("On record for")
+                        && Cause(quill) is WoundCause qc && qc.Evidence == Evidence.Observed && qc.Attacker.IndexOf("porcupine", StringComparison.OrdinalIgnoreCase) >= 0,
+                        "the quill from the scratch is the porcupine's, dated, and still shows the game's sentence once the log drops it",
+                        Describe(quill) + "\n" + tip);
                     Sample("a porcupine quill from a scratch, the log entry gone", tip);
                 }
                 Pawn jun = MakeColonist("Jun", map);
+                List<Hediff> before = jun.health.hediffSet.hediffs.ToList();
                 porcupine.TakeDamage(new DamageInfo(DamageDefOf.Blunt, 1f, 0f, -1f, jun));
-                Hediff defense = jun.health.hediffSet.hediffs.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
+                List<Hediff> added = jun.health.hediffSet.hediffs.Where(h => !before.Contains(h)).ToList();
+                Hediff defense = added.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
                 string defenseTip = defense != null ? Tip(defense, jun) : "";
-                Check(defense != null && defense.Visible && defense.combatLogText.NullOrEmpty() && !defenseTip.Contains("Cause:") && !defenseTip.Contains("On record for"),
-                    "a quill the porcupine's defense leaves in Jun has no sentence and gets nothing", defense != null ? Describe(defense) + "\n" + defenseTip : "no quill");
+                Check(defense != null && added.Count == 1 && defense.Visible && defense.combatLogText.NullOrEmpty()
+                    && Cause(defense) is WoundCause dc && dc.Evidence == Evidence.Contextual && dc.Context == WoundContext.PorcupineDefense
+                    && CountOf(defenseTip, "Cause:") == 1 && defenseTip.Contains("Cause: injured by a " + porcupine.def.label + "'s quills while attacking it")
+                    && HasTimeSince(defenseTip) && defenseTip.Contains("at " + map.Parent.LabelCap) && !defenseTip.Contains("On record for"),
+                    "a quill the porcupine's defense leaves in Jun is the defense's, dated and placed", defense != null ? Describe(defense) + "\n" + defenseTip : "no quill");
+                Sample("a porcupine quill from its defense", defenseTip);
+                Check(!Log.Messages.Any(m => m.text.StartsWith("[Old Wounds] No cause recorded for " + HediffDefOf.PorcupineQuill.defName, StringComparison.Ordinal)),
+                    "no quill is logged as a wound without a cause");
+                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Blunt, 1f, 0f, -1f, jun));
+                defenseTip = defense != null ? Tip(defense, jun) : "";
+                Check(defense != null && jun.health.hediffSet.hediffs.Count(h => h.def == HediffDefOf.PorcupineQuill) == 1 && Cause(defense)?.Merges == 1
+                    && CountOf(defenseTip, "injured by a " + porcupine.def.label + "'s quills while attacking it") == 2,
+                    "a second quill from the defense merges into Jun's first, and the tooltip says so", defenseTip);
             }
             finally
             {
@@ -2169,7 +2185,7 @@ namespace OWTest
             Check(LoadedFromMenu.Done, "the colony was loaded from the main menu");
             Map map = Find.CurrentMap;
             List<Pawn> pawns = TestPawns(map).ToList();
-            List<Hediff> wounds = pawns.SelectMany(p => p.health.hediffSet.hediffs).Where(h => h is Hediff_Injury || h is Hediff_MissingPart).ToList();
+            List<Hediff> wounds = pawns.SelectMany(p => p.health.hediffSet.hediffs).Where(OldWounds.Capture.Eligible).ToList();
             Check(wounds.Count > 0 && wounds.All(h => Cause(h) == null), "saved without the mod, the test wounds have no recorded cause", wounds.Count + " wounds");
             Pawn bob = TestPawn(map, "Bob");
             Hediff missing = bob != null ? MissingPart(bob, PartNamed(bob, "Arm").parent) : null;
@@ -2332,7 +2348,7 @@ namespace OWTest
                 .Where(p => (p?.Name as NameTriple)?.Last == LastName);
             foreach (Pawn pawn in TestPawns(map).Concat(dead))
             {
-                foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(h => h is Hediff_Injury || h is Hediff_MissingPart))
+                foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible))
                 {
                     string head = ((NameTriple)pawn.Name).Nick + "|" + h.def.defName + "|" + (h.Part?.Label ?? "body") + "|" + h.loadID;
                     lines.Add(head + "|" + Fields(Cause(h)));

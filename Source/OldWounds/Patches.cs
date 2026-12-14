@@ -242,6 +242,32 @@ namespace OldWounds
             private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
         }
 
+        /// <summary>
+        /// A porcupine's defense (Odyssey): as it takes damage, it leaves a quill in the pawn attacking it, with no damage
+        /// or log. The class is in the game itself, so the patch applies without Odyssey.
+        /// </summary>
+        [HarmonyPatch(typeof(CompPorcupine), nameof(CompPorcupine.PostPostApplyDamage))]
+        private static class CompPorcupine_PostPostApplyDamage
+        {
+            private static void Prefix(CompPorcupine __instance, DamageInfo dinfo, out int __state)
+            {
+                __state = 0;
+                try
+                {
+                    if (dinfo.Instigator is Pawn attacker)
+                    {
+                        __state = ActionContexts.Push(WoundContext.PorcupineDefense, attacker, source: __instance.parent);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("porcupine", e);
+                }
+            }
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
         /// <summary>Frostbite from the cold.</summary>
         [HarmonyPatch(typeof(HediffGiver_Hypothermia), nameof(HediffGiver_Hypothermia.OnIntervalPassed))]
         private static class HediffGiver_Hypothermia_OnIntervalPassed
