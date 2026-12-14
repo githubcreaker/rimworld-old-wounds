@@ -543,6 +543,14 @@ namespace OWTest
             // A condition that isn't a wound: the game's sentence only.
             OtherConditionChecks(map, zed);
 
+            // Healing and cures (section 6, test 2), and cold and heat from the game's own givers.
+            HealingChecks(map, zed);
+            ExposureChecks(map);
+
+            // The metalhorror's other cases (Anomaly), and each expansion's own sources.
+            MetalhorrorCaseChecks(map, mara);
+            ExpansionChecks(map, mara, zed);
+
             // The time line's settings, on plain values and on Cal's merged burn.
             SettingsChecks(map, place);
 
@@ -1236,6 +1244,435 @@ namespace OWTest
             Check(expected.Count > 0 && wrong.Count == 0, "each test wound's node in the save has a cause where the wound has one, and none where not",
                 string.Join("; ", wrong));
             Check(!text.Contains("Class=\"OWTest."), "the save names no class of the harness");
+            List<int> notGone = goneLoadIDs.Where(id => hediffNodes.ContainsKey(id.ToString())).ToList();
+            Check(goneLoadIDs.Count > 0 && notGone.Count == 0, "the " + goneLoadIDs.Count + " healed and cured wounds have no node in the save",
+                string.Join(", ", notGone));
+        }
+
+        // ----- main: healing, cures and exposure
+
+        /// <summary>The load IDs of wounds that healed or were cured, which the save must not have.</summary>
+        private static readonly List<int> goneLoadIDs = new List<int>();
+
+        /// <summary>A cut from the attacker on the pawn's first part of this def, or null.</summary>
+        private static Hediff_Injury Wound(Pawn pawn, Pawn attacker, string partDef)
+        {
+            BodyPartRecord part = PartNamed(pawn, partDef);
+            List<Hediff> before = pawn.health.hediffSet.hediffs.ToList();
+            pawn.TakeDamage(Plain(DamageDefOf.Cut, 4f, attacker, part));
+            return pawn.health.hediffSet.hediffs.OfType<Hediff_Injury>().FirstOrDefault(h => !before.Contains(h) && h.Part == part);
+        }
+
+        /// <summary>A scar: a cut from the attacker made permanent, as the game makes one, or null.</summary>
+        private static Hediff_Injury Scar(Pawn pawn, Pawn attacker, string partDef)
+        {
+            Hediff_Injury cut = Wound(pawn, attacker, partDef);
+            HediffComp_GetsPermanent permanent = cut?.TryGetComp<HediffComp_GetsPermanent>();
+            if (permanent == null)
+            {
+                return null;
+            }
+            permanent.IsPermanent = true;
+            return cut.IsPermanent() ? cut : null;
+        }
+
+        /// <summary>Removes every bad condition but this one, as a pawn made for the test may have old ones, so a cure has only it.</summary>
+        private static void OnlyBadCondition(Pawn pawn, Hediff keep)
+        {
+            foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(h => h != keep && h.def.isBad).ToList())
+            {
+                if (pawn.health.hediffSet.hediffs.Contains(h))
+                {
+                    pawn.health.RemoveHediff(h);
+                }
+            }
+        }
+
+        /// <summary>Checks that a wound a cure should take is gone, and notes it for the save.</summary>
+        private void CheckGone(Pawn pawn, Hediff wound, string what)
+        {
+            if (Check(wound != null && !pawn.health.hediffSet.hediffs.Contains(wound), what, Describe(wound)))
+            {
+                goneLoadIDs.Add(wound.loadID);
+            }
+        }
+
+        /// <summary>
+        /// Section 6, test 2: a cut heals fully, and a scar is cured with a healer mech serum. Each goes, and its cause with
+        /// it: the save has no node for either (SaveColony).
+        /// </summary>
+        private void HealingChecks(Map map, Pawn zed)
+        {
+            Pawn pia = MakeColonist("Pia", map);
+            Hediff_Injury cut = Wound(pia, zed, "Leg");
+            if (Check(cut != null && Cause(cut)?.Attacker == "Zed", "Zed's cut on Pia's leg has a cause", Describe(cut)))
+            {
+                cut.Heal(cut.Severity + 1f);
+                // The game's tick removes a wound that has healed.
+                pia.health.HealthTick();
+                CheckGone(pia, cut, "Pia's cut heals fully and is gone, with its cause");
+            }
+            Hediff_Injury scar = Scar(pia, zed, "Arm");
+            if (Check(scar != null && Cause(scar)?.Attacker == "Zed", "Zed's cut on Pia's arm becomes a scar, with its cause", Describe(scar)))
+            {
+                OnlyBadCondition(pia, scar);
+                ThingWithComps serum = (ThingWithComps)ThingMaker.MakeThing(ThingDef.Named("MechSerumHealer"));
+                serum.GetComp<CompUseEffect_FixWorstHealthCondition>().DoEffect(pia);
+                CheckGone(pia, scar, "a healer mech serum cures the scar on Pia's arm, and its cause goes with it");
+            }
+        }
+
+        private static Pawn temperatureOf;
+        private static float temperature;
+
+        /// <summary>The test patch: the chosen pawn's ambient temperature, as the weather or a room could make it.</summary>
+        private static bool FixedTemperature(Thing __instance, ref float __result)
+        {
+            if (__instance != temperatureOf)
+            {
+                return true;
+            }
+            __result = temperature;
+            return false;
+        }
+
+        /// <summary>
+        /// Cold and heat, from the givers of Oz's own race, with the temperature a test patch gives him. Frostbite comes by
+        /// chance once hypothermia is serious, so the cold giver runs until it does, the hypothermia held where it is. A
+        /// heat burn comes on one tick in seven of the pawn's, so the game's clock is set to one for the call.
+        /// </summary>
+        private void ExposureChecks(Map map)
+        {
+            Pawn oz = MakeColonist("Oz", map);
+            List<HediffGiver> givers = oz.RaceProps.hediffGiverSets.SelectMany(s => s.hediffGivers).ToList();
+            HediffGiver_Hypothermia cold = givers.OfType<HediffGiver_Hypothermia>().FirstOrDefault();
+            HediffGiver_Heat heat = givers.OfType<HediffGiver_Heat>().FirstOrDefault();
+            if (!Check(cold != null && heat != null, "Oz's race has the game's cold and heat givers"))
+            {
+                return;
+            }
+            Harmony harmony = new Harmony("owtest.temperature");
+            System.Reflection.MethodInfo getter = AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.AmbientTemperature));
+            System.Reflection.FieldInfo ticks = AccessTools.Field(typeof(TickManager), "ticksGameInt");
+            int now = Find.TickManager.TicksGame;
+            Hediff frostbite = null;
+            List<Hediff> burns = new List<Hediff>();
+            try
+            {
+                harmony.Patch(getter, prefix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(FixedTemperature))));
+                temperatureOf = oz;
+                temperature = -60f;
+                List<Hediff> before = oz.health.hediffSet.hediffs.ToList();
+                for (int i = 0; i < 3000 && frostbite == null && !oz.Dead; i++)
+                {
+                    Hediff hypothermia = oz.health.hediffSet.GetFirstHediffOfDef(cold.hediff);
+                    if (hypothermia == null)
+                    {
+                        HealthUtility.AdjustSeverity(oz, cold.hediff, 0.9f);
+                    }
+                    else
+                    {
+                        hypothermia.Severity = 0.9f;
+                    }
+                    cold.OnIntervalPassed(oz, null);
+                    frostbite = oz.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
+                }
+                if (oz.health.hediffSet.GetFirstHediffOfDef(cold.hediff) is Hediff hypothermiaLeft)
+                {
+                    oz.health.RemoveHediff(hypothermiaLeft);
+                }
+                temperature = oz.ComfortableTemperatureRange().max + 300f;
+                for (int k = 0; k < 7; k++)
+                {
+                    // Forward: a new game's clock is near 0. The burn is dated up to six minutes on, still "just now".
+                    ticks.SetValue(Find.TickManager, now + 60 * k);
+                    if (oz.IsNestedHashIntervalTick(60, 420))
+                    {
+                        break;
+                    }
+                }
+                before = oz.health.hediffSet.hediffs.ToList();
+                heat.OnIntervalPassed(oz, null);
+                burns = oz.health.hediffSet.hediffs.Where(h => !before.Contains(h) && h is Hediff_Injury).ToList();
+                if (oz.health.hediffSet.GetFirstHediffOfDef(heat.hediff) is Hediff heatstroke)
+                {
+                    oz.health.RemoveHediff(heatstroke);
+                }
+            }
+            finally
+            {
+                ticks.SetValue(Find.TickManager, now);
+                harmony.Unpatch(getter, HarmonyPatchType.Prefix, harmony.Id);
+                temperatureOf = null;
+            }
+            string tip = frostbite != null ? Tip(frostbite, oz) : "";
+            Check(Cause(frostbite) is WoundCause fc && fc.Evidence == Evidence.Contextual && fc.Context == WoundContext.Cold
+                && tip.Contains("Cause: extreme cold") && HasTimeSince(tip), "frostbite from the cold is extreme cold's, dated",
+                frostbite != null ? Describe(frostbite) + "\n" + tip : "no frostbite");
+            Sample("frostbite from the cold", tip);
+            tip = burns.Count > 0 ? Tip(burns[0], oz) : "";
+            Check(burns.Count > 0 && burns.All(h => Cause(h) is WoundCause hc && hc.Evidence == Evidence.Contextual && hc.Context == WoundContext.Heat)
+                && tip.Contains("Cause: extreme heat") && HasTimeSince(tip), "burns from the heat are extreme heat's, dated",
+                string.Join("; ", burns.Select(Describe)) + "\n" + tip);
+            Sample("a burn from the heat", tip);
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the cold and the heat");
+        }
+
+        // ----- main: the metalhorror's other cases, and each expansion's own sources
+
+        private static SurgeryOutcomeEffectDef FailureOutcome(string name) => new SurgeryOutcomeEffectDef
+        {
+            defName = "OWTest_" + name,
+            outcomes = new List<SurgeryOutcome> { new SurgeryOutcome_Failure { chance = 1f, totalDamage = 6, failure = true, applyEffectsToPart = true } },
+        };
+
+        /// <summary>
+        /// The new wounds the health tab shows: not the missing parts under a missing part, which get no cause, as when a
+        /// failed operation destroys an arm.
+        /// </summary>
+        private static List<Hediff> NewWounds(Pawn pawn, List<Hediff> before) => pawn.health.hediffSet.hediffs
+            .Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)
+                && !(h is Hediff_MissingPart && pawn.health.hediffSet.hediffs.Any(o => o is Hediff_MissingPart && o.Part == h.Part?.parent)))
+            .ToList();
+
+        /// <summary>The tooltips of a pawn's visible conditions, joined.</summary>
+        private static string VisibleTips(Pawn pawn) =>
+            string.Join("\n", pawn.health.hediffSet.hediffs.Where(h => h.Visible).Select(h => Tip(h, pawn)));
+
+        /// <summary>
+        /// Anomaly: an undiscovered metalhorror shows nowhere and logs nothing; an inspection that finds nothing and a
+        /// failed one are only the operation's; an infected surgeon passes it on unseen (section 4.6).
+        /// </summary>
+        private void MetalhorrorCaseChecks(Map map, Pawn doctor)
+        {
+            RecipeDef inspection = DefDatabase<RecipeDef>.GetNamedSilentFail("SurgicalInspection");
+            if (!ModsConfig.AnomalyActive || inspection == null)
+            {
+                Log.Message(P + "SKIP the metalhorror case checks: they need Anomaly");
+                return;
+            }
+            string doctorName = ((NameTriple)doctor.Name).Nick;
+            Pawn lev = MakeColonist("Lev", map);
+            Hediff_MetalhorrorImplant implant = Infect(lev);
+            if (!Check(implant != null, "Lev carries a metalhorror"))
+            {
+                return;
+            }
+            Check(!implant.Visible && Cause(implant) == null && VisibleTips(lev).IndexOf("metalhorror", StringComparison.OrdinalIgnoreCase) < 0,
+                "Lev's undiscovered metalhorror shows in no tooltip and has no cause", VisibleTips(lev));
+
+            // An inspection that finds nothing, as one does before the metalhorror's biosignature is studied.
+            List<Hediff> before = lev.health.hediffSet.hediffs.ToList();
+            Operate(lev, doctor, inspection, null, null);
+            List<Hediff> added = lev.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+            string tip = added.Count > 0 ? Tip(added[0], lev) : "";
+            Check(added.Count > 0 && !implant.Visible && !implant.Emerging && added.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && !c.Failed)
+                && tip.Contains("Cause: operation by " + doctorName + ": " + inspection.label) && VisibleTips(lev).IndexOf("metalhorror", StringComparison.OrdinalIgnoreCase) < 0,
+                "an inspection that finds nothing on Lev is only the operation, and tells nothing of the metalhorror",
+                string.Join("; ", added.Select(Describe)) + "\n" + tip);
+
+            // A failed inspection.
+            before = lev.health.hediffSet.hediffs.ToList();
+            Operate(lev, doctor, inspection, null, FailureOutcome("FailedInspection"));
+            added = NewWounds(lev, before);
+            tip = added.Count > 0 ? Tip(added[0], lev) : "";
+            Check(added.Count > 0 && !implant.Visible && added.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == doctorName)
+                && tip.Contains("Cause: failed operation by " + doctorName + ": " + inspection.label)
+                && VisibleTips(lev).IndexOf("metalhorror", StringComparison.OrdinalIgnoreCase) < 0,
+                "a failed inspection's wounds on Lev are the failed operation's, and tell nothing of the metalhorror",
+                string.Join("; ", added.Select(Describe)) + "\n" + tip);
+            if (!lev.Dead)
+            {
+                lev.health.RemoveHediff(implant);
+            }
+
+            // An infected surgeon: the game passes the metalhorror on in half of the operations, here an anesthetic.
+            Pawn moe = MakeColonist("Moe", map);
+            Pawn ned = MakeColonist("Ned", map);
+            Hediff_MetalhorrorImplant moeImplant = Infect(moe);
+            RecipeDef anesthetize = DefDatabase<RecipeDef>.GetNamed("Anesthetize");
+            Hediff_MetalhorrorImplant nedImplant = null;
+            for (int i = 0; i < 30 && nedImplant == null && moeImplant != null; i++)
+            {
+                Operate(ned, moe, anesthetize, null, null);
+                nedImplant = ned.health.hediffSet.GetFirstHediff<Hediff_MetalhorrorImplant>();
+            }
+            Check(nedImplant != null && !nedImplant.Visible && Cause(nedImplant) == null
+                && VisibleTips(ned).IndexOf("metalhorror", StringComparison.OrdinalIgnoreCase) < 0 && VisibleTips(ned).IndexOf("Moe", StringComparison.Ordinal) < 0,
+                "Moe, infected, passes the metalhorror to Ned unseen: no tooltip tells of it or of Moe", VisibleTips(ned));
+            Check(!Log.Messages.Any(m => m.text.StartsWith("[Old Wounds]", StringComparison.Ordinal) && m.text.IndexOf("Metalhorror", StringComparison.OrdinalIgnoreCase) >= 0),
+                "Old Wounds logs nothing about a metalhorror, even in dev mode");
+            if (moeImplant != null)
+            {
+                moe.health.RemoveHediff(moeImplant);
+            }
+            if (nedImplant != null)
+            {
+                ned.health.RemoveHediff(nedImplant);
+            }
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the metalhorror cases");
+        }
+
+        /// <summary>Each expansion's own sources (section 6), where it is loaded.</summary>
+        private void ExpansionChecks(Map map, Pawn doctor, Pawn zed)
+        {
+            string doctorName = ((NameTriple)doctor.Name).Nick;
+            if (ModsConfig.RoyaltyActive)
+            {
+                // A psylink is no wound.
+                Pawn quin = MakeColonist("Quin", map);
+                quin.ChangePsylinkLevel(1, sendLetter: false);
+                Hediff psylink = quin.GetMainPsylinkSource();
+                string tip = psylink != null ? Tip(psylink, quin) : "";
+                Check(psylink != null && Cause(psylink) == null && !tip.Contains("Cause:") && !tip.Contains("On record for") && !HasTimeSince(tip),
+                    "Quin's psylink gets no cause and nothing in its tooltip", tip);
+            }
+            else
+            {
+                Log.Message(P + "SKIP the Royalty checks: they need Royalty");
+            }
+            if (ModsConfig.IdeologyActive)
+            {
+                IdeologyChecks(map, doctorName, doctor, zed);
+            }
+            else
+            {
+                Log.Message(P + "SKIP the Ideology checks: they need Ideology");
+            }
+            if (ModsConfig.BiotechActive)
+            {
+                BiotechChecks(map, doctorName, doctor, zed);
+            }
+            else
+            {
+                Log.Message(P + "SKIP the Biotech source checks: they need Biotech");
+            }
+            if (ModsConfig.OdysseyActive)
+            {
+                OrbitChecks(map);
+            }
+            else
+            {
+                Log.Message(P + "SKIP the orbit checks: they need Odyssey");
+            }
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the expansions' sources");
+        }
+
+        /// <summary>
+        /// Ideology. Blinding and scarification have no frame of their own yet (phase 2): what they record says so and
+        /// names no one. A biosculpter's regeneration cycle cures a scar, and its cause goes with it.
+        /// </summary>
+        private void IdeologyChecks(Map map, string doctorName, Pawn doctor, Pawn zed)
+        {
+            Pawn kit = MakeColonist("Kit", map);
+            List<Hediff> before = kit.health.hediffSet.hediffs.ToList();
+            JobDriver_Blind.Blind(kit, doctor);
+            Hediff eye = kit.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && OldWounds.Capture.Eligible(h) && h.Part?.def == BodyPartDefOf.Eye);
+            string tip = eye != null ? Tip(eye, kit) : "";
+            Check(Cause(eye) is WoundCause bc && bc.Evidence == Evidence.Unrecorded && bc.Attacker == null && bc.Doctor == null
+                && tip.Contains("Cause: not recorded (" + DamageDefOf.SurgicalCut.label + ")") && !tip.Contains(doctorName) && HasTimeSince(tip),
+                "an eye " + doctorName + " blinds says it wasn't recorded, with the damage and date, and names no one",
+                eye != null ? Describe(eye) + "\n" + tip : "no eye wound");
+            Sample("an eye lost to a blinding", tip);
+
+            before = kit.health.hediffSet.hediffs.ToList();
+            JobDriver_Scarify.Scarify(kit, kit.RaceProps.body.corePart);
+            Hediff scarification = kit.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h.def == HediffDefOf.Scarification);
+            tip = scarification != null ? Tip(scarification, kit) : "";
+            Check(Cause(scarification) is WoundCause sc && sc.Evidence == Evidence.Unrecorded && tip.Contains("Cause: not recorded") && HasTimeSince(tip),
+                "a scarification says it wasn't recorded, with the date", scarification != null ? Describe(scarification) + "\n" + tip : "no scarification");
+
+            Pawn lux = MakeColonist("Lux", map);
+            Hediff_Injury scar = Scar(lux, zed, "Arm");
+            if (Check(scar != null, "Zed's cut on Lux's arm becomes a scar", Describe(scar)))
+            {
+                OnlyBadCondition(lux, scar);
+                ThingDef podDef = ThingDef.Named("BiosculpterPod");
+                ThingWithComps pod = (ThingWithComps)ThingMaker.MakeThing(podDef, GenStuff.DefaultStuffFor(podDef));
+                pod.GetComp<CompBiosculpterPod_RegenerationCycle>().CycleCompleted(lux);
+                CheckGone(lux, scar, "a biosculpter's regeneration cycle cures the scar on Lux's arm, and its cause goes with it");
+            }
+        }
+
+        /// <summary>
+        /// Biotech. The scarless gene cures a scar, and its cause goes with it. A failed sterilization's wounds are the
+        /// failed operation's.
+        /// </summary>
+        private void BiotechChecks(Map map, string doctorName, Pawn doctor, Pawn zed)
+        {
+            Pawn rex = MakeColonist("Rex", map);
+            Hediff_Injury scar = Scar(rex, zed, "Arm");
+            GeneDef scarless = DefDatabase<GeneDef>.GetNamedSilentFail("TotalHealing");
+            if (Check(scar != null && scarless != null, "Zed's cut on Rex's arm becomes a scar, and the game has the scarless gene", Describe(scar)))
+            {
+                OnlyBadCondition(rex, scar);
+                Gene gene = rex.genes.AddGene(scarless, xenogene: true);
+                // Its time to heal comes 15 to 30 days on: past it at once.
+                gene.TickInterval(2000000);
+                CheckGone(rex, scar, "the scarless gene cures the scar on Rex's arm, and its cause goes with it");
+            }
+
+            Pawn sid = MakeColonist("Sid", map);
+            RecipeDef sterilize = DefDatabase<RecipeDef>.GetNamed(sid.gender == Gender.Female ? "TubalLigation" : "Vasectomy");
+            List<Hediff> before = sid.health.hediffSet.hediffs.ToList();
+            Operate(sid, doctor, sterilize, null, FailureOutcome("FailedSterilization"));
+            List<Hediff> added = NewWounds(sid, before);
+            string tip = added.Count > 0 ? Tip(added[0], sid) : "";
+            Check(added.Count > 0 && added.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == doctorName)
+                && tip.Contains("Cause: failed operation by " + doctorName + ": " + sterilize.label),
+                "the wounds of a failed sterilization (" + sterilize.label + ") on Sid are " + doctorName + "'s failed operation's", string.Join("; ", added.Select(Describe)) + "\n" + tip);
+        }
+
+        /// <summary>
+        /// Odyssey: a space map in orbit, made as the game makes one, where Pax is burned by the vacuum, from the giver
+        /// of his own race. The burn is the vacuum's, at the orbit's place. Pax then goes home and the map is removed.
+        /// </summary>
+        private void OrbitChecks(Map home)
+        {
+            PlanetLayer orbit = Find.WorldGrid.Orbit;
+            PlanetTile tile = PlanetTile.Invalid;
+            for (int i = 0; orbit != null && i < orbit.TilesCount && !tile.Valid; i++)
+            {
+                PlanetTile candidate = orbit.PlanetTileForID(i);
+                if (!Find.WorldObjects.AnyWorldObjectAt(candidate))
+                {
+                    tile = candidate;
+                }
+            }
+            if (!Check(tile.Valid, "the world has a free tile in orbit"))
+            {
+                return;
+            }
+            Map space = GetOrGenerateMapUtility.GetOrGenerateMap(tile, new IntVec3(50, 1, 50), DefDatabase<WorldObjectDef>.GetNamed("Space"));
+            if (!Check(space != null && space.Biome.inVacuum, "a space map in orbit is made, in vacuum"))
+            {
+                return;
+            }
+            string orbitPlace = space.Parent.LabelCap;
+            Pawn pax = MakeColonist("Pax", home);
+            pax.DeSpawn();
+            GenSpawn.Spawn(pax, space.Center, space);
+            HediffGiver_VacuumBurn vacuum = pax.RaceProps.hediffGiverSets.SelectMany(s => s.hediffGivers).OfType<HediffGiver_VacuumBurn>().FirstOrDefault()
+                ?? new HediffGiver_VacuumBurn();
+            List<Hediff> before = pax.health.hediffSet.hediffs.ToList();
+            pax.lastVacuumBurntTick = -1000000;
+            vacuum.OnIntervalPassed(pax, null);
+            Hediff burn = pax.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
+            string tip = burn != null ? Tip(burn, pax) : "";
+            Check(Cause(burn) is WoundCause vc && vc.Evidence == Evidence.Contextual && vc.Context == WoundContext.Vacuum && vc.Place == orbitPlace
+                && tip.Contains("Cause: exposure to vacuum") && tip.Contains("at " + orbitPlace) && HasTimeSince(tip),
+                "a vacuum burn in orbit is the vacuum's, dated and placed at " + orbitPlace, burn != null ? Describe(burn) + "\n" + tip : "no vacuum burn");
+            Sample("a vacuum burn in orbit", tip);
+            pax.DeSpawn();
+            GenSpawn.Spawn(pax, CellFinder.RandomClosewalkCellNear(home.Center, home, 10), home);
+            MapParent parent = space.Parent;
+            Current.Game.DeinitAndRemoveMap(space, false);
+            if (parent != null && !parent.Destroyed)
+            {
+                parent.Destroy();
+            }
+            tip = burn != null ? Tip(burn, pax) : "";
+            Check(tip.Contains("at " + orbitPlace), "home again, Pax's vacuum burn is still placed in orbit", tip);
         }
 
         // ----- main: the time line's settings

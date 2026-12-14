@@ -498,9 +498,13 @@ specific combination.
 The first release's tests cover 1 (without the cures), 3, 4 (the removal is of
 the bionic arm), 5, 6 and 7, and the unseen attacker. Since then: an
 emergence, during an inspection and not; a deathless raider's brain; and
-merges into a wound from before the mod. Not yet covered: healing and cures,
-the other metalhorror cases, cold, heat and vacuum (built, with the same frame
-as burning ground, which is tested), and each expansion's own sources below.
+merges into a wound from before the mod. Then 2, with a healer mech serum, a
+biosculpter's regeneration cycle and the scarless gene; cold and heat, from the
+race's own givers; the other metalhorror cases; and each expansion's sources
+below, vacuum in a space map in orbit among them. Blinding and scarification
+are tested as they are until rituals get a frame (phase 2): "not recorded",
+naming no one. A gene that prevents scars has nothing to test, as no scar
+forms.
 
 In every configuration:
 

@@ -1,5 +1,6 @@
 [A-Za-z]'s
 [Bb]iosculpt(er|ers|ing)
+[Bb]iosignatures?
 [Cc]hronophagy
 [Dd]ecompil(ed|ation)
 [Dd]ef(s|'s)?
@@ -32,6 +33,8 @@ Horaxian
 ILSpy
 Lovin('s)?
 Pardeike
+Pia
+Quin
 RimWorld
 rumdl('s)?
 Septober
