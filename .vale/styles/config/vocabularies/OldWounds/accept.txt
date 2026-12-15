@@ -2,7 +2,7 @@
 [Bb]iosculpt(er|ers|ing)
 [Bb]iosignatures?
 [Cc]hronophagy
-[Dd]ecompil(ed|ation)
+[Dd]ecompil(e|ed|es|ing|ation)
 [Dd]ef(s|'s)?
 [Dd]espawn(s|ed)?
 [Gg]ameplay
@@ -34,6 +34,7 @@ Horaxian
 ILSpy
 Kai
 Lovin('s)?
+Ludeon
 mech('s|s)?
 Medi
 Nia
