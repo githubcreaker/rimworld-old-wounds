@@ -549,7 +549,13 @@ vanilla's fields at draw time:
   lit it. Not the
   swarm missile launcher, whose missiles' wounds record the shot too: a
   colony saved after they hit logs an error from the framework as it loads,
-  whether Old Wounds is loaded or not.
+  whether Old Wounds is loaded or not. Compact Hediffs, which redraws the
+  health tab's list of conditions, with Compact Hediffs 1.7 fix: `core`
+  passes as without them, and the preview scene, staged with them, shows the
+  cause block in the tooltip of the row Compact Hediffs draws for the missing
+  leg, under its own tooltip for the part. The game lists Compact Hediffs as
+  made for an older version, but loads it. Not tried: a part with several
+  wounds of one kind, which it lists in one row.
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the

@@ -35,6 +35,13 @@ workshop="$HOME/Library/Application Support/Steam/steamapps/workshop/content/294
 Tests/InGame/run.sh --with-mod "$workshop/2023507013" --with-mod "$workshop/1814383360" --with-mod "$workshop/2329126791"
 ```
 
+[Compact Hediffs](https://steamcommunity.com/sharedfiles/filedetails/?id=2031734067) (`PeteTimesSix.CompactHediffs`), with [Compact Hediffs 1.7 fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3829731117) (`RobTRG.CompactHediffFix`), redraws the health tab's list of conditions, so the tests have no checks of their own for it: run `core` with both, then stage the preview scene with them (below), where the missing leg's row is at `720,346`, and look at the tooltips: the wound's, with Old Wounds' cause block, should be under Compact Hediffs' own tooltip for the part.
+
+```bash
+Tests/InGame/run.sh --config core --with-mod "$workshop/2031734067" --with-mod "$workshop/3829731117"
+Tests/InGame/run.sh --preview DIR --mouse 720,346 --with-mod "$workshop/2031734067" --with-mod "$workshop/3829731117"
+```
+
 ### The Workshop preview
 
 The image the game's mod list and the Steam Workshop show, `About/Preview.png`, is made from a scene in the game. `--preview DIR` runs, instead of the tests, a `preview` scenario alone, in `core` unless `--config` names another, on a screen of 1920 x 1200, offscreen unless `--window` is given, with the interface at scale 1.5. It starts a quick-test colony and makes Hana, who lost her left leg to Vex's rifle at New Hope a year and a half before and has older scars higher up. It opens her health tab and saves `DIR/<config>/preview-scene.png`. With `--mouse X,Y`, in that screenshot's pixels from its top left, it then moves the mouse there and, once the tooltip is up, saves `preview-tooltip.png`; `620,337` is on the missing leg's row. `compose_preview.py` then puts the title on the left and the health tab with the tooltip on the right, lifted off the map. It needs a TrueType font for the title, which isn't in the repository: the current image uses RimWordFont. It stops if the tab or the tooltip isn't where it expects.
