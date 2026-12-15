@@ -705,8 +705,9 @@ namespace OWTest
         /// With Vanilla Weapons Expanded or its Heavy Weapons loaded: Wes, a crack shot, fires each of their weapons here,
         /// of good quality, at a colonist of his own, through the weapon's own verb, as a colonist ordered to attack does:
         /// warm-up, burst, the projectiles flying and any blast spreading while the game runs; from far enough for the
-        /// weapon's minimum range. Until a burst wounds the colonist, twelve at most. Each wound, and the latest injury
-        /// merged into it, records Wes and the weapon, and none is made worse by the shot that made it. Only a
+        /// weapon's minimum range. Until one of the weapon's shots wounds the colonist, twelve bursts at most. Each wound
+        /// of every burst, and the latest injury merged into it, records Wes and the weapon, and none is made worse by the
+        /// shot that made it. Only a
         /// flamethrower's wounds can lack the weapon: burns from a fire it started, which record that fire, or Wes where
         /// the fire knows who lit it. With no flame, a wound is made worse only by a later shot, once each, as its count
         /// of merges, watched tick by tick and burst by burst, shows.
@@ -770,14 +771,21 @@ namespace OWTest
                         seen[h] = now;
                     }
                 }
+                // The shot's record in a wound: its cause, or the latest injury merged into it, as where a flame lands on
+                // a burn the fire it started gave.
+                WoundCause ByWeapon(Hediff h) => Cause(h) is WoundCause c
+                    ? c.WeaponDef == weapon.defName ? c : c.Merges > 0 && c.Last?.WeaponDef == weapon.defName ? c.Last : null
+                    : null;
                 // A shot can miss, a flame stop short, and a mortar's shell land up to four cells from where it was
-                // aimed, its blast reaching the target only a little over half the time: up to twelve bursts, each logged.
+                // aimed, its blast reaching the target only a little over half the time: up to twelve bursts, each logged,
+                // until one of the weapon's shots wounds. A flame can miss and the fire it started burn the target all
+                // the same: the wounds of every burst are checked.
                 List<Hediff> wounds = new List<Hediff>();
                 List<int> bursts = new List<int>();
-                for (int burst = 0; burst < 12 && wounds.Count == 0; burst++)
+                for (int burst = 0; burst < 12 && !wounds.Any(h => ByWeapon(h) != null); burst++)
                 {
                     Dictionary<Hediff, int> atStart = Eligible().ToDictionary(h => h, MergesOf);
-                    wounds = Shoot(wes, weapon, target, Watch, out int burstShots);
+                    wounds.AddRange(Shoot(wes, weapon, target, Watch, out int burstShots).Except(wounds));
                     bursts.Add(burstShots);
                     foreach (Hediff h in fire ? new List<Hediff>() : Eligible())
                     {
@@ -795,8 +803,8 @@ namespace OWTest
                     continue;
                 }
                 string all = string.Join("; ", wounds.Select(Describe));
-                List<Hediff> its = wounds.Where(h => Cause(h)?.WeaponDef == weapon.defName).ToList();
-                Check(its.Count > 0 && its.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Wes"
+                List<Hediff> its = wounds.Where(h => ByWeapon(h) != null).ToList();
+                Check(its.Count > 0 && its.All(h => ByWeapon(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Wes"
                     && c.quality == (int)QualityCategory.Good),
                     "its wounds on " + name + " record Wes and the good " + weapon.label, all);
                 // Each wound, and the latest injury merged into it, is the shot's, or a flamethrower's fire's burn. A part
@@ -2763,6 +2771,20 @@ namespace OWTest
                 Burn(three, ash, threeArm);
                 Open(1, 2);
                 Burn(three, ash, threeArm);
+                // What the third piece must mend: Zed's burn holds the event by the first piece's ID, and Kim's and Rio's
+                // by the second's, which they note as shared.
+                WoundCause[] before = apart.Select(Cause).ToArray();
+                int EventOf(WoundCause c) => c?.Last?.eventId ?? -1;
+                string Ids(WoundCause c) => c == null ? "none" : "event " + EventOf(c) + ", shared " + string.Join(",", c.sharedMerges ?? new List<int>());
+                int kimsId = EventOf(before[1]);
+                if (!Check(before.All(c => c != null && c.Merges == 1 && c.Last?.Attacker == "Ash") && EventOf(before[0]) >= 0 && kimsId >= 0
+                        && EventOf(before[2]) == kimsId && EventOf(before[0]) != kimsId && (before[0].sharedMerges?.Count ?? 0) == 0
+                        && before.Skip(1).All(c => c.sharedMerges != null && c.sharedMerges.SequenceEqual(new[] { kimsId })),
+                        "before the third piece, " + name + "'s burn from Zed holds Ash's by one event ID, and Kim's and Rio's by another,"
+                        + " which they note as shared", string.Join("; ", apart.Select(h => Describe(h) + " " + Ids(Cause(h))))))
+                {
+                    return;
+                }
                 Open(0, 1, 2);
                 List<Hediff> list = three.health.hediffSet.hediffs;
                 List<Hediff> was = list.ToList();
@@ -3736,6 +3758,12 @@ namespace OWTest
                         return false;
                     }
                     string wrong = click.verify();
+                    if (wrong != null)
+                    {
+                        // Where the control is now, where the click went, and the windows over it, topmost first.
+                        wrong += "; the control at " + (SettingsWindow.LastControls.TryGetValue(click.control, out Rect now) ? MouseAt(now).ToString() : "none")
+                            + ", clicked at " + clickAt + ", windows " + string.Join(", ", Find.WindowStack.Windows.Reverse().Select(w => w.GetType().Name));
+                    }
                     Check(wrong == null, "clicking " + click.what + " on the settings page does what it says", wrong);
                     if (click.shot != null && shots != null)
                     {
