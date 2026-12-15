@@ -643,6 +643,8 @@ namespace OWTest
                 BodyPartRecord arm = PartNamed(cal, "Arm");
                 DamageInfo said = new DamageInfo(DamageDefOf.Bullet, 1f, 0f, -1f, zed, arm, rifle, weaponQuality: QualityCategory.Excellent);
                 said.SetAllowDamagePropagation(false);
+                // Past armor, as Plain's: a 1-damage shot that a sleeve stopped made no gunshot in one run.
+                said.SetIgnoreArmor(ignoreArmor: true);
                 List<Hediff> calBefore = cal.health.hediffSet.hediffs.ToList();
                 cal.TakeDamage(said);
                 shotArm = cal.health.hediffSet.hediffs.FirstOrDefault(h => !calBefore.Contains(h) && h is Hediff_Injury);
@@ -2617,15 +2619,36 @@ namespace OWTest
 
         /// <summary>
         /// Ora and her copy, made two days later, both still show how long the game has had the cut from before the mod,
-        /// after a load: the copy's <c>tickAdded</c> is the duplication.
+        /// after a load, each from its own <c>tickAdded</c>: the original's from before the duplication, two days and more,
+        /// and the copy's from the duplication, less than a day.
         /// </summary>
         private void OraFallbackCheck(Map map)
         {
-            List<Pawn> oras = TestPawns(map).Where(p => ((NameTriple)p.Name).Nick == "Ora").ToList();
-            List<string> tips = oras.Select(p => p.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part?.def.defName == "Torso") is Hediff h
-                ? Tip(h, p) : "no cut on the torso").ToList();
-            Check(oras.Count == 2 && tips.All(t => t.Contains("Cause: not recorded") && t.Contains("On record for ")),
-                "Ora and her copy still show how long the game has had the cut from before the mod", oras.Count + " Oras: " + string.Join(" | ", tips));
+            // The copy was made after Ora, so its ID is the higher. The game keeps its own record of whom a pawn
+            // duplicates only with Anomaly.
+            List<Pawn> oras = TestPawns(map).Where(p => ((NameTriple)p.Name).Nick == "Ora").OrderBy(p => p.thingIDNumber).ToList();
+            Pawn original = oras.FirstOrDefault();
+            Pawn copy = oras.Skip(1).FirstOrDefault();
+            Hediff OldCut(Pawn p) => p?.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part?.def.defName == "Torso");
+            Hediff cut = OldCut(original);
+            Hediff cutCopy = OldCut(copy);
+            if (!Check(oras.Count == 2 && cut != null && cutCopy != null, "Ora and her copy still have the cut from before the mod", oras.Count + " Oras"))
+            {
+                return;
+            }
+            int now = Find.TickManager.TicksGame;
+            string Expected(Hediff h) => Strip(TimeLine.OnRecord(TimeLine.Settings, now - h.tickAdded));
+            string Shown(string tip) => tip.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("On record for ", StringComparison.Ordinal));
+            string tip = Tip(cut, original);
+            string tipCopy = Tip(cutCopy, copy);
+            string shown = Shown(tip);
+            string shownCopy = Shown(tipCopy);
+            Check(tip.Contains("Cause: not recorded") && tipCopy.Contains("Cause: not recorded")
+                && cutCopy.tickAdded - cut.tickAdded >= 2 * GenDate.TicksPerDay && now - cutCopy.tickAdded < GenDate.TicksPerDay
+                && shown != null && shown == Expected(cut) && shown.Contains(" day") && shownCopy != null && shownCopy == Expected(cutCopy) && !shownCopy.Contains(" day"),
+                "Ora's cut from before the mod is on record from before the duplication, for days, and her copy's from the duplication, for less than a day",
+                "Ora: " + shown + " (expected " + Expected(cut) + ", added " + cut.tickAdded + "); copy: " + shownCopy + " (expected " + Expected(cutCopy)
+                + ", added " + cutCopy.tickAdded + "); now " + now + "\n" + tip + "\n" + tipCopy);
         }
 
         /// <summary>After a load, a new wound is recorded as before.</summary>
@@ -2707,10 +2730,15 @@ namespace OWTest
             return false;
         }
 
+        /// <summary>
+        /// A hit on the part, all of it there: past armor, which the clothes the game dresses a test pawn in could
+        /// otherwise stop or lessen at random, so the hit would make no wound.
+        /// </summary>
         private static DamageInfo Plain(DamageDef def, float amount, Thing instigator, BodyPartRecord part, ThingDef weapon = null)
         {
             DamageInfo dinfo = new DamageInfo(def, amount, 0f, -1f, instigator, part, weapon);
             dinfo.SetAllowDamagePropagation(false);
+            dinfo.SetIgnoreArmor(ignoreArmor: true);
             return dinfo;
         }
 
