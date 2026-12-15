@@ -2036,6 +2036,37 @@ namespace OWTest
             Check(added.Count > 0 && added.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == doctorName)
                 && tip.Contains("Cause: failed operation by " + doctorName + ": " + sterilize.label),
                 "the wounds of a failed sterilization (" + sterilize.label + ") on Sid are " + doctorName + "'s failed operation's", string.Join("; ", added.Select(Describe)) + "\n" + tip);
+
+            // A Paramedic, a mech its Doctor work lets operate, which no one has named: the game numbers it, "Paramedic 1",
+            // as it does a colony's animals (Pawn.GenerateNecessaryName), which is no name. Its failed operation's wounds
+            // read as what it is, not in the color for names. Then, renamed as the player can, by its name, in that color.
+            PawnKindDef paramedic = DefDatabase<PawnKindDef>.GetNamedSilentFail("Mech_Paramedic");
+            if (!Check(paramedic != null, "the game has the Paramedic"))
+            {
+                return;
+            }
+            Pawn medic = PawnGenerator.GeneratePawn(new PawnGenerationRequest(paramedic, Faction.OfPlayer, forceGenerateNewPawn: true));
+            // Kept for the save: the patient's memory of the botched surgery names it.
+            Find.WorldPawns.PassToWorld(medic, PawnDiscardDecideMode.KeepForever);
+            void FailedBy(string patientName, string doctorLabel, bool named)
+            {
+                Pawn patient = MakeColonist(patientName, map);
+                RecipeDef recipe = DefDatabase<RecipeDef>.GetNamed(patient.gender == Gender.Female ? "TubalLigation" : "Vasectomy");
+                List<Hediff> was = patient.health.hediffSet.hediffs.ToList();
+                Operate(patient, medic, recipe, null, FailureOutcome("FailedByMech"));
+                List<Hediff> wounds = NewWounds(patient, was);
+                string raw = wounds.Count > 0 ? wounds[0].GetTooltip(patient, false) : "";
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Failed && c.Doctor == doctorLabel && c.DoctorNamed == named)
+                    && Strip(raw).Contains("Cause: failed operation by " + doctorLabel + ": " + recipe.label)
+                    && raw.Contains(" by " + (named ? Named(doctorLabel) : doctorLabel) + ": "),
+                    "the wounds of a failed operation by " + (named ? "the Paramedic, renamed " + doctorLabel + ", show its name in the color for names"
+                        : "a Paramedic no one has named read \"" + doctorLabel + "\", not in the color for names"),
+                    string.Join("; ", wounds.Select(Describe)) + "\n" + raw);
+            }
+            Check(medic.Name == null || medic.Name.Numerical, "a new Paramedic of the colony has no name, only a number", medic.Name?.ToStringFull);
+            FailedBy("Teo", Find.ActiveLanguageWorker.WithIndefiniteArticle(medic.KindLabel), false);
+            medic.Name = new NameSingle("Medi");
+            FailedBy("Wes", "Medi", true);
         }
 
         /// <summary>
@@ -2819,7 +2850,7 @@ namespace OWTest
         private static string Fields(WoundCause c) => c == null ? "none" : string.Join("|", new object[]
         {
             c.evidence, c.context, c.tick, c.absTick, c.hasLongitude, c.longitude.ToString("R"), c.age, c.place, c.tile, c.attacker, c.attackerNamed,
-            c.attackerDetails, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.damageDef, c.damageLabel, c.operation, c.doctor, c.failed,
+            c.attackerDetails, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.damageDef, c.damageLabel, c.operation, c.doctor, c.doctorNamed, c.failed,
             c.terrainDef, c.terrainLabel, c.merges,
         }) + (c.last != null ? "|last:" + Fields(c.last) : "");
 

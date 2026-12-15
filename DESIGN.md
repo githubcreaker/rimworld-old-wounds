@@ -168,7 +168,9 @@ and a list view to read the result.
   whether what it records is a name ("Vex") or what it was ("a warg"). The
   instigator may be a pawn, an animal, a turret or a trap, with or without a
   faction. An attacker hidden from the player is "an unseen attacker", with
-  no identity (section 4.6).
+  no identity (section 4.6). A doctor is recorded the same way, name or
+  not: with Biotech a mech can operate, and one no one has named, which the
+  game only numbers ("Paramedic 1"), is "a paramedic".
 - With what: weapon def name, with its quality only when known: from the
   `DamageInfo` unless it says Normal, which it says when nothing set it (a
   bullet's extra damage doesn't), else from the weapon in the attacker's
@@ -356,11 +358,12 @@ ritual inside a job) wins over a broad outer one (a bill).
    is made a capital, whichever part comes first.
 
    Two switches, both on as the mod ships, color text as vanilla does.
-   Names: a named attacker, the doctor and the patient of a pre-existing
+   Names: a named attacker or doctor and the patient of a pre-existing
    wound in vanilla's name color, and vanilla's battle log sentence with
-   the colors vanilla gave its names; an attacker without a name, "a
-   warg", stays gray, which is why a cause records whether its attacker is
-   a name. The time since: the period, or "just now", in vanilla's color
+   the colors vanilla gave its names; an attacker or doctor without a name,
+   "a warg" or "a paramedic", stays gray, which is why a cause records
+   whether each is a name. A cause saved before it recorded the doctor's
+   counts its doctor as named, as all were taken to be then. The time since: the period, or "just now", in vanilla's color
    for times, which vanilla gives periods but not dates. Text is put
    together from translations' raw text, since converting a translation to
    a string strips every tag, colors included.
@@ -685,6 +688,7 @@ reproduced these in the game. Each was checked against the build since.
 | A wound with no known place is dated at longitude 0 | **Fixed** (4.3): with no longitude, the line has no date, only how long ago and the age. Tested on a pawn taken off the map. |
 | The tests check less than they say | **Fixed:** the save check finds each test wound's node by its load ID and counts bytes, not characters, and the load compares every field a cause saves, the latest merged cause's included. The expiry check still drops the log entry by hand. |
 | The cause's save version isn't read | **Kept** until the format changes. |
+| A mech that operates, which with Biotech a Paramedic can, is shown by its label in the color for names, as if a person's name (a later review) | **Fixed** (4.3, 4.5): a cause records whether its doctor is a name, as for an attacker, and a doctor no one has named reads "a paramedic". The game numbers a colony's unnamed mechs, "Paramedic 1", which, as for animals, is no name. Tested in the Biotech configurations with a Paramedic's failed operations, before and after it is renamed. |
 | A duplicated pawn's merged copies take the first cause from whichever the game copies first, so a mod that reorders the pawn's list reverses them (a later review) | **Fixed** (4.3): the histories combine by time, a wound from before the mod or made with the pawn first. Tested with a pawn's list reversed before duplication, and with a burn from before the mod copied second. |
 | The duplication and heat exposure tests put the game's clock back, so the colony was saved with wounds the game dates after its clock (a later review) | **Fixed**: the tests move the clock forward only. Checked: before the save and after the load, no test wound is dated after the clock; after the load and the reinstall, the duplicated pawn's copy of a wound from before the mod still shows how long the game has had it. |
 | A duplicated pawn's wounds kept apart on the original lose history when they merge on the copy, and a copy hidden on the new pawn gets its original's cause (a later review) | **Fixed** (4.3): a merged copy adds every event it recorded, with the latest of either wound's, and a copy hidden when added gets a hidden marker. Tested with burns kept apart by tending: one with a merge of its own, and one from before the mod with a recorded merge; and with a test injury class hidden on the copy only. |

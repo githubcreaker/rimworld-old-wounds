@@ -91,9 +91,11 @@ namespace OldWounds
         internal string damageLabel;
 
         // An operation: as the bill named it, who did it, and whether it failed. For an emergence, the operation it
-        // happened during.
+        // happened during. `doctorNamed`, as `attackerNamed`: the doctor is a pawn's name, "Mara", not what it was, "a
+        // paramedic", as a mech no one has named. True when not saved: before it was, every doctor was taken for a name.
         internal string operation;
         internal string doctor;
+        internal bool doctorNamed = true;
         internal bool failed;
 
         // Burning ground: the terrain.
@@ -133,6 +135,8 @@ namespace OldWounds
         public string Operation => operation;
 
         public string Doctor => doctor;
+
+        public bool DoctorNamed => doctorNamed;
 
         public bool Failed => failed;
 
@@ -241,6 +245,7 @@ namespace OldWounds
             Scribe_Values.Look(ref damageLabel, "damageLabel");
             Scribe_Values.Look(ref operation, "operation");
             Scribe_Values.Look(ref doctor, "doctor");
+            Scribe_Values.Look(ref doctorNamed, "doctorNamed", true);
             Scribe_Values.Look(ref failed, "failed");
             Scribe_Values.Look(ref terrainDef, "terrainDef");
             Scribe_Values.Look(ref terrainLabel, "terrainLabel");

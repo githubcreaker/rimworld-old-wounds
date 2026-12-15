@@ -266,9 +266,10 @@ namespace OldWounds
                     {
                         return Fill(cause.failed ? "OldWounds.FailedOperation" : "OldWounds.Operation", operation.Named("OPERATION"));
                     }
-                    // A doctor is a colonist, guest or prisoner, who has a name.
-                    return Fill(cause.failed ? "OldWounds.FailedOperationBy" : "OldWounds.OperationBy", Name(cause.doctor).Named("DOCTOR"),
-                        operation.Named("OPERATION"));
+                    // Only a name, as for an attacker: a doctor without one, as a mech no one has named, reads as what it
+                    // was, "a paramedic".
+                    string doctor = cause.doctorNamed ? Name(cause.doctor) : cause.doctor;
+                    return Fill(cause.failed ? "OldWounds.FailedOperationBy" : "OldWounds.OperationBy", doctor.Named("DOCTOR"), operation.Named("OPERATION"));
                 case WoundContext.Cold:
                     return "OldWounds.ExtremeCold".Translate().RawText;
                 case WoundContext.Heat:

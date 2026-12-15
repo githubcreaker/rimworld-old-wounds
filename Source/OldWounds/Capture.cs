@@ -209,7 +209,10 @@ namespace OldWounds
                 {
                     case WoundContext.Operation:
                         cause.operation = frame.operation;
-                        cause.doctor = frame.doctor?.LabelShortCap;
+                        if (frame.doctor != null)
+                        {
+                            cause.doctor = Who(frame.doctor, out cause.doctorNamed);
+                        }
                         cause.failed = frame.failed;
                         break;
                     case WoundContext.BurningGround:
@@ -344,24 +347,26 @@ namespace OldWounds
             return -1;
         }
 
+        /// <summary>
+        /// A pawn as a cause names it: by its name, if it has one that isn't a number, or as what it is, "a warg" or "a
+        /// paramedic", for an animal or a mech no one has named.
+        /// </summary>
+        private static string Who(Pawn pawn, out bool named)
+        {
+            named = pawn.Name != null && !pawn.Name.Numerical;
+            return named ? pawn.LabelShortCap
+                : Find.ActiveLanguageWorker.WithIndefiniteArticle(pawn.KindLabel.NullOrEmpty() ? pawn.LabelNoCount : pawn.KindLabel);
+        }
+
         private static void Describe(WoundCause cause, Thing instigator)
         {
             List<string> details = new List<string>(2);
             if (instigator is Pawn pawn)
             {
-                bool named = pawn.Name != null && !pawn.Name.Numerical;
-                if (named)
+                cause.attacker = Who(pawn, out cause.attackerNamed);
+                if (cause.attackerNamed && !pawn.KindLabel.NullOrEmpty())
                 {
-                    cause.attacker = pawn.LabelShortCap;
-                    cause.attackerNamed = true;
-                    if (!pawn.KindLabel.NullOrEmpty())
-                    {
-                        details.Add(pawn.KindLabel);
-                    }
-                }
-                else
-                {
-                    cause.attacker = Find.ActiveLanguageWorker.WithIndefiniteArticle(pawn.KindLabel.NullOrEmpty() ? pawn.LabelNoCount : pawn.KindLabel);
+                    details.Add(pawn.KindLabel);
                 }
             }
             else
