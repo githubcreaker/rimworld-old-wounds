@@ -843,6 +843,9 @@ namespace OWTest
             Burn(ida, ash, arm);
             Check(BurnsOn(ida, arm).Count == 2 && a1.Severity + a2.Severity > before + 3f && Got(a1) && Got(a2) && Cause(a1).Last != Cause(a2).Last,
                 "Ash's burn merges into both, and each records it, as its own copy", Describe(a1) + "; " + Describe(a2));
+            Check(Cause(a1)?.sharedMerges is List<int> s1 && s1.Count == 1 && Cause(a2)?.sharedMerges is List<int> s2 && s2.SequenceEqual(s1),
+                "both note Ash's burn as shared, by the same ID", string.Join(",", Cause(a1)?.sharedMerges ?? new List<int>()) + " / "
+                + string.Join(",", Cause(a2)?.sharedMerges ?? new List<int>()));
 
             BodyPartRecord leg = PartNamed(ida, "Leg");
             (Hediff l1, Hediff l2) = TwoApart(leg);
@@ -903,34 +906,45 @@ namespace OWTest
         }
 
         /// <summary>
-        /// Another mod's hit inside an operation or an emergence, as a trap's, names its attacker and is theirs; damage
-        /// naming no one, as the game's own there, is the operation's or the emergence's, and a hit by the doctor is the
-        /// operation's. Frames opened by hand: an operation, an emergence, and an emergence inside an operation.
+        /// Another mod's hit inside an operation or an emergence, as a trap's, names its attacker and is theirs, and one
+        /// naming only a weapon, a rifle or a power claw, is the weapon's; damage naming no one, as the game's own there,
+        /// is the operation's or the emergence's, and a hit by the doctor is the operation's, also during an emergence
+        /// inside it. Frames opened by hand: an operation, an emergence, and an emergence inside an operation.
         /// </summary>
         private void ProcedureClaimChecks(Map map, Pawn doctor, Pawn zed)
         {
             Pawn ann = MakeColonist("Ann", map);
-            List<BodyPartRecord> parts = ann.RaceProps.body.AllParts.Where(p => p.def.defName == "Arm" || p.def.defName == "Leg" || p.def.defName == "Hand"
-                || p.def.defName == "Foot").ToList();
-            if (!Check(parts.Count >= 7, "Ann has seven parts to cut", parts.Count + " parts"))
+            string[] cuttable = { "Arm", "Leg", "Hand", "Foot", "Finger", "Toe" };
+            List<BodyPartRecord> parts = ann.RaceProps.body.AllParts.Where(p => cuttable.Contains(p.def.defName)).ToList();
+            ThingDef rifle = ThingDef.Named("Gun_AssaultRifle");
+            HediffDef claw = DefDatabase<HediffDef>.GetNamed("PowerClaw");
+            if (!Check(parts.Count >= 14, "Ann has fourteen parts to cut", parts.Count + " parts"))
             {
                 return;
             }
             int next = 0;
-            Hediff Cut(Pawn attacker)
+            Hediff Cut(Pawn attacker, ThingDef weapon = null, HediffDef weaponHediff = null)
             {
                 BodyPartRecord part = parts[next++];
                 List<Hediff> before = ann.health.hediffSet.hediffs.ToList();
-                ann.TakeDamage(Plain(DamageDefOf.Cut, 1f, attacker, part));
+                DamageInfo dinfo = Plain(DamageDefOf.Cut, 1f, attacker, part, weapon);
+                if (weaponHediff != null)
+                {
+                    dinfo.SetWeaponHediff(weaponHediff);
+                }
+                ann.TakeDamage(dinfo);
                 return ann.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury && h.Part == part);
             }
-            Hediff zedsInOperation, plainInOperation, doctorsInOperation, zedsInEmergence, plainInEmergence, zedsInBoth, plainInBoth;
+            Hediff zedsInOperation, plainInOperation, doctorsInOperation, rifleInOperation, clawInOperation, zedsInEmergence, plainInEmergence,
+                rifleInEmergence, clawInEmergence, zedsInBoth, plainInBoth, rifleInBoth, clawInBoth, doctorsInBoth;
             int token = ActionContexts.Push(WoundContext.Operation, ann, doctor, "test operation");
             try
             {
                 zedsInOperation = Cut(zed);
                 plainInOperation = Cut(null);
                 doctorsInOperation = Cut(doctor);
+                rifleInOperation = Cut(null, rifle);
+                clawInOperation = Cut(null, weaponHediff: claw);
             }
             finally
             {
@@ -941,6 +955,8 @@ namespace OWTest
             {
                 zedsInEmergence = Cut(zed);
                 plainInEmergence = Cut(null);
+                rifleInEmergence = Cut(null, rifle);
+                clawInEmergence = Cut(null, weaponHediff: claw);
             }
             finally
             {
@@ -952,6 +968,9 @@ namespace OWTest
                 ActionContexts.Push(WoundContext.Emergence, ann, operation: "test operation");
                 zedsInBoth = Cut(zed);
                 plainInBoth = Cut(null);
+                rifleInBoth = Cut(null, rifle);
+                clawInBoth = Cut(null, weaponHediff: claw);
+                doctorsInBoth = Cut(doctor);
             }
             finally
             {
@@ -967,6 +986,19 @@ namespace OWTest
             Check(Zeds(zedsInBoth) && In(plainInBoth, WoundContext.Emergence) && Cause(plainInBoth).Operation == "test operation",
                 "inside an emergence during an operation, Zed's cut is Zed's, not the operation's, and one naming no one is the emergence's",
                 Describe(zedsInBoth) + "; " + Describe(plainInBoth));
+            // Named by its weapon alone, with no attacker: the weapon's, as a hit outside any frame.
+            bool Rifles(Hediff h) => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Context == WoundContext.None && c.Attacker == null
+                && c.WeaponDef == rifle.defName;
+            bool Claws(Hediff h) => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Context == WoundContext.None && c.Attacker == null
+                && c.bodyWeaponHediff == claw.defName;
+            Check(Rifles(rifleInOperation) && Claws(clawInOperation), "inside an operation, a rifle's cut and a power claw's with no attacker are theirs",
+                Describe(rifleInOperation) + "; " + Describe(clawInOperation));
+            Check(Rifles(rifleInEmergence) && Claws(clawInEmergence), "inside an emergence, a rifle's cut and a power claw's with no attacker are theirs",
+                Describe(rifleInEmergence) + "; " + Describe(clawInEmergence));
+            Check(Rifles(rifleInBoth) && Claws(clawInBoth), "inside an emergence during an operation, a rifle's cut and a power claw's with no attacker are theirs, not the operation's",
+                Describe(rifleInBoth) + "; " + Describe(clawInBoth));
+            Check(Cause(doctorsInBoth) is WoundCause dc && dc.Evidence == Evidence.Contextual && dc.Context == WoundContext.Operation,
+                "inside an emergence during an operation, the doctor's cut is the operation's", Describe(doctorsInBoth));
             Check(ActionContexts.Depth == 0, "no action frame is left open after the procedures' claims");
         }
 
@@ -2135,8 +2167,9 @@ namespace OWTest
         /// copies first. Pip: Zed's burn, tended, then Ash's apart, with Kim's merged into it. Tam: Zed's burn, tended,
         /// then one from before the mod apart, with Ash's merged into it. Rue: Zed's burn, tended, then Ash's an hour
         /// later, with her list reversed, as another mod could. Bea: a burn she was made with, tended, then one from before
-        /// the mod apart, with Ash's merged into it, and on her leg the same without Ash's, her list reversed. The copies
-        /// stay for the save.
+        /// the mod apart, with Ash's merged into it, and on her leg the same without Ash's, her list reversed. Lou: Zed's
+        /// burn, tended, then Kim's apart, then Zed's untended, as when another mod's treatment wears off, and Ash's merged
+        /// into both: on the copy, Ash's counts once. The copies stay for the save.
         /// </summary>
         private void DuplicateMergeChecks(Map map, Pawn zed)
         {
@@ -2279,6 +2312,32 @@ namespace OWTest
                 Check(copied.Count == 1 && Cause(copied[0]) is WoundCause lc && lc.Evidence == Evidence.PreExisting && lc.Merges == 0
                     && tip.Contains("Cause: unknown, from before"),
                     "on her leg too, with no cause to add to, the copy's burn is the one she was made with",
+                    string.Join("; ", copied.Select(Describe)) + "\n" + tip);
+            }
+
+            Pawn lou = MakeColonist("Lou", map);
+            arm = PartNamed(lou, "Arm");
+            zeds = Burn(lou, zed, arm);
+            zeds?.Tended(1f, 1f);
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
+            Hediff kims = Burn(lou, kim, arm);
+            if (zeds?.TryGetComp<HediffComp_TendDuration>() is HediffComp_TendDuration tend)
+            {
+                tend.tendTicksLeft = 0;
+            }
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
+            Burn(lou, ash, arm);
+            if (Check(zeds != null && kims != null && !zeds.IsTended() && BurnsOn(lou, arm).Count == 2 && Cause(zeds)?.Merges == 1 && Cause(kims)?.Merges == 1
+                    && Cause(zeds).Last?.Attacker == "Ash" && Cause(kims).Last?.Attacker == "Ash",
+                    "Lou has Zed's burn and Kim's apart, neither tended, and Ash's merged into both", string.Join("; ", BurnsOn(lou, arm).Select(Describe))))
+            {
+                Pawn copy = Find.PawnDuplicator.Duplicate(lou);
+                GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(lou.Position, map, 3), map);
+                List<Hediff> copied = BurnsOn(copy, arm);
+                string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
+                Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Attacker == "Zed" && c.Merges == 2 && c.Last?.Attacker == "Ash"
+                    && tip.Contains("Made worse 2 times since, the last: Ash"),
+                    "on Lou's copy the burns merge into one that counts Ash's once: Zed's, then Kim's and Ash's, the last Ash's",
                     string.Join("; ", copied.Select(Describe)) + "\n" + tip);
             }
             Check(ActionContexts.Depth == 0, "no action frame is left open after the duplications");
@@ -3588,7 +3647,7 @@ namespace OWTest
         {
             c.evidence, c.context, c.tick, c.absTick, c.hasLongitude, c.longitude.ToString("R"), c.age, c.place, c.tile, c.attacker, c.attackerNamed,
             c.attackerDetails, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.bodyWeaponHediff, c.bodyWeaponGroup, c.damageDef, c.damageLabel, c.operation, c.doctor, c.doctorNamed, c.failed,
-            c.terrainDef, c.terrainLabel, c.merges,
+            c.terrainDef, c.terrainLabel, c.merges, c.sharedMerges == null ? "-" : string.Join(",", c.sharedMerges),
         }) + (c.last != null ? "|last:" + Fields(c.last) : "");
 
         private static int ErrorCount() => Log.Messages.Count(m => m.type == LogMessageType.Error);

@@ -248,8 +248,11 @@ case "$pgrep_status" in
   1) ;;
   *) die "couldn't check whether RimWorld is running (pgrep exited with $pgrep_status)." ;;
 esac
+# A link counts too, even one that leads nowhere.
 for f in "${COPIES[@]}"; do
-  [ ! -e "$f" ] || die "$f is left from a run that didn't finish. Make sure no run is going, then delete it."
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    die "$f is there, where the tests put a copy of a mod: a run that didn't finish may have left it. Make sure no run is going, then move or delete it."
+  fi
 done
 [ ! -e "$BACKUP" ] || die "$BACKUP holds RimWorld's logs from a run that didn't finish. Copy them back to $LOG_DIR, then delete it."
 [ ! -e "$PARKED" ] || die "$PARKED holds mods moved out of $MODS by a run that didn't finish. Move them back to $MODS, then delete it."
@@ -279,6 +282,8 @@ dotnet build "$ROOT/Tests/InGame/Plain" -c Release --disable-build-servers -nolo
 
 # The entries of Mods moved aside so far, by name, each listed before it is moved.
 parked=()
+# The copies this run has made in Mods, each listed before it is made: the only ones the run deletes.
+made=()
 
 saved_logs=()
 logs_saved=0
@@ -288,7 +293,9 @@ logs_saved=0
 # shellcheck disable=SC2329
 cleanup() {
   local status=$? restored=1 parked_back=1 f
-  rm -rf "${COPIES[@]}"
+  for f in ${made[@]+"${made[@]}"}; do
+    rm -rf "$f"
+  done
   # Each entry moved aside goes back as it was moved, a symbolic link too, even one whose target can't be found from
   # the parking folder, as a relative one can't.
   for f in ${parked[@]+"${parked[@]}"}; do
@@ -333,21 +340,28 @@ for f in Player.log Player-prev.log; do
 done
 logs_saved=1
 
-# The game loads mods from the Mods folder, so all four go there, and any --with-mod ones. Harmony and those are copies
-# without their PublishedFileId.txt, so the game takes them for local mods. They are copied before any mod is moved
-# aside, as Harmony's folder or a --with-mod one can be one of those.
+# Copies a mod given from outside the project, as Harmony or a --with-mod one, into Mods. Every symbolic link in it is
+# followed, so the copy holds only files of its own and nothing done to it reaches the original, as deleting a file
+# through a linked About folder would. Its PublishedFileId.txt is left out, so the game takes the copy for a local mod.
+copy_mod() {
+  made+=("$2")
+  rsync -aL --exclude .DS_Store --exclude /About/PublishedFileId.txt "$1/" "$2/" ||
+    die "couldn't copy $1 to $2; a symbolic link in it may lead nowhere."
+}
+
+# The game loads mods from the Mods folder, so all four go there, and any --with-mod ones. They are copied before any
+# mod is moved aside, as Harmony's folder or a --with-mod one can be one of those.
+made+=("$MOD_COPY" "$HARNESS_COPY" "$PLAIN_COPY")
 rsync -a --exclude .DS_Store "$ROOT/Old Wounds/" "$MOD_COPY/"
 mkdir -p "$HARNESS_COPY/Assemblies" "$PLAIN_COPY/Assemblies"
 rsync -a --exclude .DS_Store "$ROOT/Tests/InGame/Harness/About/" "$HARNESS_COPY/About/"
 cp "$ROOT/Tests/InGame/Harness/bin/OWTestHarness.dll" "$HARNESS_COPY/Assemblies/"
 rsync -a --exclude .DS_Store "$ROOT/Tests/InGame/Plain/About/" "$PLAIN_COPY/About/"
 cp "$ROOT/Tests/InGame/Plain/bin/OWTestPlain.dll" "$PLAIN_COPY/Assemblies/"
-cp -RH "$HARMONY_DIR" "$HARMONY_COPY"
-rm -f "$HARMONY_COPY/About/PublishedFileId.txt"
+copy_mod "$HARMONY_DIR" "$HARMONY_COPY"
 for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
   echo "Loading ${extra_ids[$i]} from ${extra_dirs[$i]} in every scenario"
-  cp -RH "${extra_dirs[$i]}" "$MODS/OWTest_Extra$((i + 1))"
-  rm -f "$MODS/OWTest_Extra$((i + 1))/About/PublishedFileId.txt"
+  copy_mod "${extra_dirs[$i]}" "$MODS/OWTest_Extra$((i + 1))"
 done
 extras=$(IFS=,; printf '%s' "${extra_ids[*]-}")
 

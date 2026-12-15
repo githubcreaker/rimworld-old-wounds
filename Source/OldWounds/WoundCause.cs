@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Verse;
 
 namespace OldWounds
@@ -109,9 +110,13 @@ namespace OldWounds
         internal string terrainDef;
         internal string terrainLabel;
 
-        // Later injuries the game merged into this wound: how many, and the cause of the latest.
+        // Later injuries the game merged into this wound: how many, and the cause of the latest. `sharedMerges`: those
+        // that merged into another wound too, as one can where another mod keeps two wounds on a part apart, each by the
+        // ID the game gave the injury, so that where duplication merges the two wounds' copies, each counts once
+        // (CombineCopies). Null for none, as for nearly every wound, and saved only when there are some.
         internal int merges;
         internal WoundCause last;
+        internal List<int> sharedMerges;
 
         // The cause line and the date, built once per language: neither changes. The elapsed time does, so it isn't kept.
         // `cachedNames`: whether the cause line has its names highlighted, which the settings can change. `cachedQuality`:
@@ -167,6 +172,7 @@ namespace OldWounds
         {
             WoundCause copy = (WoundCause)MemberwiseClone();
             copy.last = last?.Copy();
+            copy.sharedMerges = sharedMerges == null ? null : new List<int>(sharedMerges);
             copy.cachedDescription = null;
             copy.cachedDate = null;
             copy.cachedLanguage = null;
@@ -192,7 +198,8 @@ namespace OldWounds
         /// wound's cause is the first, with one from before the mod or made with the pawn before anything recorded; all
         /// the other's recorded events are its merges; and the latest of all their events is shown. Of one from before
         /// the mod and one made with the pawn, the one made with the pawn: it is recorded only as the pawn is made with
-        /// the mod there, so a wound with no cause came later. Returns the cause the merged wound keeps, one of the two.
+        /// the mod there, so a wound with no cause came later. An injury that merged into both, before they were copied,
+        /// counts once. Returns the cause the merged wound keeps, one of the two.
         /// </summary>
         internal static WoundCause CombineCopies(WoundCause kept, WoundCause copy)
         {
@@ -204,15 +211,23 @@ namespace OldWounds
                 first = copy;
                 other = kept;
             }
-            int events = other.RecordedEvents;
+            int events = other.RecordedEvents - SharedWith(first, other);
             if (events == 0)
             {
                 return first;
+            }
+            if (other.sharedMerges != null)
+            {
+                foreach (int id in other.sharedMerges)
+                {
+                    first.NoteShared(id);
+                }
             }
             WoundCause newest = Later(first.last, Later(other.last, other.OwnRecorded ? other : null));
             // Now one of the merges, if not dropped: as a merge, it holds none of its own.
             other.merges = 0;
             other.last = null;
+            other.sharedMerges = null;
             first.merges += events;
             first.last = newest;
             first.cachedLanguage = null;
@@ -221,11 +236,50 @@ namespace OldWounds
 
         private static WoundCause Later(WoundCause a, WoundCause b) => a == null ? b : b == null || b.tick <= a.tick ? a : b;
 
+        /// <summary>How many of the injuries merged into <paramref name="b"/> merged into <paramref name="a"/> too.</summary>
+        private static int SharedWith(WoundCause a, WoundCause b)
+        {
+            if (a.sharedMerges == null || b.sharedMerges == null)
+            {
+                return 0;
+            }
+            int shared = 0;
+            foreach (int id in b.sharedMerges)
+            {
+                if (a.sharedMerges.Contains(id))
+                {
+                    shared++;
+                }
+            }
+            return shared;
+        }
+
+        /// <summary>
+        /// Notes that the injury with this ID, merged into this wound, merged into another wound too. An injury the game
+        /// didn't make, with no ID, can't be told from another, so it isn't noted.
+        /// </summary>
+        internal void NoteShared(int id)
+        {
+            if (id < 0)
+            {
+                return;
+            }
+            if (sharedMerges == null)
+            {
+                sharedMerges = new List<int>(1);
+            }
+            if (!sharedMerges.Contains(id))
+            {
+                sharedMerges.Add(id);
+            }
+        }
+
         internal void AddMerge(WoundCause cause)
         {
             merges++;
             cause.merges = 0;
             cause.last = null;
+            cause.sharedMerges = null;
             last = cause;
             cachedLanguage = null;
         }
@@ -265,6 +319,10 @@ namespace OldWounds
             Scribe_Values.Look(ref terrainDef, "terrainDef");
             Scribe_Values.Look(ref terrainLabel, "terrainLabel");
             Scribe_Values.Look(ref merges, "merges");
+            if (Scribe.mode != LoadSaveMode.Saving || sharedMerges != null && sharedMerges.Count > 0)
+            {
+                Scribe_Collections.Look(ref sharedMerges, "sharedMerges", LookMode.Value);
+            }
             // The latest merged cause, in a node of its own, written only when there is one.
             if (Scribe.mode != LoadSaveMode.Saving || last != null)
             {

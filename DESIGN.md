@@ -164,7 +164,8 @@ and a list view to read the result.
   those two the one made with the pawn, which is recorded only as the pawn
   is made with the mod there, before any wound with no cause; every event
   the other recorded is a merge, its own unless it knows nothing of it, and
-  its merges; and the latest of either wound's is shown.
+  its merges; and the latest of either wound's is shown. An injury that
+  merged into both before they were copied (4.4) counts once.
 - Where: a place label, plus the tile and its layer when valid. Never the map
   the player happens to be viewing.
 - Who: an instigator snapshot (name, kind, faction at the time), and
@@ -183,7 +184,7 @@ and a list view to read the result.
   hands, if it is that weapon; otherwise none. The damage's comes first, as a
   mod may change the attacker's weapon between the shot and the hit; tool or
   body part used; damage def.
-- A note: the operation, ritual or exposure.
+- A note: the operation, emergence or exposure (rituals are phase 2).
 - For merged injuries: the first cause, the most recent one and a count.
 
 Def names are saved as strings with fallback labels, so removed content
@@ -213,7 +214,11 @@ damageResult)`, which every normal addition passes through. It reads the
   contributions from then on (section 4.7). The game tries every wound on
   the pawn, so where another mod leaves two such wounds apart, as treatment
   that wears off can, one injury merges into both: each receiver is noted,
-  and each that is visible gets the contribution, as its own copy.
+  and each that is visible gets the contribution, as its own copy. Each also
+  notes the injury as shared, by the ID the game gave it (`Hediff.loadID`),
+  saved only for such wounds: where duplication merges copies of two of them
+  (4.3), the injury counts once. Its tick wouldn't do, as two injuries can
+  share one.
 - If the addition was rejected, nothing is kept.
 
 The "shot off" case needs no special handling this way. In one call,
@@ -274,19 +279,20 @@ finalizer, so an exception or a skipped original still pops it and the
 original exception is preserved. The prefix hands the finalizer a token, the
 frame's place counted from 1: when another mod's prefix skips the method,
 Harmony skips this prefix too, as it takes the pawn, but still runs the
-finalizer, which then gets 0 and pops nothing. A specific inner frame (a
-ritual inside a job) wins over a broad outer one (a bill).
+finalizer, which then gets 0 and pops nothing. The innermost frame that
+applies to a wound wins over those around it, as a metalhorror's emergence
+over the surgical inspection that made it emerge.
 
 | Context | Source | How known |
 |---|---|---|
 | Damage with an instigator | `DamageInfo` | observed |
-| Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. Damage naming someone other than the doctor as its attacker, as a trap's or a pawn's that another mod deals then, isn't the operation's. | contextual |
+| Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn | `PawnGenerator.IsBeingGenerated(pawn)`; also `AgeInjuryUtility`'s peg leg | pre-existing, date unknown |
 | Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. A frame applies only to damage with no attacker and no weapon, neither a thing nor a hediff such as an implanted claw, as each giver deals, and to the parts it destroys, which carry that damage: a hit another mod deals there names its attacker, and a wound added with no damage isn't the exposure's. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
 | Rituals (phase 2) | `JobDriver_Blind.Blind` and `JobDriver_Scarify.Scarify`, which run inside a toil: the doer comes from the executing job driver. If the job can't be matched, the performer is unknown. | contextual |
 | Found wounded (phase 2) | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
 | Disease part loss (phase 2) | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
-| Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. As for an operation, damage naming an attacker isn't the emergence's. Nothing of the implant or its source (section 4.6) | contextual |
+| Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. Only damage that names no one, neither an attacker nor a weapon, and a wound added with no damage, are the emergence's: damage naming either isn't, nor the operation's around it unless it names that doctor. Nothing of the implant or its source (section 4.6) | contextual |
 | Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it that is a source of consciousness, as the game picks the brain (`BodyPartTagDefOf.ConsciousnessSource`, whatever a race calls the part): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's, and so does any other part another mod removes during the check | contextual; the attacker observed |
 | Porcupine defense (Odyssey) | A frame on `CompPorcupine.PostPostApplyDamage`, which puts a quill in the torso of the flesh pawn the damage came from, with no `DamageInfo` and no sentence, unless that was a ranged weapon. The pawn may not have been near it: damage with no weapon counts, as from a fire they started, and a blunt hit that stuns is a second hit, so a second quill. The frame opens only where the game adds the quill, by the game's own test, and applies only to that quill: the `PorcupineQuill` def on that pawn's core part with no `DamageInfo`. One another mod adds there with damage of its own is that damage's; one elsewhere, on a ranged hit, or of a def of its own, even with the quill's class, is not recorded. "injured by a porcupine's defensive quills", the animal's kind kept as a def with its label, or "an unseen animal's" when the player couldn't see it (4.6, item 3). A quill from a bite or scratch is the porcupine's, observed | contextual |
 | Fallback | "not recorded (<damage type>)", plus a dev-mode log naming the call site once per site, except for hidden hediffs | unrecorded |
@@ -472,6 +478,8 @@ mod must not weaken that.
    def, and changing the def's stages or comps after Old Wounds first read
    them. No mod known does any of them; they are left until one is
    reported, as covering them would take more than a display-only rule.
+   The rule is the mod's: while the battle log still has the fight, the
+   game's own cause line shows the sentence, as for any condition (4.5).
 
 Tests for these run in the Anomaly-only and all-expansions configurations
 (section 6).
@@ -489,7 +497,9 @@ vanilla's fields at draw time:
 - Neither, on a wound whose def can be hidden (4.6, item 6), as one another
   mod adds hidden: with no hidden marker, which only the mod saves, the
   sentence or the time may be from while it was hidden. Damage merged into
-  it since, shown, still is.
+  it since, shown, still is. The rule is the mod's: while the battle log
+  still has the fight, the game's own cause line shows the sentence, as for
+  any wound (4.5).
 - Otherwise "not recorded". A later injury merged into such a wound gives it a
   cause that records only what merges from then on (`Evidence.BeforeMod`). The
   wound itself still falls back as above, and the merges read "Further damage:
@@ -624,7 +634,7 @@ shows. So there is no other way to do either. Everything else differs:
 |---|---|---|
 | Cause shown | The game's battle log sentence, where the game wrote one | Its own record, taken as each wound is added, for combat, operations and exposure; the game's sentence where it exists |
 | Kept in the save | Nothing of its own | A cause in each wound's save data |
-| Time | How long ago | The date, age and place, recorded when the wound happens; for wounds saved before the mod, how long the game has had them |
+| Time | How long ago, only with the game's sentence, on a row of the health tab that holds a single wound, and where the game recorded when it added the wound | The date, age and place, recorded when the wound happens; for wounds saved before the mod, how long the game has had them |
 | Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | The same for the sentence, except a condition of a kind that can be hidden (4.6, item 6); a cause of its own only for wounds: injuries, scars, missing parts and Odyssey's porcupine quills (sections 4.4 and 4.5) |
 
 ## 8. Name
@@ -766,3 +776,6 @@ reproduced these in the game. Each was checked against the build since.
 | A run can pass while testing less than it was asked to: an expansion not installed is skipped, and nothing checks the mods the game loaded (a later review) | **Fixed**: each test mod logs the active mods, which must be the list the runner gave the game, and a configuration that can't run, or a run with none, fails. |
 | The benchmark gives the save's size in characters as KB, and its tooltip sample as wounds (a later review) | **Fixed**: sizes are in bytes, the sample is called visible hediffs, the memory figures are called estimates, and the release also lets go of the causes the tooltip cache holds. The figures in the tests' README from before are in characters, within 0.1% of the bytes for a save of plain text. |
 | A custom `OW_TEST_DIR` loses any `savedata` folder already in it (a later review) | **Fixed**: the runner marks the save-data folder it makes, and won't delete one without the mark. |
+| The runner deletes a `--with-mod` mod's or Harmony's `PublishedFileId.txt` from the original when its `About` folder is a symbolic link, and a link left at a copy's name passes the check for leftovers, then is deleted (a later review) | **Fixed** (`Tests/InGame/run.sh`): those mods are copied with every link followed and the ID left out, so nothing is deleted from a copy; anything at a copy's name, a link included, stops the run first, and the run deletes only the copies it made. Tested in the throwaway install with Harmony's and a mod's `About` linked, in a run that passes and one that fails, comparing the originals before and after; with a link leading nowhere at a copy's name; and with one inside a `--with-mod` mod, which stops the run. |
+| An operation's or an emergence's frame claims a hit naming only a weapon, as a rifle's or an implanted claw's with no attacker (a later review) | **Fixed** (4.4, context table): only damage naming no one, or for an operation its doctor, is the procedure's; the weapon's hit is the weapon's, also in an emergence inside an operation. Tested with a rifle's cut and a power claw's in each frame, against the cuts naming no one, Zed's and the doctor's. |
+| Duplication counts twice an injury that merged into two wounds the copy then merges (a later review) | **Fixed** (4.3, 4.4): each receiver notes the injury by the game's ID for it, and the copies count it once. Tested with Lou's two burns apart, Ash's merged into both, duplicated: "Made worse 2 times since". |

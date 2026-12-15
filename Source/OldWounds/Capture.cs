@@ -98,7 +98,7 @@ namespace OldWounds
             // Merged into a wound the pawn had: that wound keeps its first cause and gains this one as the latest. A
             // merge while the pawn is being made is part of the old wound, so it isn't counted. Nor is one where either
             // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one. Where it merged
-            // into more than one, each gets it, as its own copy.
+            // into more than one, each gets it, as its own copy, and notes it as shared, by the injury's ID.
             if (WoundCauses.TakeMerge(hediff, out List<Hediff> receivers))
             {
                 if (!hediff.Visible)
@@ -107,6 +107,8 @@ namespace OldWounds
                 }
                 WoundCause latest = null;
                 bool given = false;
+                // The first wound given it, until a second is: then both note it as shared.
+                WoundCause firstGiven = null;
                 foreach (Hediff receiver in receivers)
                 {
                     if (!receiver.Visible || !set.hediffs.Contains(receiver))
@@ -144,6 +146,16 @@ namespace OldWounds
                         WoundCauses.Set(receiver, first);
                     }
                     first.AddMerge(given ? latest.Copy() : latest);
+                    if (given)
+                    {
+                        firstGiven?.NoteShared(hediff.loadID);
+                        firstGiven = null;
+                        first.NoteShared(hediff.loadID);
+                    }
+                    else
+                    {
+                        firstGiven = first;
+                    }
                     given = true;
                 }
                 return;
