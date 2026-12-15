@@ -214,10 +214,30 @@ damageResult)`, which every normal addition passes through. It reads the
   the pawn, so where another mod leaves two such wounds apart, as treatment
   that wears off can, one injury merges into both: each receiver is noted,
   and each that is visible gets the contribution, as its own copy. Each also
-  notes the injury as shared, by the ID the game gave it (`Hediff.loadID`),
-  saved only for such wounds: where duplication merges copies of two of them
-  (4.3), the injury counts once. Its tick wouldn't do, as two injuries can
-  share one.
+  notes the injury's event as shared, by one ID, saved only for such wounds:
+  where duplication merges copies of two of them (4.3), the event counts
+  once. The ID is the game's for an injury (`Hediff.loadID`): the one that
+  began the event, or, where a later piece of it merges into a wound that
+  holds the event already, the ID that wound's event took. Where wounds given
+  its pieces apart took different IDs, as where another mod changes which
+  wounds can merge between them, every wound on the pawn that has one of the
+  others, as its event's or noted, takes the chosen one. So an event in
+  several pieces is one ID, noted once, however many merge into which
+  wounds. A tick wouldn't do, as two injuries can share one.
+- A merge that tells of the same event as the receiver's latest, at the same
+  moment from the same source with the same cause, isn't counted: the event
+  is the receiver's already. The source is the game's ID for the attacker,
+  the doctor or the animal, kept with the cause but never saved or shown: two
+  mini-turrets, or two fires, read the same but are two events. The event's
+  ID isn't saved either: its pieces all come within the moment. Where the
+  injury merged into another wound too, the receiver still notes the event
+  as shared, so that duplication counts it once. One event can leave several
+  injuries that merge, as the pieces of a blast (`DamageWorker_AddInjury`
+  splits an explosion's damage between parts, and can pick one part twice)
+  or the crush wounds a failed operation leaves on one organ
+  (`HealthUtility.GiveRandomSurgeryInjuries` can pick one part twice).
+  Counted, they read as "Made worse since" by the same cause, just now.
+  Quills are counted all the same: each is a quill.
 - If the addition was rejected, nothing is kept.
 
 The "shot off" case needs no special handling this way. In one call,
@@ -515,6 +535,21 @@ vanilla's fields at draw time:
   `modDependencies` and `loadAfter`, unlike Same Room Lovin', which uses it
   optionally. The missing-dependency message is not tested yet.
 - Prefixes, postfixes and finalizers. No transpilers.
+- **Tested with other mods** (`run.sh --with-mod`, the tests'
+  [README](Tests/InGame/README.md)). Quality Colors (Continued): `main`
+  checks that the tooltip keeps its color for a weapon's quality. Vanilla
+  Expanded Framework alone: all seven configurations pass as without it.
+  With Vanilla Weapons Expanded and its Heavy Weapons on it: five of their
+  weapons, each fired through its own verb as a colonist ordered to attack
+  fires it, from beyond its minimum range: a battle rifle, two flamethrowers
+  and a missile launcher with the framework's own projectiles, and a mortar,
+  four of them with the framework's own verbs. Each wound records the shooter
+  and the weapon with its quality, none is made worse by the shot that made
+  it, and a burn from the fire a flame starts records whoever the fire says
+  lit it. Not the
+  swarm missile launcher, whose missiles' wounds record the shot too: a
+  colony saved after they hit logs an error from the framework as it loads,
+  whether Old Wounds is loaded or not.
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the
@@ -778,3 +813,10 @@ reproduced these in the game. Each was checked against the build since.
 | The runner deletes a `--with-mod` mod's or Harmony's `PublishedFileId.txt` from the original when its `About` folder is a symbolic link, and a link left at a copy's name passes the check for leftovers, then is deleted (a later review) | **Fixed** (`Tests/InGame/run.sh`): those mods are copied with every link followed and the ID left out, so nothing is deleted from a copy; anything at a copy's name, a link included, stops the run first, and the run deletes only the copies it made. Tested in the throwaway install with Harmony's and a mod's `About` linked, in a run that passes and one that fails, comparing the originals before and after; with a link leading nowhere at a copy's name; and with one inside a `--with-mod` mod, which stops the run. |
 | An operation's or an emergence's frame claims a hit naming only a weapon, as a rifle's or an implanted claw's with no attacker (a later review) | **Fixed** (4.4, context table): only damage naming no one, or for an operation its doctor, is the procedure's; the weapon's hit is the weapon's, also in an emergence inside an operation. Tested with a rifle's cut and a power claw's in each frame, against the cuts naming no one, Zed's and the doctor's. |
 | Duplication counts twice an injury that merged into two wounds the copy then merges (a later review) | **Fixed** (4.3, 4.4): each receiver notes the injury by the game's ID for it, and the copies count it once. Tested with Lou's two burns apart, Ash's merged into both, duplicated: "Made worse 2 times since". |
+| One blast whose pieces land on one part, or a failed operation that wounds one part twice, reads as the wound made worse since by the same cause, just now (found with a missile from Vanilla Weapons Expanded) | **Fixed** (4.4): a merge of the same moment and cause as the wound's latest isn't counted. Tested with a frag grenade split in three on one torso, and an operation's two crush wounds on one kidney. |
+| Two sources the cause line describes the same, as two mini-turrets or two fires, hitting one wound in the same tick count as one event (a later review) | **Fixed** (4.4): the same event also needs the same source, by the game's ID for it, which is never saved. Tested with two fires on one arm. |
+| A piece of one event that merges into a wound already holding that event, and into another wound too, isn't noted as shared, so duplication counts the event twice (a later review) | **Fixed** (4.4): the receiver notes it as shared all the same. Tested on Ari, whose treatment wears off between a burn's two pieces. |
+| The tests of other mods' weapons launch the projectile directly, bypassing the weapon's verb, from closer than two weapons' minimum range, and accept a wound with no weapon from any of them, or a count of merges a shot couldn't give; the failed-operation check never marks the operation failed (a later review) | **Fixed**: each weapon fires through its verb, from beyond its minimum range; only a flamethrower's burns may lack the weapon, and with no flame a wound has fewer merges than shots; the operation is marked failed. |
+| An event in several pieces that merge into two wounds is noted as shared once per piece, so duplication subtracts it more than once, down to a negative count (a later review) | **Fixed** (4.4): every piece of an event notes one ID, the event's. Tested on Ari with four pieces, and after a save and reload, duplicating her again. |
+| Where an event's pieces merge into different wounds apart, so its wounds take different IDs for it, unifying them leaves the other IDs in the shared lists, and duplication can subtract the event twice (a later review) | **Fixed** (4.4): every wound on the pawn with one of the other IDs takes the chosen one. Tested with three burns apart, given three pieces that merge into one, two, then all three, tried in three orders. |
+| The weapons tests accept a latest merge from the wrong attacker, and bound merges by every shot fired, missed bursts included, so a piece counted twice can pass when a later shot lands (a later review) | **Fixed**: the latest merge must be the shot's too; with no flame, each wound's count of merges is watched tick by tick, never rising in the tick the wound was made nor by more than one in a tick, and burst by burst, by no more than that burst's shots. |

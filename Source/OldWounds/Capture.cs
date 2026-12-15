@@ -98,7 +98,7 @@ namespace OldWounds
             // Merged into a wound the pawn had: that wound keeps its first cause and gains this one as the latest. A
             // merge while the pawn is being made is part of the old wound, so it isn't counted. Nor is one where either
             // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one. Where it merged
-            // into more than one, each gets it, as its own copy, and notes it as shared, by the injury's ID.
+            // into more than one, each gets it, as its own copy, and notes it as shared, by an ID for its event.
             if (WoundCauses.TakeMerge(hediff, out List<Hediff> receivers))
             {
                 if (!hediff.Visible)
@@ -106,9 +106,8 @@ namespace OldWounds
                     return;
                 }
                 WoundCause latest = null;
-                bool given = false;
-                // The first wound given it, until a second is: then both note it as shared.
-                WoundCause firstGiven = null;
+                // The wounds given it, each with the cause it keeps and the event of its own that this is part of, if any.
+                List<(WoundCause first, WoundCause sameEvent)> given = null;
                 foreach (Hediff receiver in receivers)
                 {
                     if (!receiver.Visible || !set.hediffs.Contains(receiver))
@@ -138,6 +137,11 @@ namespace OldWounds
                     {
                         return;
                     }
+                    // The same event as the wound's latest, at the same moment from the same source, as the pieces of one
+                    // blast that land on one part, or two crush wounds a failed operation leaves on one organ: it didn't
+                    // make the wound worse since, and is no event of its own. Not for a quill, which is counted as one.
+                    WoundCause previous = known ? (first.merges > 0 ? first.last : first) : null;
+                    WoundCause sameEvent = known && !(receiver is Hediff_PorcupineQuill) && latest.SameEventAs(previous) ? previous : null;
                     // A wound from before the mod has no cause to add to: it gets one that knows nothing of the wound
                     // itself, only of what merges into it from now on (section 4.7).
                     if (!known)
@@ -145,18 +149,63 @@ namespace OldWounds
                         first = WoundCause.BeforeModMarker();
                         WoundCauses.Set(receiver, first);
                     }
-                    first.AddMerge(given ? latest.Copy() : latest);
-                    if (given)
+                    (given ?? (given = new List<(WoundCause, WoundCause)>())).Add((first, sameEvent));
+                }
+                if (given == null)
+                {
+                    return;
+                }
+                // One ID for the event this injury is part of, which every wound given it notes where it merged into more
+                // than one: the ID of a wound's event it is part of already, else the injury's own. The events it is part
+                // of all take that one, so that each event is noted once, however many pieces it came in, and duplication,
+                // merging the wounds' copies, counts it once (WoundCause.CombineCopies).
+                int eventId = hediff.loadID;
+                foreach ((WoundCause _, WoundCause sameEvent) in given)
+                {
+                    if (sameEvent != null && sameEvent.eventId >= 0)
                     {
-                        firstGiven?.NoteShared(hediff.loadID);
-                        firstGiven = null;
-                        first.NoteShared(hediff.loadID);
+                        eventId = sameEvent.eventId;
+                        break;
+                    }
+                }
+                // The event may have taken other IDs in wounds given its pieces apart, as where another mod changes which
+                // wounds can merge between them: every wound on the pawn that has one, as its event's or noted as shared,
+                // takes the one chosen, so that the event is still one ID.
+                List<int> others = null;
+                foreach ((WoundCause _, WoundCause sameEvent) in given)
+                {
+                    if (sameEvent != null && sameEvent.eventId >= 0 && sameEvent.eventId != eventId)
+                    {
+                        (others ?? (others = new List<int>())).Add(sameEvent.eventId);
+                    }
+                }
+                if (others != null)
+                {
+                    foreach (Hediff wound in set.hediffs)
+                    {
+                        if (WoundCauses.TryGet(wound, out WoundCause known))
+                        {
+                            known.RenameEvent(others, eventId);
+                        }
+                    }
+                }
+                latest.eventId = eventId;
+                bool used = false;
+                foreach ((WoundCause first, WoundCause sameEvent) in given)
+                {
+                    if (sameEvent != null)
+                    {
+                        sameEvent.eventId = eventId;
                     }
                     else
                     {
-                        firstGiven = first;
+                        first.AddMerge(used ? latest.Copy() : latest);
+                        used = true;
                     }
-                    given = true;
+                    if (given.Count > 1)
+                    {
+                        first.NoteShared(eventId);
+                    }
                 }
                 return;
             }
@@ -190,7 +239,9 @@ namespace OldWounds
                 }
                 return;
             }
-            WoundCauses.Set(hediff, Record(pawn, hediff, dinfo, report: true));
+            WoundCause cause = Record(pawn, hediff, dinfo, report: true);
+            cause.eventId = hediff.loadID;
+            WoundCauses.Set(hediff, cause);
         }
 
         private static bool AncestorMissing(HediffSet set, BodyPartRecord part)
@@ -233,6 +284,7 @@ namespace OldWounds
                 switch (frame.context)
                 {
                     case WoundContext.Operation:
+                        cause.sourceId = frame.doctor?.thingIDNumber ?? -1;
                         cause.operation = frame.operation;
                         if (frame.doctor != null)
                         {
@@ -249,6 +301,7 @@ namespace OldWounds
                         }
                         break;
                     case WoundContext.PorcupineDefense:
+                        cause.sourceId = frame.source?.thingIDNumber ?? -1;
                         // The animal's race, as a def with its label, as a weapon is kept; nothing of it if the player
                         // couldn't see it, as for an attacker (Attribute).
                         if (frame.source is Pawn animal && animal.IsHiddenFromPlayer())
@@ -324,6 +377,7 @@ namespace OldWounds
         private static bool Attribute(WoundCause cause, DamageInfo dinfo)
         {
             Thing instigator = dinfo.Instigator;
+            cause.sourceId = instigator?.thingIDNumber ?? -1;
             if (instigator is Pawn attacker && attacker.IsHiddenFromPlayer())
             {
                 // Unseen when it struck: nothing about it, not even its weapon, which could name what it was.

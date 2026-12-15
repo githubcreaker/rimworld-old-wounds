@@ -97,6 +97,16 @@ namespace OldWounds
         internal string damageDef;
         internal string damageLabel;
 
+        // Who or what dealt it, by the game's ID for the thing: the attacker, the doctor, or the animal whose quills they
+        // are; -1 for none. Never saved, nor shown: it tells apart, within the moment, two sources the cause line
+        // describes the same, as two mini-turrets or two fires (SameEventAs).
+        internal int sourceId = -1;
+
+        // The event this cause records, by the game's ID for the injury that began it, or the ID a wound given a later
+        // piece of it noted (Capture.AfterAdd); -1 where unknown. Never saved, as `sourceId`: an event's pieces all
+        // come within the moment it happens. Its noted ID is saved, in `sharedMerges`.
+        internal int eventId = -1;
+
         // An operation: as the bill named it, who did it, and whether it failed. For an emergence, the operation it
         // happened during. `doctorNamed`, as `attackerNamed`: the doctor is a pawn's name, "Mara", not what it was, "a
         // paramedic", or the number the game gives a colony's mech, "Paramedic 1". True when not saved: before it was,
@@ -110,10 +120,10 @@ namespace OldWounds
         internal string terrainDef;
         internal string terrainLabel;
 
-        // Later injuries the game merged into this wound: how many, and the cause of the latest. `sharedMerges`: those
-        // that merged into another wound too, as one can where another mod keeps two wounds on a part apart, each by the
-        // ID the game gave the injury, so that where duplication merges the two wounds' copies, each counts once
-        // (CombineCopies). Null for none, as for nearly every wound, and saved only when there are some.
+        // Later injuries the game merged into this wound: how many, and the cause of the latest. `sharedMerges`: the
+        // events that merged into another wound too, as one can where another mod keeps two wounds on a part apart, each
+        // by one ID, the game's for an injury of it (`eventId`), so that where duplication merges the two wounds' copies,
+        // each counts once (CombineCopies). Null for none, as for nearly every wound, and saved only when there are some.
         internal int merges;
         internal WoundCause last;
         internal List<int> sharedMerges;
@@ -187,6 +197,22 @@ namespace OldWounds
         /// </summary>
         internal bool OwnRecorded => evidence != Evidence.BeforeMod && evidence != Evidence.PreExisting && evidence != Evidence.Hidden;
 
+        /// <summary>
+        /// Whether this cause and another tell of the same event: both recorded at the same moment, from the same source,
+        /// with all that the cause line and the date would show the same. Several injuries from one event can merge into one
+        /// wound, as the pieces of a blast that land on one part do (DamageWorker_AddInjury splits an explosion's damage
+        /// between parts, and a part can be picked twice), or the crush wounds a failed operation leaves on one organ
+        /// (HealthUtility.GiveRandomSurgeryInjuries can pick one part twice).
+        /// </summary>
+        internal bool SameEventAs(WoundCause other) =>
+            other != null && OwnRecorded && other.OwnRecorded && absTick == other.absTick && tick == other.tick
+            && sourceId == other.sourceId && evidence == other.evidence && context == other.context && damageDef == other.damageDef
+            && attacker == other.attacker && attackerNamed == other.attackerNamed && attackerDetails == other.attackerDetails
+            && unseen == other.unseen && weaponDef == other.weaponDef && quality == other.quality && bodyWeapon == other.bodyWeapon
+            && bodyWeaponHediff == other.bodyWeaponHediff && bodyWeaponGroup == other.bodyWeaponGroup
+            && operation == other.operation && doctor == other.doctor && doctorNamed == other.doctorNamed && failed == other.failed
+            && terrainDef == other.terrainDef;
+
         /// <summary>The events this cause recorded: its own, if it knows it, and its merges.</summary>
         internal int RecordedEvents => (OwnRecorded ? 1 : 0) + merges;
 
@@ -236,7 +262,7 @@ namespace OldWounds
 
         private static WoundCause Later(WoundCause a, WoundCause b) => a == null ? b : b == null || b.tick <= a.tick ? a : b;
 
-        /// <summary>How many of the injuries merged into <paramref name="b"/> merged into <paramref name="a"/> too.</summary>
+        /// <summary>How many of the events merged into <paramref name="b"/> merged into <paramref name="a"/> too.</summary>
         private static int SharedWith(WoundCause a, WoundCause b)
         {
             if (a.sharedMerges == null || b.sharedMerges == null)
@@ -255,8 +281,8 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// Notes that the injury with this ID, merged into this wound, merged into another wound too. An injury the game
-        /// didn't make, with no ID, can't be told from another, so it isn't noted.
+        /// Notes that the event with this ID, merged into this wound, merged into another wound too. An event whose injury
+        /// the game didn't make, with no ID, can't be told from another, so it isn't noted.
         /// </summary>
         internal void NoteShared(int id)
         {
@@ -271,6 +297,27 @@ namespace OldWounds
             if (!sharedMerges.Contains(id))
             {
                 sharedMerges.Add(id);
+            }
+        }
+
+        /// <summary>
+        /// Gives the events with any of the IDs <paramref name="from"/> the ID <paramref name="to"/>: the cause's own
+        /// event, that of its latest merge, and those noted as shared, each noted once. They are one event
+        /// (Capture.AfterAdd).
+        /// </summary>
+        internal void RenameEvent(List<int> from, int to)
+        {
+            if (from.Contains(eventId))
+            {
+                eventId = to;
+            }
+            if (last != null && from.Contains(last.eventId))
+            {
+                last.eventId = to;
+            }
+            if (sharedMerges != null && sharedMerges.RemoveAll(from.Contains) > 0)
+            {
+                NoteShared(to);
             }
         }
 

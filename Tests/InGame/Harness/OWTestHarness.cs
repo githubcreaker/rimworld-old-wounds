@@ -437,7 +437,11 @@ namespace OWTest
             Operate(ann, mara, install, annShoulder, failure);
             List<Hediff> fromFailure = ann.health.hediffSet.hediffs.Where(h => !before.Contains(h) && (h is Hediff_Injury || h is Hediff_MissingPart)).ToList();
             Check(fromFailure.Count > 0 && !ann.health.hediffSet.hediffs.Any(h => h is Hediff_AddedPart), "Mara's failed operation wounds Ann and installs nothing");
-            Check(fromFailure.Count > 0 && fromFailure.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == "Mara"),
+            // Where it takes off a part, the parts under it, which the health tab doesn't show, record nothing.
+            List<Hediff> underLost = fromFailure.Where(h => h is Hediff_MissingPart && h.Part.parent != null
+                && ann.health.hediffSet.PartIsMissing(h.Part.parent)).ToList();
+            Check(fromFailure.Count > 0 && fromFailure.Except(underLost).All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed
+                && c.Doctor == "Mara") && underLost.All(h => Cause(h) == null),
                 "each wound from it records Mara's failed operation", string.Join("; ", fromFailure.Select(Describe)));
             tip = fromFailure.Count > 0 ? Tip(fromFailure[0], ann) : "";
             Check(tip.Contains("Cause: failed operation by Mara: "), "their tooltip says the operation failed", tip);
@@ -550,6 +554,7 @@ namespace OWTest
             SkippedPrefixChecks(eve, mara);
             ProcedureClaimChecks(map, mara, zed);
             MultiMergeChecks(map, zed);
+            SameEventChecks(map, zed, mara);
 
             // An attacker without a name: a wild animal is what it was, and not in the color for names.
             PawnKindDef animalKind = DefDatabase<PawnKindDef>.GetNamedSilentFail("Rat")
@@ -628,6 +633,9 @@ namespace OWTest
             // The time line's settings, on plain values and on Cal's merged burn.
             SettingsChecks(map, place);
 
+            // Another mod's weapons, fired as the game fires them: last, as the game runs while their shots fly.
+            ModWeaponChecks(map);
+
             // The colony is saved, with what load must find again.
             SaveColony(map);
         }
@@ -673,6 +681,238 @@ namespace OWTest
             }
             tip = wound.GetTooltip(pawn, false);
             Check(tip.Contains("assault rifle (" + good + ")"), "and with it changed back, the old one", tip);
+        }
+
+        // Vanilla Weapons Expanded and its Heavy Weapons, which need Vanilla Expanded Framework: guns, flamethrowers,
+        // missiles and a mortar, some of them with the framework's own projectiles.
+        private const string VanillaWeaponsId = "VanillaExpanded.VWE";
+        private const string HeavyWeaponsId = "VanillaExpanded.VWEHW";
+
+        // Not the swarm missile launcher, whose missiles' wounds record the shot too: a colony saved after its missiles
+        // have hit logs an error from Vanilla Expanded Framework as it loads ("Null key while loading dictionary of
+        // Verse.Projectile"), whether Old Wounds is loaded then or not, which load and remove would count. `fire`: a
+        // flamethrower, whose flames start fires that burn on after the shot.
+        private static readonly (string mod, string weapon, string target, bool fire)[] ModWeapons =
+        {
+            (VanillaWeaponsId, "VWE_Gun_BattleRifle", "Abe", false),
+            (VanillaWeaponsId, "VWE_Gun_Flamethrower", "Dot", true),
+            (VanillaWeaponsId, "VWE_Gun_ChargeRocketLauncher", "Fox", false),
+            (HeavyWeaponsId, "VWE_Gun_HeavyFlamer", "Jet", true),
+            (HeavyWeaponsId, "VWE_Gun_HandheldMortar", "Lin", false),
+        };
+
+        /// <summary>
+        /// With Vanilla Weapons Expanded or its Heavy Weapons loaded: Wes, a crack shot, fires each of their weapons here,
+        /// of good quality, at a colonist of his own, through the weapon's own verb, as a colonist ordered to attack does:
+        /// warm-up, burst, the projectiles flying and any blast spreading while the game runs; from far enough for the
+        /// weapon's minimum range. Until a burst wounds the colonist, twelve at most. Each wound, and the latest injury
+        /// merged into it, records Wes and the weapon, and none is made worse by the shot that made it. Only a
+        /// flamethrower's wounds can lack the weapon: burns from a fire it started, which record that fire, or Wes where
+        /// the fire knows who lit it. With no flame, a wound is made worse only by a later shot, once each, as its count
+        /// of merges, watched tick by tick and burst by burst, shows.
+        /// </summary>
+        private void ModWeaponChecks(Map map)
+        {
+            List<(ModMetaData mod, ThingDef weapon, string target, bool fire)> shots = ModWeapons
+                .Select(w => (mod: ModLister.GetActiveModWithIdentifier(w.mod, ignorePostfix: true),
+                    weapon: DefDatabase<ThingDef>.GetNamedSilentFail(w.weapon), w.target, w.fire))
+                .Where(w => w.mod != null)
+                .ToList();
+            if (shots.Count == 0)
+            {
+                Log.Message(P + "SKIP the checks of another mod's weapons: run.sh --with-mod <Vanilla Expanded Framework's folder>"
+                    + " --with-mod <Vanilla Weapons Expanded's> loads them");
+                return;
+            }
+            string aFire = Find.ActiveLanguageWorker.WithIndefiniteArticle(ThingDefOf.Fire.label);
+            Pawn wes = MakeColonist("Wes", map, violent: true);
+            wes.skills.GetSkill(SkillDefOf.Shooting).Level = SkillRecord.MaxLevel;
+            List<IntVec3> lanes = new List<IntVec3>();
+            foreach ((ModMetaData mod, ThingDef weapon, string name, bool fire) in shots)
+            {
+                if (!Check(weapon != null, mod.Name + " has its weapon " + ModWeapons.First(w => w.target == name).weapon))
+                {
+                    continue;
+                }
+                VerbProperties verb = weapon.Verbs[0];
+                int length = Math.Max(8, Mathf.CeilToInt(verb.minRange) + 2);
+                IntVec3 from = IntVec3.Invalid, to = IntVec3.Invalid;
+                if (!Check(length < verb.range && TryFindLane(map, lanes, length, out from, out to),
+                        "the map has room to fire the " + weapon.label + " from " + length + " cells", "map " + map.Size))
+                {
+                    continue;
+                }
+                lanes.Add(from);
+                Pawn target = MakeColonist(name, map);
+                Stand(wes, from);
+                Stand(target, to);
+                // With no flame, each wound's count of merges is watched tick by tick: none goes up in the tick the wound
+                // was made, nor by more than one in a tick, as a projectile lands in a tick of its own; and in a burst, by
+                // no more than its shots that came after the wound.
+                Dictionary<Hediff, int> seen = new Dictionary<Hediff, int>();
+                List<string> problems = new List<string>();
+                int MergesOf(Hediff h) => Cause(h)?.Merges ?? 0;
+                List<Hediff> Eligible() => target.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible).ToList();
+                void Watch(int tick)
+                {
+                    if (fire)
+                    {
+                        return;
+                    }
+                    foreach (Hediff h in Eligible())
+                    {
+                        int now = MergesOf(h);
+                        if (!seen.TryGetValue(h, out int was) ? now > 0 : now > was + 1)
+                        {
+                            problems.Add("tick " + tick + ": " + Describe(h) + " made worse " + (now - was) + " times in one tick"
+                                + (seen.ContainsKey(h) ? "" : ", the one it was made in"));
+                        }
+                        seen[h] = now;
+                    }
+                }
+                // A shot can miss, a flame stop short, and a mortar's shell land up to four cells from where it was
+                // aimed, its blast reaching the target only a little over half the time: up to twelve bursts, each logged.
+                List<Hediff> wounds = new List<Hediff>();
+                List<int> bursts = new List<int>();
+                for (int burst = 0; burst < 12 && wounds.Count == 0; burst++)
+                {
+                    Dictionary<Hediff, int> atStart = Eligible().ToDictionary(h => h, MergesOf);
+                    wounds = Shoot(wes, weapon, target, Watch, out int burstShots);
+                    bursts.Add(burstShots);
+                    foreach (Hediff h in fire ? new List<Hediff>() : Eligible())
+                    {
+                        bool old = atStart.TryGetValue(h, out int was);
+                        if (MergesOf(h) - was > Math.Max(0, old ? burstShots : burstShots - 1))
+                        {
+                            problems.Add("burst " + (burst + 1) + " of " + burstShots + " shots: " + Describe(h) + " made worse " + (MergesOf(h) - was) + " times");
+                        }
+                    }
+                }
+                Log.Message(P + "the " + weapon.label + " (" + verb.verbClass?.FullName + ") gave " + name + ", in bursts of "
+                    + string.Join(", ", bursts) + " shots: " + (wounds.Count == 0 ? "nothing" : string.Join("; ", wounds.Select(Describe))));
+                if (!Check(wounds.Count > 0, "Wes's shots with the " + weapon.label + " (" + mod.Name + ") wound " + name, Whereabouts(name)))
+                {
+                    continue;
+                }
+                string all = string.Join("; ", wounds.Select(Describe));
+                List<Hediff> its = wounds.Where(h => Cause(h)?.WeaponDef == weapon.defName).ToList();
+                Check(its.Count > 0 && its.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Wes"
+                    && c.quality == (int)QualityCategory.Good),
+                    "its wounds on " + name + " record Wes and the good " + weapon.label, all);
+                // Each wound, and the latest injury merged into it, is the shot's, or a flamethrower's fire's burn. A part
+                // lost with all under it: the parts under it, which the health tab doesn't show, record nothing.
+                bool Shots(Hediff h, WoundCause c) => c != null && c.Evidence == Evidence.Observed
+                    && (c.WeaponDef == weapon.defName ? c.Attacker == "Wes"
+                        : fire && c.WeaponDef == null && h.def == DamageDefOf.Burn.hediff && (c.Attacker == "Wes" || c.Attacker == aFire));
+                List<Hediff> under = wounds.Where(h => h is Hediff_MissingPart && h.Part.parent != null
+                    && target.health.hediffSet.PartIsMissing(h.Part.parent)).ToList();
+                Check(wounds.Except(under).All(h => Shots(h, Cause(h)) && (Cause(h).Merges == 0 || Shots(h, Cause(h).Last)))
+                    && under.All(h => Cause(h) == null),
+                    "every wound it gave " + name + ", and the latest merged into it, records the shot"
+                    + (fire ? ", or is a burn from a fire it started" : ""), all);
+                // No wound is made worse by the shot that made it: a blast's pieces on one part are one event.
+                Check(problems.Count == 0 && wounds.All(h => !(Cause(h) is WoundCause m) || m.Merges == 0
+                    || m.Last != null && (m.Last.Tick != m.Tick || m.Last.Attacker != m.Attacker || m.Last.WeaponDef != m.WeaponDef)),
+                    "no wound it gave " + name + " is made worse since by the shot that made it" + (fire ? "" : ", nor more than once by a later one"),
+                    all + (problems.Count > 0 ? "\n" + string.Join("\n", problems) : ""));
+                string tip = its.Count > 0 ? Tip(its[0], target) : "";
+                Check(CountOf(tip, "Cause:") == 1 && HasTimeSince(tip), "the tooltip of " + name + "'s wound from it has one cause line and the time since", tip);
+            }
+            wes.equipment.DestroyAllEquipment();
+        }
+
+        /// <summary>
+        /// A straight lane east from its first cell, <paramref name="length"/> cells to its last, in the open: a pawn can
+        /// stand on each cell, no roof is over any, and no pawn is near it; away from the map's middle, where the other
+        /// checks' pawns stand, and from the lanes used. The trees on it are cut, as they would stop a shot.
+        /// </summary>
+        private static bool TryFindLane(Map map, List<IntVec3> used, int length, out IntVec3 from, out IntVec3 to)
+        {
+            foreach (IntVec3 start in GenRadial.RadialCellsAround(map.Center, 50f, useCenter: false))
+            {
+                IntVec3 end = start + new IntVec3(length, 0, 0);
+                if (start.DistanceTo(map.Center) < 22f || end.DistanceTo(map.Center) < 22f || used.Any(u => u.DistanceTo(start) < 20f)
+                    || !end.InBounds(map))
+                {
+                    continue;
+                }
+                bool clear = true;
+                for (int i = 0; i <= length && clear; i++)
+                {
+                    IntVec3 c = start + new IntVec3(i, 0, 0);
+                    clear = c.InBounds(map) && c.Standable(map) && !c.Roofed(map) && c.DistanceTo(map.Center) >= 15f
+                        && !map.mapPawns.AllPawnsSpawned.Any(p => p.Position.DistanceTo(c) < 6f);
+                }
+                if (clear)
+                {
+                    for (int i = 1; i < length; i++)
+                    {
+                        foreach (Plant tree in (start + new IntVec3(i, 0, 0)).GetThingList(map).OfType<Plant>().Where(p => p.def.fillPercent > 0f).ToList())
+                        {
+                            tree.Destroy();
+                        }
+                    }
+                    from = start;
+                    to = end;
+                    return true;
+                }
+            }
+            from = to = IntVec3.Invalid;
+            return false;
+        }
+
+        /// <summary>Puts the colonist at the cell, drafted, so that they stay there.</summary>
+        private static void Stand(Pawn pawn, IntVec3 cell)
+        {
+            pawn.Position = cell;
+            pawn.Notify_Teleported();
+            pawn.drafter.Drafted = true;
+        }
+
+        /// <summary>
+        /// One burst of the weapon, of good quality, in the shooter's hands, at the target, through its own verb, as a
+        /// colonist ordered to attack fires it; the game runs until the warm-up and burst are over and the projectiles
+        /// and any blast are gone, calling <paramref name="eachTick"/> after each tick, and then what they set alight is
+        /// put out. The target's new wounds, and the shots fired; with no wound, the burst is logged.
+        /// </summary>
+        private static List<Hediff> Shoot(Pawn shooter, ThingDef weaponDef, Pawn target, Action<int> eachTick, out int shots)
+        {
+            Map map = shooter.Map;
+            ThingWithComps weapon = (ThingWithComps)ThingMaker.MakeThing(weaponDef, GenStuff.DefaultStuffFor(weaponDef));
+            weapon.TryGetComp<CompQuality>()?.SetQuality(QualityCategory.Good, ArtGenerationContext.Colony);
+            shooter.equipment.DestroyAllEquipment();
+            shooter.equipment.AddEquipment(weapon);
+            List<Hediff> before = target.health.hediffSet.hediffs.ToList();
+            float shotsBefore = shooter.records.GetValue(RecordDefOf.ShotsFired);
+            Verb verb = weapon.TryGetComp<CompEquippable>()?.PrimaryVerb;
+            bool started = verb != null && verb.TryStartCastOn(target);
+            int tick = 0;
+            if (started)
+            {
+                for (; tick < 2000; tick++)
+                {
+                    Find.TickManager.DoSingleTick();
+                    eachTick(Find.TickManager.TicksGame);
+                    if (verb.state != VerbState.Bursting && !(shooter.stances.curStance is Stance_Warmup)
+                        && map.listerThings.ThingsInGroup(ThingRequestGroup.Projectile).Count == 0
+                        && map.listerThings.ThingsOfDef(ThingDefOf.Explosion).Count == 0)
+                    {
+                        break;
+                    }
+                }
+            }
+            foreach (Thing fire in map.listerThings.ThingsOfDef(ThingDefOf.Fire).ToList())
+            {
+                fire.Destroy();
+            }
+            shots = (int)(shooter.records.GetValue(RecordDefOf.ShotsFired) - shotsBefore);
+            List<Hediff> wounds = target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+            if (wounds.Count == 0)
+            {
+                Log.Message(P + "the " + weaponDef.label + " missed " + target.LabelShort + ": verb " + verb?.GetType().FullName + ", started " + started
+                    + ", " + tick + " ticks, " + shots + " shots, shooter at " + shooter.Position + ", target at " + target.Position);
+            }
+            return wounds;
         }
 
         /// <summary>
@@ -804,6 +1044,100 @@ namespace OWTest
         private static bool SkipOriginal() => false;
 
         /// <summary>
+        /// Several injuries from one event that merge into one wound: they are that wound's event, not later ones that made
+        /// it worse. Zed's grenade on Eli's torso, its blast split in three, as the game splits an explosion's damage
+        /// between parts, all on the torso. Then a piece of Ash's in the same tick, which counts, and another of the same
+        /// moment, which doesn't; then Ash's again an hour after. Two fires that burn Eli's arm in the same tick, each "a
+        /// fire": two sources, so two events. And a failed operation's two crush wounds on one kidney.
+        /// </summary>
+        private void SameEventChecks(Map map, Pawn zed, Pawn doctor)
+        {
+            Pawn eli = MakeColonist("Eli", map);
+            Pawn ash = MakeAttacker("Ash", zed.Faction);
+            BodyPartRecord torso = eli.RaceProps.body.corePart;
+            HediffDef shredded = DamageDefOf.Bomb.hediff;
+            ThingDef grenade = ThingDef.Named("Weapon_GrenadeFrag");
+            List<Hediff> OnTorso() => eli.health.hediffSet.hediffs.Where(h => h.def == shredded && h.Part == torso).ToList();
+
+            // Enough to split, as the game splits a blast of at least the def's minimum; nothing that scales it first
+            // scales a blast.
+            DamageInfo blast = new DamageInfo(DamageDefOf.Bomb, DamageDefOf.Bomb.minDamageToFragment + 1, 0f, -1f, zed, torso, grenade);
+            blast.SetAllowDamagePropagation(true, new IntRange(3, 3));
+            blast.SetIgnoreArmor(ignoreArmor: true);
+            DamageWorker.DamageResult result = eli.TakeDamage(blast);
+            List<Hediff> wounds = OnTorso();
+            int pieces = result.hediffs.Count(h => h.def == shredded && h.Part == torso);
+            if (!Check(pieces == 3 && wounds.Count == 1, "Zed's grenade wounds Eli's torso in three pieces, which merge into one wound",
+                    pieces + " pieces; " + string.Join("; ", wounds.Select(Describe))))
+            {
+                return;
+            }
+            Hediff wound = wounds[0];
+            string tip = Tip(wound, eli);
+            Check(Cause(wound) is WoundCause c && c.Attacker == "Zed" && c.WeaponDef == grenade.defName && c.Merges == 0
+                && CountOf(tip, "Cause:") == 1 && !tip.Contains("Made worse"),
+                "the wound records the one blast, Zed's grenade: not made worse since by its own pieces", Describe(wound) + "\n" + tip);
+            Sample("one blast in three pieces on one part", tip);
+
+            // A piece of Ash's grenade, in the same tick: another cause. Then another of the same moment.
+            eli.TakeDamage(Plain(DamageDefOf.Bomb, 2f, ash, torso, grenade));
+            Check(OnTorso().Count == 1 && Cause(wound) is WoundCause ac && ac.Merges == 1 && ac.Last?.Attacker == "Ash",
+                "a piece of Ash's grenade in the same tick makes it worse: the same moment, another cause", Describe(wound));
+            WoundCause last = Cause(wound)?.Last;
+            eli.TakeDamage(Plain(DamageDefOf.Bomb, 2f, ash, torso, grenade));
+            Check(OnTorso().Count == 1 && Cause(wound) is WoundCause sc && sc.Merges == 1 && sc.Last == last,
+                "another piece of it, of the same moment, isn't counted again", Describe(wound));
+
+            // An hour after: the same cause, not the same moment.
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
+            eli.TakeDamage(Plain(DamageDefOf.Bomb, 2f, ash, torso, grenade));
+            tip = Tip(wound, eli);
+            Check(Cause(wound) is WoundCause hc && hc.Merges == 2 && hc.Last?.Attacker == "Ash" && hc.Last != last
+                && tip.Contains("Made worse 2 times since, the last: Ash ("), "Ash's grenade an hour after makes it worse again", Describe(wound) + "\n" + tip);
+
+            // Two fires burn Eli's arm in the same tick: the cause line reads "a fire" for each, as for two mini-turrets,
+            // but they are two sources, so two events. The second's again, of the same moment, isn't another.
+            string aFire = Find.ActiveLanguageWorker.WithIndefiniteArticle(ThingDefOf.Fire.label);
+            BodyPartRecord arm = PartNamed(eli, "Arm");
+            Thing fireA = ThingMaker.MakeThing(ThingDefOf.Fire);
+            Thing fireB = ThingMaker.MakeThing(ThingDefOf.Fire);
+            eli.TakeDamage(Plain(DamageDefOf.Burn, 2f, fireA, arm));
+            eli.TakeDamage(Plain(DamageDefOf.Burn, 2f, fireB, arm));
+            List<Hediff> burns = BurnsOn(eli, arm);
+            Check(burns.Count == 1 && Cause(burns[0]) is WoundCause fc && fc.Attacker == aFire && fc.Merges == 1 && fc.Last?.Attacker == aFire,
+                "two fires burn Eli's arm in the same tick, each \"" + aFire + "\": the burn records two events", string.Join("; ", burns.Select(Describe)));
+            WoundCause fireLast = burns.Count == 1 ? Cause(burns[0])?.Last : null;
+            eli.TakeDamage(Plain(DamageDefOf.Burn, 2f, fireB, arm));
+            Check(burns.Count == 1 && Cause(burns[0]) is WoundCause gc && gc.Merges == 1 && gc.Last == fireLast,
+                "the second fire's burn again, of the same moment, isn't counted again", string.Join("; ", burns.Select(Describe)));
+
+            // A failed operation that crushes one organ twice, as one can: one event. A crush on a part with skin is a
+            // cut, which doesn't merge.
+            BodyPartRecord kidney = PartNamed(eli, "Kidney");
+            int token = ActionContexts.Push(WoundContext.Operation, eli, doctor, "test operation");
+            ActionContexts.MarkFailed(eli);
+            int crushPieces = 0;
+            try
+            {
+                for (int i = 0; i < 2; i++)
+                {
+                    DamageWorker.DamageResult crushed = eli.TakeDamage(Plain(DamageDefOf.Crush, 3f, null, kidney));
+                    crushPieces += crushed.hediffs.Count(h => h.def == DamageDefOf.Crush.hediff && h.Part == kidney);
+                }
+            }
+            finally
+            {
+                ActionContexts.PopTo(token);
+            }
+            List<Hediff> crushes = eli.health.hediffSet.hediffs.Where(h => h.def == DamageDefOf.Crush.hediff && h.Part == kidney).ToList();
+            tip = crushes.Count == 1 ? Tip(crushes[0], eli) : "";
+            Check(crushPieces == 2 && crushes.Count == 1 && Cause(crushes[0]) is WoundCause oc && oc.Context == WoundContext.Operation
+                && oc.Doctor == "Mara" && oc.Failed && oc.Merges == 0 && !tip.Contains("Made worse"),
+                "a failed operation's two crush wounds on Eli's kidney merge into one, which records the failed operation once",
+                crushPieces + " pieces; " + string.Join("; ", crushes.Select(Describe)) + "\n" + tip);
+        }
+
+        /// <summary>
         /// One injury that merges into two wounds, as the game tries every wound on the pawn, where another mod's
         /// treatment wears off and leaves two burns on a part apart: each wound keeps it, as its own copy. Ida's arm: Zed's
         /// burn, tended, then another of his apart, the first then untended, then Ash's. Her leg: the same with her list
@@ -839,10 +1173,12 @@ namespace OWTest
             {
                 return;
             }
-            float before = a1.Severity + a2.Severity;
+            // Each grows, by however much of the burn the game lets through: a gene of Ida's can lessen it.
+            float before1 = a1.Severity, before2 = a2.Severity;
             Burn(ida, ash, arm);
-            Check(BurnsOn(ida, arm).Count == 2 && a1.Severity + a2.Severity > before + 3f && Got(a1) && Got(a2) && Cause(a1).Last != Cause(a2).Last,
-                "Ash's burn merges into both, and each records it, as its own copy", Describe(a1) + "; " + Describe(a2));
+            Check(BurnsOn(ida, arm).Count == 2 && a1.Severity > before1 && a2.Severity > before2 && Got(a1) && Got(a2) && Cause(a1).Last != Cause(a2).Last,
+                "Ash's burn merges into both, and each records it, as its own copy", Describe(a1) + "; " + Describe(a2)
+                + "; severity " + before1 + " to " + a1.Severity + ", " + before2 + " to " + a2.Severity);
             Check(Cause(a1)?.sharedMerges is List<int> s1 && s1.Count == 1 && Cause(a2)?.sharedMerges is List<int> s2 && s2.SequenceEqual(s1),
                 "both note Ash's burn as shared, by the same ID", string.Join(",", Cause(a1)?.sharedMerges ?? new List<int>()) + " / "
                 + string.Join(",", Cause(a2)?.sharedMerges ?? new List<int>()));
@@ -2100,18 +2436,21 @@ namespace OWTest
         /// <summary>
         /// A pawn duplicated as Anomaly's duplication does it (GameComponent_PawnDuplicator, which runs without Anomaly
         /// too): each copied wound keeps the original's cause, as its own object, with its date, not the copy's. Ora's
-        /// cut from Zed; her burns, one merged into the other; and a cut from before the mod, with no cause, whose copy
-        /// has none either. The duplication is two days later, on the game's clock set forward for it, as a new game's
-        /// clock is near 0. The copy, also named Ora, stays for the save.
+        /// cut from Zed; her burns from him an hour apart, one merged into the other; and a cut from before the mod, with
+        /// no cause, whose copy has none either. The duplication is two days later, on the game's clock set forward for
+        /// it, as a new game's clock is near 0. The copy, also named Ora, stays for the save.
         /// </summary>
         private void DuplicateChecks(Map map, Pawn zed)
         {
             Pawn ora = MakeColonist("Ora", map);
-            Hediff_Injury cut = Wound(ora, zed, "Leg");
-            WoundCause cutCause = Cause(cut);
             BodyPartRecord arm = PartNamed(ora, "Arm");
             ora.TakeDamage(Plain(DamageDefOf.Burn, 2f, zed, arm));
+            // Zed's second burn an hour after his first: one of the same moment would be the same event. The cut comes
+            // after, so it is two days old at the duplication.
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
             ora.TakeDamage(Plain(DamageDefOf.Burn, 2f, zed, arm));
+            Hediff_Injury cut = Wound(ora, zed, "Leg");
+            WoundCause cutCause = Cause(cut);
             Hediff burn = ora.health.hediffSet.hediffs.FirstOrDefault(h => h.def == DamageDefOf.Burn.hediff && h.Part == arm);
             Hediff_Injury old = Wound(ora, zed, "Torso");
             if (old != null)
@@ -2169,7 +2508,10 @@ namespace OWTest
         /// later, with her list reversed, as another mod could. Bea: a burn she was made with, tended, then one from before
         /// the mod apart, with Ash's merged into it, and on her leg the same without Ash's, her list reversed. Lou: Zed's
         /// burn, tended, then Kim's apart, then Zed's untended, as when another mod's treatment wears off, and Ash's merged
-        /// into both: on the copy, Ash's counts once. The copies stay for the save.
+        /// into both: on the copy, Ash's counts once. Ari: the same, with Ash's in four pieces of one moment, the first
+        /// merged into Kim's alone, the others into both. Mia, Noa and Ola: three burns apart, given Ash's in three pieces
+        /// that merge into one, two, then all three, in a different order for each. The copies stay for the save, and Ari
+        /// is duplicated again after the load.
         /// </summary>
         private void DuplicateMergeChecks(Map map, Pawn zed)
         {
@@ -2340,6 +2682,127 @@ namespace OWTest
                     "on Lou's copy the burns merge into one that counts Ash's once: Zed's, then Kim's and Ash's, the last Ash's",
                     string.Join("; ", copied.Select(Describe)) + "\n" + tip);
             }
+
+            // Ari: the same, but Ash's burn comes in four pieces of one moment, as a blast's: the first merges into Kim's
+            // alone, Zed's still tended; his treatment then wears off, and the others merge into both. Kim's counts them
+            // as the same event, but notes it as shared all the same, and both note it once, however many pieces, so
+            // that on the copy Ash's counts once.
+            Pawn ari = MakeColonist("Ari", map);
+            arm = PartNamed(ari, "Arm");
+            zeds = Burn(ari, zed, arm);
+            zeds?.Tended(1f, 1f);
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
+            kims = Burn(ari, kim, arm);
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
+            Burn(ari, ash, arm);
+            bool firstPieceInKims = Cause(kims)?.Merges == 1 && Cause(zeds)?.Merges == 0;
+            if (zeds?.TryGetComp<HediffComp_TendDuration>() is HediffComp_TendDuration ariTend)
+            {
+                ariTend.tendTicksLeft = 0;
+            }
+            for (int piece = 0; piece < 3; piece++)
+            {
+                Burn(ari, ash, arm);
+            }
+            if (Check(firstPieceInKims && zeds != null && kims != null && !zeds.IsTended() && BurnsOn(ari, arm).Count == 2
+                    && Cause(zeds)?.Merges == 1 && Cause(kims)?.Merges == 1 && Cause(zeds).Last?.Attacker == "Ash" && Cause(kims).Last?.Attacker == "Ash"
+                    && Cause(zeds).sharedMerges is List<int> zs && zs.Count == 1 && Cause(kims).sharedMerges is List<int> ks && ks.SequenceEqual(zs),
+                    "Ari has Zed's burn and Kim's apart, Ash's first piece merged into Kim's, the three others into both, each counting"
+                    + " Ash's once, both noting it as shared once", string.Join("; ", BurnsOn(ari, arm).Select(Describe))
+                    + "; shared " + string.Join(",", Cause(zeds)?.sharedMerges ?? new List<int>()) + " / "
+                    + string.Join(",", Cause(kims)?.sharedMerges ?? new List<int>())))
+            {
+                Pawn copy = Find.PawnDuplicator.Duplicate(ari);
+                GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(ari.Position, map, 3), map);
+                List<Hediff> copied = BurnsOn(copy, arm);
+                string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
+                Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Attacker == "Zed" && c.Merges == 2 && c.Last?.Attacker == "Ash"
+                    && tip.Contains("Made worse 2 times since, the last: Ash"),
+                    "on Ari's copy the burns merge into one that counts Ash's four pieces once: Zed's, then Kim's and Ash's",
+                    string.Join("; ", copied.Select(Describe)) + "\n" + tip);
+            }
+
+            // Mia, Noa and Ola: three burns kept apart on an arm, Zed's, Kim's and Rio's, given Ash's in three pieces of one
+            // moment, as another mod could change which wounds can merge between them: the first merges into Zed's alone,
+            // the second into Kim's and Rio's, the third into all three, tried in a different order for each. Each counts
+            // Ash's once, all note it as shared by one ID, and on the copy it counts once.
+            Pawn rio = MakeAttacker("Rio", zed.Faction);
+            void ThreeApart(string name, int[] order)
+            {
+                Pawn three = MakeColonist(name, map);
+                BodyPartRecord threeArm = PartNamed(three, "Arm");
+                Hediff[] apart = new Hediff[3];
+                Pawn[] by = { zed, kim, rio };
+                for (int i = 0; i < 3; i++)
+                {
+                    apart[i] = Burn(three, by[i], threeArm);
+                    apart[i]?.Tended(1f, 1f);
+                }
+                if (!Check(apart.All(h => h != null) && BurnsOn(three, threeArm).Count == 3, name + " has Zed's, Kim's and Rio's burns apart on an arm",
+                        string.Join("; ", BurnsOn(three, threeArm).Select(Describe))))
+                {
+                    return;
+                }
+                // Only the untended merge.
+                void Open(params int[] which)
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        if (which.Contains(i) && apart[i].TryGetComp<HediffComp_TendDuration>() is HediffComp_TendDuration open)
+                        {
+                            open.tendTicksLeft = 0;
+                        }
+                        else if (!which.Contains(i) && !apart[i].IsTended())
+                        {
+                            apart[i].Tended(1f, 1f);
+                        }
+                    }
+                }
+                Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
+                Open(0);
+                Burn(three, ash, threeArm);
+                Open(1, 2);
+                Burn(three, ash, threeArm);
+                Open(0, 1, 2);
+                List<Hediff> list = three.health.hediffSet.hediffs;
+                List<Hediff> was = list.ToList();
+                int[] slots = apart.Select(h => list.IndexOf(h)).OrderBy(i => i).ToArray();
+                for (int k = 0; k < 3; k++)
+                {
+                    list[slots[k]] = apart[order[k]];
+                }
+                try
+                {
+                    Burn(three, ash, threeArm);
+                }
+                finally
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        list[slots[k]] = was[slots[k]];
+                    }
+                }
+                string order3 = string.Join(", ", order.Select(i => by[i].LabelShort));
+                List<int> ids = Cause(apart[0])?.sharedMerges;
+                if (!Check(BurnsOn(three, threeArm).Count == 3 && apart.All(h => Cause(h) is WoundCause c3 && c3.Merges == 1 && c3.Last?.Attacker == "Ash"
+                        && c3.sharedMerges?.Count == 1 && c3.sharedMerges.SequenceEqual(ids)),
+                        name + "'s three burns, tried " + order3 + " for the third piece, each count Ash's once, and note it as shared by one ID",
+                        string.Join("; ", apart.Select(h => Describe(h) + " shared " + string.Join(",", Cause(h)?.sharedMerges ?? new List<int>())))))
+                {
+                    return;
+                }
+                Pawn dup = Find.PawnDuplicator.Duplicate(three);
+                GenSpawn.Spawn(dup, CellFinder.RandomClosewalkCellNear(three.Position, map, 3), map);
+                List<Hediff> merged3 = BurnsOn(dup, threeArm);
+                string tip3 = merged3.Count == 1 ? Tip(merged3[0], dup) : "";
+                Check(merged3.Count == 1 && Cause(merged3[0]) is WoundCause m3 && m3.Merges == 3 && m3.Last?.Attacker == "Ash"
+                    && tip3.Contains("Made worse 3 times since, the last: Ash"),
+                    "on " + name + "'s copy the three burns merge into one that counts Ash's once: the first, then two more and Ash's",
+                    string.Join("; ", merged3.Select(Describe)) + "\n" + tip3);
+            }
+            ThreeApart("Mia", new[] { 0, 1, 2 });
+            ThreeApart("Noa", new[] { 1, 0, 2 });
+            ThreeApart("Ola", new[] { 2, 1, 0 });
             Check(ActionContexts.Depth == 0, "no action frame is left open after the duplications");
         }
 
@@ -3409,6 +3872,7 @@ namespace OWTest
             List<string> ahead = DatedAfterClock();
             Check(ahead.Count == 0, "no test wound is dated after the loaded clock", string.Join("; ", ahead));
             OraFallbackCheck(map);
+            SharedEventReloadCheck(map);
             NewWoundCheck(map);
         }
 
@@ -3478,6 +3942,35 @@ namespace OWTest
                 + ", added " + cutCopy.tickAdded + "); now " + now + "\n" + tip + "\n" + tipCopy);
         }
 
+        /// <summary>
+        /// After a load, Ari's two burns, kept apart, still note Ash's burn as shared, by one ID, though it came in four
+        /// pieces: duplicated again, her new copy's merged burn counts it once, as her copy from before the save still does.
+        /// </summary>
+        private void SharedEventReloadCheck(Map map)
+        {
+            List<Pawn> aris = TestPawns(map).Where(p => ((NameTriple)p.Name).Nick == "Ari").OrderBy(p => p.thingIDNumber).ToList();
+            Pawn ari = aris.FirstOrDefault();
+            BodyPartRecord arm = ari != null ? PartNamed(ari, "Arm") : null;
+            List<Hediff> burns = ari != null ? BurnsOn(ari, arm) : new List<Hediff>();
+            if (!Check(aris.Count == 2 && burns.Count == 2 && burns.All(b => Cause(b) is WoundCause c && c.Merges == 1 && c.Last?.Attacker == "Ash"
+                    && c.sharedMerges?.Count == 1) && Cause(burns[0]).sharedMerges.SequenceEqual(Cause(burns[1]).sharedMerges),
+                    "after the load Ari and her copy are there, and Ari's two burns still note Ash's as shared, by one ID",
+                    aris.Count + " Aris; " + string.Join("; ", burns.Select(b => Describe(b) + " shared "
+                        + string.Join(",", Cause(b)?.sharedMerges ?? new List<int>())))))
+            {
+                return;
+            }
+            bool Once(Hediff h) => Cause(h) is WoundCause c && c.Attacker == "Zed" && c.Merges == 2 && c.Last?.Attacker == "Ash";
+            List<Hediff> before = BurnsOn(aris[1], arm);
+            Pawn copy = Find.PawnDuplicator.Duplicate(ari);
+            GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(ari.Position, map, 3), map);
+            List<Hediff> copied = BurnsOn(copy, arm);
+            string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
+            Check(before.Count == 1 && Once(before[0]) && copied.Count == 1 && Once(copied[0]) && tip.Contains("Made worse 2 times since, the last: Ash"),
+                "duplicated again after the load, Ari's new copy counts Ash's burn once, as her first copy does",
+                string.Join("; ", before.Concat(copied).Select(Describe)) + "\n" + tip);
+        }
+
         /// <summary>After a load, a new wound is recorded as before.</summary>
         private void NewWoundCheck(Map map)
         {
@@ -3513,10 +4006,10 @@ namespace OWTest
 
         private static WoundCause Cause(Hediff hediff) => WoundCauses.TryGet(hediff, out WoundCause cause) ? cause : null;
 
-        private static Pawn MakeColonist(string name, Map map)
+        private static Pawn MakeColonist(string name, Map map, bool violent = false)
         {
             Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Colonist, Faction.OfPlayer, forceGenerateNewPawn: true,
-                canGeneratePawnRelations: false, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f, forceNoGear: true));
+                canGeneratePawnRelations: false, mustBeCapableOfViolence: violent, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f, forceNoGear: true));
             pawn.Name = new NameTriple(name, name, LastName);
             // Without the wounds and conditions it was made with, so that each check sees only its own.
             pawn.health.Reset();
