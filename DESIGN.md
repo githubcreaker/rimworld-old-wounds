@@ -558,7 +558,13 @@ vanilla's fields at draw time:
   three fights, which it lists in one row, show three tooltips under its own
   for the part, each with its own cause, date and time since, as the game's
   own health tab does for wounds with one label (`run.sh --preview
-  --grouped`).
+  --grouped`). The game places such a stack whole, below the mouse, else
+  above it, else against the bottom of the screen, and never scrolls or
+  splits it (`TooltipHandler.DoTooltipGUI`,
+  `GenUI.GetMouseAttachedWindowPos`). The cause block makes each tooltip
+  taller, so a long stack runs off the top: with five cut scars on one head,
+  at 1.5x on 1920 x 1200, the part's tooltip and the top of the first scar's
+  are off the screen. Known, and left as it is (the table of fixed issues).
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the
@@ -768,6 +774,7 @@ reproduced these in the game. Each was checked against the build since.
 | A later hit merging into a wound from before the mod is lost | **Fixed** (4.7): the wound gets a cause that records only the hits since, "Further damage: extreme heat", under "On record for" and the game's sentence where it has one. Tested with and without a sentence. |
 | A Deathless pawn's missing brain reads as a direct hit | **Fixed** (4.4, context table): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. It names no gene, as a hediff that prevents death does the same. Tested with a deathless raider (Biotech). |
 | "Who shot my leg off?" doubles the tooltip | **Known**, phase 3. Section 4.8 described coexistence as built; it now says it isn't, and the README asks players to use one of the two. |
+| A part with several wounds of one kind, or one label, shows a tooltip for each, stacked; the cause block makes each taller, and the game neither scrolls nor splits a stack, so five cut scars on one head run off the top of the screen at 1.5x on 1920 x 1200, with Compact Hediffs or without (a later review) | **Known** (4.8). Left as it is: the game places every tooltip, any mod's included, and changing that could break other mods. Seen with `run.sh --preview --grouped` staged with five scars; three fit. |
 | After a change of the game's language, an implant weapon or a body part group used with no tool is named twice, once in the old language: only its label was saved, and the game's own wound label follows the language (a later review) | **Fixed** (4.3): their defs are saved too, labeled and compared by def; a tool's label stays text, as the game keeps it, so it still matches. Tested on Dan's wounds from Zed's power claw and teeth, the labels changed as a new language would. |
 | An exposure frame claims any wound on its pawn, as a hit with an attacker that another mod deals during the exposure (a later review) | **Fixed** (4.4, action contexts): an exposure frame applies only to damage with no attacker and no weapon, not limited further by damage type, which a mod may change. Tested with Zed's cut, and a cut added with no damage, inside Oz's heat. |
 | Another mod's skipping prefix pops an outer frame | **Fixed** (4.4, action contexts). Tested with a skipping prefix on the heat check inside an operation. |

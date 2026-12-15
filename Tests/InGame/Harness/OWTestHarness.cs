@@ -3888,10 +3888,20 @@ namespace OWTest
             if (grouped)
             {
                 List<Hediff> cuts = hana.health.hediffSet.hediffs.Where(h => h.Part == head && h.def.defName == "Cut").ToList();
-                Check(cuts.Count == 3 && cuts.Select(h => Cause(h)?.Attacker + " " + Cause(h)?.WeaponDef).Distinct().Count() == 3
-                    && cuts.Select(h => h.Label).Distinct().Count() == 1,
-                    "Hana has three cut scars on her head, with one label, each with its own cause",
-                    string.Join("; ", cuts.Select(h => h.Label + ": " + Describe(h))));
+                // By when each was made: Vex's, with the leg; then, a quadrum apart, Rook's knife and Vex's gladius. Each
+                // tooltip names its own attacker and weapon.
+                (string attacker, string weapon)[] expected = { ("Vex", null), ("Rook", "MeleeWeapon_Knife"), ("Vex", "MeleeWeapon_Gladius") };
+                List<Hediff> inOrder = cuts.Where(h => Cause(h) != null).OrderBy(h => Cause(h).Tick).ToList();
+                int legTick = missingLeg != null ? Cause(missingLeg)?.Tick ?? -1 : -1;
+                bool Shows(Hediff h) => Tip(h, hana) is string tip && tip.Contains("Cause: " + Cause(h).Attacker + " (")
+                    && (Cause(h).WeaponDef == null ? !tip.Contains(", with ") : tip.Contains(", with " + ThingDef.Named(Cause(h).WeaponDef).label + " (good)"));
+                Check(cuts.Count == 3 && inOrder.Count == 3 && cuts.All(h => Cause(h).Evidence == Evidence.Observed)
+                    && inOrder.Select(h => (Cause(h).Attacker, Cause(h).WeaponDef)).SequenceEqual(expected)
+                    && Cause(inOrder[0]).Tick == legTick && Cause(inOrder[1]).Tick - Cause(inOrder[0]).Tick == GenDate.TicksPerQuadrum
+                    && Cause(inOrder[2]).Tick - Cause(inOrder[1]).Tick == GenDate.TicksPerQuadrum
+                    && cuts.Select(h => h.Label).Distinct().Count() == 1 && cuts.All(Shows),
+                    "Hana has three cut scars on her head, with one label: Vex's, with the leg, then a quadrum apart Rook's knife and"
+                    + " Vex's gladius, each named in its tooltip", string.Join("; ", cuts.Select(h => h.Label + ": " + Describe(h))) + "; the leg at " + legTick);
                 foreach (Hediff cut in cuts)
                 {
                     Log.Message(P + "a head scar's tooltip: " + Tip(cut, hana).Replace("\n", " / "));
