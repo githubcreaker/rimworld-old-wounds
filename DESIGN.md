@@ -19,11 +19,10 @@ Core only, all expansions, and each expansion alone.
 checked against the decompiled code and hold. Revision 3 makes several of
 them moot; [Appendix A](#appendix-a-review-disposition) says which.
 
-To regenerate the decompiled source:
-
-```bash
-~/.dotnet/tools/ilspycmd --disable-updatecheck -p -o <outdir> -r "$HOME/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS" "$HOME/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS/Assembly-CSharp.dll"
-```
+Use the shared, read-only decompile in `~/Developer/rimworld-decompiled`
+to check game code references. First compare the game version and Steam
+build ID in its `MANIFEST.md` with the installed game, as described in
+[AGENTS.md](AGENTS.md#check-the-version-first).
 
 ## 1. What "Who shot my leg off?" does
 

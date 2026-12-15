@@ -33,7 +33,7 @@ If either pair differs, a value is missing or the decompile folder is missing, t
 
 The game code this mod works with most, and why, in [DESIGN.md](DESIGN.md): sections 2 and 3 for how the game records a cause, 4.4 for capture and 4.5 for the tooltip:
 
-- Adding and merging wounds: `HediffSet.AddDirect`, which every addition passes through, `DamageWorker_AddInjury`, which adds a hit's injuries, and `Hediff.TryMergeWith` with `Hediff_Injury.TryMergeWith`, the game's rule for which injuries merge.
+- Adding and merging wounds: `HediffSet.AddDirect`, which every normal addition passes through, `DamageWorker_AddInjury`, which adds a hit's injuries, and `Hediff.TryMergeWith` with `Hediff_Injury.TryMergeWith`, the game's rule for which injuries merge. When predicting an outcome, `Pawn_HealthTracker.CheckPredicateAfterAddingHediff` temporarily adds hediffs directly to the list, bypassing `AddDirect`.
 - The actions a wound happens during: `Bill_Medical.Notify_IterationCompleted`, `SurgeryOutcome.ApplyDamage` and `Recipe_Surgery.CheckSurgeryFail` for operations; `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn` for exposure; `Hediff_MetalhorrorImplant.Emerge`; `Pawn_HealthTracker.CheckForStateChange`; and `CompPorcupine.PostPostApplyDamage`.
 - Saving and copying: `Hediff.ExposeData`, and `Hediff.CopyFrom` with `GameComponent_PawnDuplicator.CopyHediffs` for Anomaly's duplication.
 - The tooltip: `Hediff.GetTooltip`, `HealthCardUtility.GetCombatLogInfo`, which decides when the game shows its own cause line, and `GrammarResolverSimple`, which fills a translation's placeholders.
