@@ -25,6 +25,12 @@ namespace OWTest
         private int checks;
         private int failures;
 
+        /// <summary>
+        /// The package IDs of the active mods, the game and its expansions included, in lower case: run.sh checks them
+        /// against the list it gave the game, so a run that loaded less than it asked for doesn't pass.
+        /// </summary>
+        internal static string ActiveMods() => string.Join(",", ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId.ToLowerInvariant()));
+
         public OWPlainComponent(Game game)
         {
             active = GenCommandLine.TryGetCommandLineArg("owtest", out string scenario) && scenario == "remove";
@@ -46,7 +52,7 @@ namespace OWTest
                             return;
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
-                        Log.Message(P + "start scenario=remove run=" + run);
+                        Log.Message(P + "start scenario=remove run=" + run + " mods=" + ActiveMods());
                         Checks();
                         Finish(null);
                         return;

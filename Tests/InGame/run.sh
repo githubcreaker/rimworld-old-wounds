@@ -29,6 +29,10 @@ BACKUP="$WORK/log-backup"
 PARKED="$WORK/parked-mods"
 RESULTS="$WORK/results"
 SAVEDATA="$WORK/savedata"
+# Marks the save-data folder as the tests' own: a run deletes and remakes it for each configuration, and won't delete one
+# without this file, as one an OW_TEST_DIR set to a folder in use could already hold.
+SAVEDATA_MARK="$SAVEDATA/.owtest-savedata"
+HARMONY_DLL="$HARMONY_DIR/1.7/Assemblies/0Harmony.dll"
 
 # The official expansions, by their folder in the game's Data folder; their package IDs are ludeon.rimworld.<name in
 # lower case>.
@@ -175,7 +179,7 @@ fi
 # The mods given with --with-mod: each one's packageId, read from its About.xml, and the copy it gets in Mods. Any other
 # copy in Mods with the same packageId is moved aside for the run, as for Old Wounds and Harmony below.
 extra_ids=()
-park_ids='githubcreaker\.OldWounds|brrainz\.harmony'
+park_ids=" githubcreaker.oldwounds brrainz.harmony "
 for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
   id=$(xmllint --xpath 'string(/ModMetaData/packageId)' "${extra_dirs[$i]}/About/About.xml" 2>/dev/null) ||
     die "couldn't read the packageId in ${extra_dirs[$i]}/About/About.xml"
@@ -185,7 +189,7 @@ for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
   esac
   case " $(lower "${extra_ids[*]-}") " in *" $(lower "$id") "*) die "--with-mod: $id is given twice" ;; esac
   extra_ids+=("$id")
-  park_ids="$park_ids|${id//./\\.}"
+  park_ids="$park_ids$(lower "$id") "
   COPIES+=("$MODS/OWTest_Extra$((i + 1))")
 done
 
@@ -204,6 +208,7 @@ fi
 [ -d "$MODS" ] || die "RimWorld's Mods folder was not found at $MODS."
 [ -d "$LOG_DIR" ] || die "RimWorld's log folder was not found at $LOG_DIR; set LOG_DIR."
 [ -f "$HARMONY_DIR/About/About.xml" ] || die "Harmony was not found at $HARMONY_DIR; subscribe to it on the Steam Workshop, or set HARMONY_DIR."
+[ -f "$HARMONY_DLL" ] || die "Harmony's DLL for RimWorld 1.7 was not found at $HARMONY_DLL."
 TIMEOUT_BIN=$(command -v timeout || command -v gtimeout) ||
   die "timeout was not found. Recent macOS has its own; on older versions, install GNU's: brew install coreutils"
 
@@ -248,23 +253,32 @@ for f in "${COPIES[@]}"; do
 done
 [ ! -e "$BACKUP" ] || die "$BACKUP holds RimWorld's logs from a run that didn't finish. Copy them back to $LOG_DIR, then delete it."
 [ ! -e "$PARKED" ] || die "$PARKED holds mods moved out of $MODS by a run that didn't finish. Move them back to $MODS, then delete it."
+if { [ -e "$SAVEDATA" ] || [ -L "$SAVEDATA" ]; } && [ ! -f "$SAVEDATA_MARK" ]; then
+  die "$SAVEDATA isn't a save-data folder these tests made, which they delete for each configuration. Move it, or set OW_TEST_DIR to another folder."
+fi
 
 # Any other copy of the mod, of Harmony or of a --with-mod mod in Mods, such as the one the build's DeployToRimWorld
 # option makes, has a test copy's packageId: the game would load only one of the two. Those are moved aside for the run.
-# A Workshop copy can stay: the game adds _steam to its packageId when a local copy has the same one.
+# Only a mod's own packageId counts, not one it names as a dependency. A Workshop copy can stay: the game adds _steam to
+# its packageId when a local copy has the same one.
 to_park=()
 for about in "$MODS"/*/About/About.xml; do
   [ -f "$about" ] || continue
   dir=${about%/About/About.xml}
-  if LC_ALL=C grep -q -i -E "<packageId>[[:space:]]*($park_ids)[[:space:]]*</packageId>" "$about"; then
-    to_park+=("${dir##*/}")
-  fi
+  id=$(xmllint --xpath 'string(/ModMetaData/packageId)' "$about" 2>/dev/null) || continue
+  id=$(lower "$(printf '%s' "$id" | tr -d '[:space:]')")
+  case "$park_ids" in *" $id "*) [ -n "$id" ] && to_park+=("${dir##*/}") ;; esac
 done
 
 echo "Building the mod and the test mods"
-# The harness references the mod's project, so this builds both.
-dotnet build "$ROOT/Tests/InGame/Harness" -c Release --disable-build-servers -nologo -v quiet "-p:RimWorldManagedDir=$MANAGED_DIR/"
+# The harness references the mod's project, so this builds both, and the properties reach both: against this game and
+# the Harmony the tests load.
+dotnet build "$ROOT/Tests/InGame/Harness" -c Release --disable-build-servers -nologo -v quiet "-p:RimWorldManagedDir=$MANAGED_DIR/" \
+  "-p:HarmonyAssembly=$HARMONY_DLL"
 dotnet build "$ROOT/Tests/InGame/Plain" -c Release --disable-build-servers -nologo -v quiet "-p:RimWorldManagedDir=$MANAGED_DIR/"
+
+# The entries of Mods moved aside so far, by name, each listed before it is moved.
+parked=()
 
 saved_logs=()
 logs_saved=0
@@ -275,20 +289,21 @@ logs_saved=0
 cleanup() {
   local status=$? restored=1 parked_back=1 f
   rm -rf "${COPIES[@]}"
-  if [ -d "$PARKED" ]; then
-    for f in "$PARKED"/*; do
-      [ -e "$f" ] || continue
-      if [ -e "$MODS/${f##*/}" ] || ! mv "$f" "$MODS/"; then
-        parked_back=0
-      fi
-    done
-    if [ "$parked_back" = 1 ]; then
-      rm -f "$PARKED/.DS_Store"
-      rmdir "$PARKED" || echo "run.sh: $PARKED isn't empty; check it, then delete it" >&2
-    else
-      echo "run.sh: couldn't move every mod back to $MODS; the rest are in $PARKED" >&2
-      status=1
+  # Each entry moved aside goes back as it was moved, a symbolic link too, even one whose target can't be found from
+  # the parking folder, as a relative one can't.
+  for f in ${parked[@]+"${parked[@]}"}; do
+    [ -e "$PARKED/$f" ] || [ -L "$PARKED/$f" ] || continue
+    if [ -e "$MODS/$f" ] || [ -L "$MODS/$f" ] || ! mv "$PARKED/$f" "$MODS/"; then
+      parked_back=0
     fi
+  done
+  if [ -d "$PARKED" ]; then
+    rm -f "$PARKED/.DS_Store"
+    rmdir "$PARKED" 2>/dev/null || parked_back=0
+  fi
+  if [ "$parked_back" = 0 ]; then
+    echo "run.sh: couldn't move every mod back to $MODS; the rest are in $PARKED. Move them back, then delete it." >&2
+    status=1
   fi
   if [ "$logs_saved" = 1 ]; then
     for f in Player.log Player-prev.log; do
@@ -318,16 +333,9 @@ for f in Player.log Player-prev.log; do
 done
 logs_saved=1
 
-if [ ${#to_park[@]} -gt 0 ]; then
-  mkdir -p "$PARKED"
-  for f in "${to_park[@]}"; do
-    echo "Moving Mods/$f aside for the run; it goes back afterwards"
-    mv "$MODS/$f" "$PARKED/"
-  done
-fi
-
 # The game loads mods from the Mods folder, so all four go there, and any --with-mod ones. Harmony and those are copies
-# without their PublishedFileId.txt, so the game takes them for local mods.
+# without their PublishedFileId.txt, so the game takes them for local mods. They are copied before any mod is moved
+# aside, as Harmony's folder or a --with-mod one can be one of those.
 rsync -a --exclude .DS_Store "$ROOT/Old Wounds/" "$MOD_COPY/"
 mkdir -p "$HARNESS_COPY/Assemblies" "$PLAIN_COPY/Assemblies"
 rsync -a --exclude .DS_Store "$ROOT/Tests/InGame/Harness/About/" "$HARNESS_COPY/About/"
@@ -343,10 +351,20 @@ for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
 done
 extras=$(IFS=,; printf '%s' "${extra_ids[*]-}")
 
+if [ ${#to_park[@]} -gt 0 ]; then
+  mkdir -p "$PARKED"
+  for f in "${to_park[@]}"; do
+    echo "Moving Mods/$f aside for the run; it goes back afterwards"
+    parked+=("$f")
+    mv "$MODS/$f" "$PARKED/"
+  done
+fi
+
 # Before each launch: a 1280 x 800 window (1920 x 1200 for --preview), muted, still running when it isn't the front
 # window, no learning helper, and dev mode, as Less Rebuff's tests set them.
 write_prefs() {
   mkdir -p "$SAVEDATA/Config"
+  touch "$SAVEDATA_MARK"
   cat >"$SAVEDATA/Config/Prefs.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <PrefsData>
@@ -388,6 +406,16 @@ write_mods_config() {
     echo '  </knownExpansions>'
     echo '</ModsConfigData>'
   } >"$SAVEDATA/Config/ModsConfig.xml"
+}
+
+# A comma-separated list in lower case, sorted, one comma between each.
+sorted_list() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr ',' '\n' | LC_ALL=C sort | paste -s -d , -; }
+
+# The package IDs a launch must find active, as sorted_list gives them: the game's, its expansions' and the mods'.
+expected_active() {
+  local dlc ids=ludeon.rimworld
+  for dlc in $1; do ids="$ids,ludeon.rimworld.$dlc"; done
+  sorted_list "$ids,$2"
 }
 
 # The expansions of a configuration.
@@ -462,10 +490,10 @@ perf_load_report() {
       if (!n) { print "\n  (no load results)"; exit }
       printf "\nLoading and tooltips (%s): %s with Old Wounds, %s without\n", config, saves["on"], saves["off"]
       printf "  %-12s %-5s %10s %8s %9s %8s %7s %7s %6s %9s %8s %7s %6s %9s %8s %8s %9s\n", "run", "OW", "startup ms", "load ms", "loaded MB",
-        "heap MB", "wounds", "causes", "chars", "first us", "first B", "tip us", "tip B", "frame us", "kept us", "held KB", "cached KB"
+        "heap MB", "hediffs", "causes", "chars", "first us", "first B", "tip us", "tip B", "frame us", "kept us", "held KB", "cached KB"
       for (i = 1; i <= n; i++)
         printf "  %-12s %-5s %10s %8s %9s %8s %7s %7s %6s %9s %8s %7s %6s %9s %8s %8s %9s\n", substr(run[i, "scenario"], 6), run[i, "oldwounds"],
-          run[i, "startup_ms"], run[i, "load_ms"], run[i, "heap_at_load_mb"], run[i, "heap_mb"], run[i, "wounds"], run[i, "causes"], run[i, "tip_chars"],
+          run[i, "startup_ms"], run[i, "load_ms"], run[i, "heap_at_load_mb"], run[i, "heap_mb"], run[i, "hediffs"], run[i, "causes"], run[i, "tip_chars"],
           run[i, "tip_first_us"], run[i, "tip_first_b"], run[i, "tip_us"], run[i, "tip_b"], run[i, "tip_frame_us"], run[i, "tip_kept_us"], run[i, "causes_kb"],
           run[i, "cached_kb"]
       s = 0; for (b in states) s++
@@ -478,7 +506,7 @@ perf_load_report() {
         median(values["on", "all_causes"]), median(values["on", "causes_kb"]), median(values["on", "cached_kb"])
       if ("load_ms" in total) {
         for (i = 1; i <= n; i++) if (run[i, "oldwounds"] == "probe") {
-          pl = run[i, "load_ms"]; pw = run[i, "wounds"]; pc = run[i, "tip_calls"]; pt = run[i, "tip_us"]; pf = run[i, "tip_frame_us"]
+          pl = run[i, "load_ms"]; pw = run[i, "hediffs"]; pc = run[i, "tip_calls"]; pt = run[i, "tip_us"]; pf = run[i, "tip_frame_us"]
         }
         ps = pc ? 1000 * total["single_tooltips_ms"] / pc : 0; pp = pc ? 1000 * total["frame_tooltips_ms"] / pc : 0
         printf "\n  Old Wounds\047 own code, timed in the probe run: %s ms of the load\047s %s ms (%.2f%%); %s ms in the %s first tooltips;\n",
@@ -567,21 +595,29 @@ perf_report() {
 
 failed=0
 summary=()
+ran=0
 for config in "${configs[@]}"; do
   dlcs=$(config_dlcs "$config")
   missing=""
   for dlc in $dlcs; do
     [ -d "$RIMWORLD_DIR/Data/$dlc" ] || missing="$missing $dlc"
   done
+  # A configuration asked for but not run fails the run, which then tests less than it says: choose those that can
+  # run with --config.
   if [ -n "$missing" ]; then
     echo
-    echo "=== $config: skipped, as these expansions aren't installed:$missing"
-    summary+=("  $config: SKIPPED (not installed:$missing)")
+    echo "=== $config: not run, as these expansions aren't installed:$missing"
+    summary+=("  $config: NOT RUN (not installed:$missing)")
+    failed=1
     continue
   fi
+  ran=$((ran + 1))
   echo
   echo "=== $config (expansions: ${dlcs:-none})"
   # Each configuration starts with no save data: its colony is saved in main and loaded in the scenarios after it.
+  if { [ -e "$SAVEDATA" ] || [ -L "$SAVEDATA" ]; } && [ ! -f "$SAVEDATA_MARK" ]; then
+    die "$SAVEDATA isn't a save-data folder these tests made; it was left as it is."
+  fi
   rm -rf "$SAVEDATA"
   outcomes=" "
   for scenario in "${SCENARIOS[@]}"; do
@@ -600,6 +636,8 @@ for config in "${configs[@]}"; do
       *) mods="brrainz.harmony${extras:+,$extras},githubcreaker.OldWounds,owtest.harness" ;;
     esac
     write_mods_config "$dlcs" "$mods"
+    # What the test mod must find active, in any order: the game, the expansions and the mods, as written.
+    expected_mods=$(expected_active "$dlcs" "$mods")
     # main starts a quick-test colony; the others start at the main menu, where a test mod loads the saved colony.
     start_arg=()
     if [ -n "$perf_pairs" ]; then
@@ -656,8 +694,13 @@ for config in "${configs[@]}"; do
     result=$(LC_ALL=C grep -a -o -E '\[OWTEST\] RESULT .*' "$log_copy" | tail -n 1 || true)
 
     problems=()
-    if ! LC_ALL=C grep -a -q -F "[OWTEST] start scenario=$scenario run=$run_id" "$log_copy"; then
+    start_line=$(LC_ALL=C grep -a -o -E "\[OWTEST\] start scenario=$scenario run=$run_id( .*)?\$" "$log_copy" | tail -n 1 || true)
+    if [ -z "$start_line" ]; then
       problems+=("the log isn't from this launch")
+    elif ! [[ $start_line =~ \ mods=([^ ]*) ]]; then
+      problems+=("the test mod didn't say which mods were active")
+    elif [ "$(sorted_list "${BASH_REMATCH[1]}")" != "$expected_mods" ]; then
+      problems+=("active mods $(sorted_list "${BASH_REMATCH[1]}"), not the $expected_mods asked for")
     fi
     if [ "$game_status" = 124 ] || [ "$game_status" = 137 ]; then
       problems+=("the game was stopped after ${TIMEOUT}s")
@@ -702,6 +745,10 @@ for config in "${configs[@]}"; do
 done
 
 echo
+if [ "$ran" = 0 ]; then
+  summary+=("  No configuration ran.")
+  failed=1
+fi
 echo "Summary:"
 printf '%s\n' ${summary[@]+"${summary[@]}"}
 if [ -n "$perf_pairs" ]; then

@@ -31,12 +31,13 @@ Tixiv's mod (Workshop 3491552121, `packageId` `Tixiv.WhoShotMyLegOff`, for
 1.5 and 1.6, last updated June 2025). Its Workshop description explains how
 it works:
 
-- Each wound already saves its battle log sentence and when it happened,
+- Each wound already saves its battle log sentence and when the game added it,
   but the game stops showing the sentence once the fight is purged from the
   pawn's battle log, which the description calls a likely oversight. The mod
   patches only the function that gets a wound's battle log entry, so the
   gray "Cause: ..." line stays.
-- It also shows on the wound when it happened ("Occurred X ago").
+- It also shows on the wound how long ago the game added it ("Occurred X
+  ago").
 - Because the game already saves both, it works on wounds from before it was
   installed, and it is safe to remove.
 
@@ -115,10 +116,10 @@ Keep it with the condition, and show it better than a gray sentence.
 
 2. **Evidence before inference.** Every cause says how it is known:
    *observed* (from `DamageInfo` or a vanilla log sentence), *contextual*
-   (from a matched action such as an operation or a ritual), *inferred*
-   (a heuristic, such as disease part loss), *pre-existing* (present when the
-   pawn was generated, date unknown) or *unrecorded*. The display never
-   presents an inference as fact.
+   (from a matched action such as an operation, and in phase 2 a ritual),
+   *pre-existing* (present when the pawn was generated, date unknown) or
+   *unrecorded*. Phase 2 adds *inferred* (a heuristic, such as disease part
+   loss). The display never presents an inference as fact.
 
 3. **Never reveal what the game hides.** See section 4.6.
 
@@ -209,7 +210,10 @@ damageResult)`, which every normal addition passes through. It reads the
   receiver keeps its first cause and gains a contribution, unless either wound
   isn't `Visible` (section 4.6). A receiver with no cause, from before the
   mod, gets one that knows nothing of the wound itself, only of the
-  contributions from then on (section 4.7).
+  contributions from then on (section 4.7). The game tries every wound on
+  the pawn, so where another mod leaves two such wounds apart, as treatment
+  that wears off can, one injury merges into both: each receiver is noted,
+  and each that is visible gets the contribution, as its own copy.
 - If the addition was rejected, nothing is kept.
 
 The "shot off" case needs no special handling this way. In one call,
@@ -276,13 +280,13 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Context | Source | How known |
 |---|---|---|
 | Damage with an instigator | `DamageInfo` | observed |
-| Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from `Recipe_Surgery.CheckSurgeryFail`'s return value, not from re-running anything. | contextual |
+| Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. Damage naming someone other than the doctor as its attacker, as a trap's or a pawn's that another mod deals then, isn't the operation's. | contextual |
 | Generated pawn | `PawnGenerator.IsBeingGenerated(pawn)`; also `AgeInjuryUtility`'s peg leg | pre-existing, date unknown |
 | Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. A frame applies only to damage with no attacker and no weapon, neither a thing nor a hediff such as an implanted claw, as each giver deals, and to the parts it destroys, which carry that damage: a hit another mod deals there names its attacker, and a wound added with no damage isn't the exposure's. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
-| Rituals | `JobDriver_Blind.Blind` and `JobDriver_Scarify.Scarify`, which run inside a toil: the doer comes from the executing job driver. If the job can't be matched, the performer is unknown. | contextual |
-| Found wounded | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
-| Disease part loss | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
-| Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. Nothing of the implant or its source (section 4.6) | contextual |
+| Rituals (phase 2) | `JobDriver_Blind.Blind` and `JobDriver_Scarify.Scarify`, which run inside a toil: the doer comes from the executing job driver. If the job can't be matched, the performer is unknown. | contextual |
+| Found wounded (phase 2) | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
+| Disease part loss (phase 2) | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
+| Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. As for an operation, damage naming an attacker isn't the emergence's. Nothing of the implant or its source (section 4.6) | contextual |
 | Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it that is a source of consciousness, as the game picks the brain (`BodyPartTagDefOf.ConsciousnessSource`, whatever a race calls the part): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's, and so does any other part another mod removes during the check | contextual; the attacker observed |
 | Porcupine defense (Odyssey) | A frame on `CompPorcupine.PostPostApplyDamage`, which puts a quill in the torso of the flesh pawn the damage came from, with no `DamageInfo` and no sentence, unless that was a ranged weapon. The pawn may not have been near it: damage with no weapon counts, as from a fire they started, and a blunt hit that stuns is a second hit, so a second quill. The frame opens only where the game adds the quill, by the game's own test, and applies only to that quill: the `PorcupineQuill` def on that pawn's core part with no `DamageInfo`. One another mod adds there with damage of its own is that damage's; one elsewhere, on a ranged hit, or of a def of its own, even with the quill's class, is not recorded. "injured by a porcupine's defensive quills", the animal's kind kept as a def with its label, or "an unseen animal's" when the player couldn't see it (4.6, item 3). A quill from a bite or scratch is the porcupine's, observed | contextual |
 | Fallback | "not recorded (<damage type>)", plus a dev-mode log naming the call site once per site, except for hidden hediffs | unrecorded |
@@ -346,9 +350,11 @@ ritual inside a job) wins over a broad outer one (a bill).
    capitalize what follows a colon ("Further damage: Extreme heat"). A
    placeholder with more, as a translation may need, such as
    `{COUNT_numCase ? … }` for a language's plural forms or
-   `{CAUSE_indefinite}`, is resolved by the game's own rule for that one
-   placeholder, still with nothing capitalized, and the language's finishing
-   touches apply to the whole line. The
+   `{CAUSE_indefinite}`, or one inside another's arguments, as the game's own
+   translations nest them, or a function such as `{lookup: …}`, is resolved
+   by the game's own reading of that one placeholder, still with nothing
+   capitalized, and the language's finishing touches apply to the whole line.
+   A placeholder naming no argument of its text stays as written. The
    display also reads vanilla's fields at draw time, so values set after the
    addition (a metalhorror's emergence fills the source fields after the
    damage returns) still show. It never parses translated text and never
@@ -356,7 +362,9 @@ ritual inside a job) wins over a broad outer one (a bill).
    fragments are cached per cause. The whole block is kept too, for the last
    16 wounds shown (the health tab shows a tooltip for each wound in a row),
    until the tick, the game's cause line, the cause or its merges, the
-   language, a quality label, the patient's name or the settings change: the
+   language, a quality label, the patient's name, whether the wound's label
+   names each cause's weapon (another mod can change the wound's source) or
+   the settings change: the
    game asks for a tooltip's text several times a frame, so the elapsed time
    is recomputed once a frame while the game runs, and not at all while it's
    paused.
@@ -389,9 +397,9 @@ ritual inside a job) wins over a broad outer one (a bill).
 
    The settings are display only: a cause keeps raw ticks, the longitude,
    the age (section 4.3) and plain names, and the text is built from them
-   when drawn (the cause's text is cached per language, name setting and
+   when drawn (the cause's text is cached per language, name setting,
    quality label, which a mod can color and recolor, as Quality Colors
-   does), so a change applies to every wound at once, old ones included, and
+   does, patient's name and whether the wound's label names the weapon), so a change applies to every wound at once, old ones included, and
    nothing about it is saved with a game. They're kept in RimWorld's Config
    folder. The separator is saved in brackets, since the game reads XML
    without its whitespace, which would empty a separator of spaces.
@@ -478,6 +486,10 @@ vanilla's fields at draw time:
   has had the hediff, not a date. A pawn's wounds from its making have the
   tick it was made, often long before anyone saw it, so a date would read as
   the injury's. Zero or a missing value is ambiguous: no line.
+- Neither, on a wound whose def can be hidden (4.6, item 6), as one another
+  mod adds hidden: with no hidden marker, which only the mod saves, the
+  sentence or the time may be from while it was hidden. Damage merged into
+  it since, shown, still is.
 - Otherwise "not recorded". A later injury merged into such a wound gives it a
   cause that records only what merges from then on (`Evidence.BeforeMod`). The
   wound itself still falls back as above, and the merges read "Further damage:
@@ -503,7 +515,8 @@ vanilla's fields at draw time:
   3852896621) is untested.
 - **Cost**, measured with `Tests/InGame/run.sh --perf` (the tests'
   [README](Tests/InGame/README.md#the-benchmark) has the method and the
-  figures): in a battle of 40 colonists against 80 raiders, 5,000 ticks, Old
+  figures, from three runs on 2026-12-14, each of its own build; the memory
+  figures are estimates): in a battle of 40 colonists against 80 raiders, 5,000 ticks, Old
   Wounds' own code took about 0.3% of the battle's time (40 ms of 12 s in one
   run), and 5 to 8 ms of a 0.4 to 0.8 s save. Capture runs on additions, about
   8 to 13 µs for each hediff addition, and the eligibility check runs first.
@@ -563,16 +576,19 @@ In every configuration:
    with a rifle. The missing arm shows the shooter, the rifle, the date and
    the place; the hand scar is gone. Install a bionic arm: no cause remains
    for that arm, in the tooltip or in the save. Remove the bionic: the arm is
-   missing with the removal operation as its cause. Save and reload at each
-   step.
+   missing with the removal operation as its cause. Each step is checked in
+   the running game; the colony is saved after the last and checked again
+   once loaded. A save and reload after each step is planned.
 2. **Healing clears.** A cut heals fully; a scar is cured (biosculpter,
    healer mech serum where available). Nothing remains in the tooltip or the
    save.
 3. **Merges.** Two burns from different sources on one part: first cause,
    most recent, count. Repeat with a tended injury, which doesn't merge.
 4. **Operations.** Success, failure, and a removal-only operation.
-5. **Expired log.** Discard the attacker and let the battle log drop the
-   fight: the cause still shows.
+5. **Expired log.** The attacker is discarded and the wound's battle log
+   entry dropped, as the log drops an old fight, rather than waiting for the
+   log to drop it: the cause still shows. Letting the log drop it on its own
+   is planned.
 6. **Old save.** Load a save made without the mod: fallback text only, no
    invented surgeon, attacker or date.
 7. **Removal.** Remove the mod from a copy of a populated save, load, save,
@@ -586,14 +602,15 @@ With Anomaly (Anomaly alone and all expansions):
 - An attack by an unseen entity: "an unseen attacker", no identity.
 
 Each other expansion alone exercises its own injury sources: Royalty
-(psylink rituals), Ideology (blinding, scarification, biosculpter cures),
+(a psylink gained, its level set directly; the ritual that grants one is
+planned), Ideology (blinding, scarification, biosculpter cures),
 Biotech (genes that prevent or cure scars, sterilization failures), Odyssey
 (vacuum burns, orbit and surface places).
 
 ## 7. Relation to "Who shot my leg off?"
 
-Old Wounds was inspired by Tixiv's mod and contains none of its code, whose
-source isn't published.
+Old Wounds was inspired by Tixiv's mod, and is written from scratch with
+none of its code.
 
 The two mods do exactly two things the same way, which any mod that shows a
 wound's cause and age has to: both read vanilla's `combatLogText` (the
@@ -705,13 +722,13 @@ reproduced these in the game. Each was checked against the build since.
 | A renamed pawn's pre-existing wound keeps the old name | **Fixed** (4.5). Tested within one tick. |
 | The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
 | A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
-| A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): a visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved, unless it is of a kind that can be hidden (next row). Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. Porcupine quills were tested here too, until they got a cause of their own (next row). |
+| A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): a visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved, unless it is of a kind that can be hidden (section 4.6, item 6). Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. Porcupine quills were tested here too, until they got a cause of their own (next row). |
 | A porcupine quill, which doesn't heal on its own, has no cause of its own, and one from the porcupine's defense shows nothing (a later note) | **Fixed** (4.4): quills are wounds. One from a bite or scratch is the porcupine's; one from its defense is the defense's, from a frame on `CompPorcupine.PostPostApplyDamage`. Tested with both, a second defense quill merging into the first, and a save and load. A healer mech serum, Anomaly's unnatural healing or losing the part can also take a quill, and its cause goes with it. |
 | The defense's quill (a later review): its wording implies a direct attack, an animal the player can't see is named, another mod's quill added during the defense is the defense's, and another quill reads as making it worse | **Fixed** (4.4, 4.5, 4.6 item 3): "injured by a porcupine's defensive quills", as the damage may come from afar, as from a fire; "an unseen animal's" when the player couldn't see it; only a quill on the core part with no damage is the defense's; and the merges count quills. Tested with each: the unseen animal with the game's invisibility comp on a test condition, and the other mod's quills from a test postfix, one with damage of its own on the torso and one with none on an arm. |
 | The defense's frame still opens where the game adds no quill, as on a ranged hit, and a mod's own quill def with the quill's class matches it (a later review) | **Fixed** (4.4): the frame opens only by `CompPorcupine`'s own test (a flesh pawn, and no weapon, a melee weapon or a body part), and matches only the game's `PorcupineQuill` def. Tested with the test postfix adding a quill on a ranged hit, and one of a test def with the quill's class. |
 | A condition that was hidden when its sentence was written reveals it once it shows (a later review; another mod's condition) | **Fixed** (4.6, item 6): only a condition whose def can never be hidden gets the game's sentence, with nothing saved, so "Who shot my leg off?" shows the sentence on some conditions Old Wounds doesn't. Tested with a test def whose first stage is hidden. A comp that hides it added at runtime, a def changed after it was first read, or a patch on `Visible` is not detected: **known**, until a mod that does one is reported. |
 | Another mod's tooltip prefix that skips the game's method has its text added to (a later review) | **Fixed** (4.5): the postfix takes `__runOriginal`, and leaves an empty tooltip alone. Tested with a prefix replacing and emptying a wound's and a psychic shock's tooltips. |
-| A sentence of spaces only gives an empty cause line (a later review) | **Fixed** (4.5): it counts as none. |
+| A sentence of spaces only gives an empty cause line (a later review) | **Fixed** (4.5) for the mod's own fallback: it counts as none. While the battle log has the fight, the game prints its own cause line, empty for such a sentence, and the mod adds nothing more, as another cause line would be a second heading. |
 | The README's example isn't what a logged wound shows | **Fixed:** the README says when the mod's own line shows. |
 | Source fields the game sets late don't rebuild a cause | **Kept.** Vanilla's own label shows them (4.5). |
 | A wound with no known place is dated at longitude 0 | **Fixed** (4.3): with no longitude, the line has no date, only how long ago and the age. Tested on a pawn taken off the map. |
@@ -725,7 +742,7 @@ reproduced these in the game. Each was checked against the build since.
 | The highlight switches' labels have only the labels' column, though nothing is to their right, so a longer translation would wrap and be cut off (a later review) | **Fixed** (4.5): a label too long for the column takes more of its row, on one line. Tested with a long label put in for the check. |
 | The build finds Harmony only on macOS, a Debug build has no debug symbols, and a comment names a deploy test that doesn't exist (a later review) | **Fixed:** Harmony's DLL is found from the game's install folder, in the Workshop folder of the same Steam library, on every system (only macOS is tested); a Debug build writes its symbols, in `bin/Debug/`, and a Release build still none; the comment no longer names the test. |
 | The tests' README says frostbite, heat and vacuum burns and cured scars aren't tested, though they are, and no test reads a kept battle log sentence with names not highlighted (a later review) | **Fixed:** the note is gone, and the check is added. |
-| Translations can't use the game's grammar on a placeholder, such as `{COUNT_numCase ? … }` for plural forms or `{CAUSE_indefinite}`: the text fills placeholders itself and would leave these in the tooltip as they are (a later review) | **Fixed** (4.5): a placeholder with a sub-symbol is resolved by the game's own rule for it, one placeholder at a time, so nothing is capitalized and nothing put in is read again; one the game can't resolve is logged once. Tested with keyed strings added for the check, using `{COUNT_multiple ? … }` and `{CAUSE_indefinite}`, as English has no plural forms beyond the two. |
+| Translations can't use the game's grammar on a placeholder, such as `{COUNT_numCase ? … }` for plural forms or `{CAUSE_indefinite}`: the text fills placeholders itself and would leave these in the tooltip as they are (a later review) | **Fixed** (4.5): a placeholder with a sub-symbol is resolved by the game's own reading of it, one placeholder at a time, so nothing is capitalized and nothing put in is read again; one the game can't resolve is logged once. Tested with keyed strings added for the check, using `{COUNT_multiple ? … }` and `{CAUSE_indefinite}`, as English has no plural forms beyond the two. |
 | A name holding a later placeholder of its text, as a doctor named "{OPERATION}", has that placeholder filled in inside it (a later review) | **Fixed**: a text's placeholders are filled in one pass, as the game's own formatting does, so what is put in is never read again; a placeholder with nothing to fill it stays. Tested with a doctor named "{OPERATION}", an attacker named "{DETAILS}" and a faction named "{WEAPON} Union". |
 | A weapon quality the game can't label, as one a removed mod added, makes the game's label throw, and the wound loses its whole block (a later review) | **Fixed**: such a quality is left out, the weapon shown without it, and a mod that labels its own qualities still has them labeled. Tested on a cut whose cause has a quality past legendary: the cause shows, and nothing is logged. |
 | On a wound from before the mod, "most recently from" reads badly before a cause that isn't a noun, as "not recorded (burn)" (a later review) | **Fixed** (4.7): "Further damage recorded 3 times, the last: …", as the other merge lines read. |
@@ -734,7 +751,18 @@ reproduced these in the game. Each was checked against the build since.
 | A mech that operates, which with Biotech a Paramedic can, is shown by its label in the color for names, as if a person's name (a later review) | **Fixed** (4.3, 4.5): a cause records whether its doctor is a name, as for an attacker, and a doctor no one has named isn't in that color. The game numbers a colony's unnamed mechs, "Paramedic 1", which, as for animals, is no name. Tested in the Biotech configurations with a Paramedic's failed operations, before and after it is renamed. |
 | Of a duplicated pawn's merged copies, one from before the mod and one made with the pawn, neither with an event of its own, the first is still whichever the game copies first (a later review) | **Fixed** (4.3): the one made with the pawn comes first, as it was recorded as the pawn was made, before any wound with no cause. Tested with Bea's list reversed before duplication. |
 | A duplicated pawn's merged copies take the first cause from whichever the game copies first, so a mod that reorders the pawn's list reverses them (a later review) | **Fixed** (4.3): the histories combine by time, a wound from before the mod or made with the pawn first. Tested with a pawn's list reversed before duplication, and with a burn from before the mod copied second. |
-| The duplication and heat exposure tests put the game's clock back, so the colony was saved with wounds the game dates after its clock (a later review) | **Fixed**: the tests move the clock forward only. Checked: before the save and after the load, no test wound is dated after the clock; after the load and the reinstall, the duplicated pawn's copy of a wound from before the mod still shows how long the game has had it. |
+| The duplication and heat exposure tests put the game's clock back, so the colony was saved with wounds the game dates after its clock (a later review) | **Fixed**: no saved wound is dated after the clock. The time line's test moves the clock forward and back again with no wound added; those tests move it forward only. Checked: before the save and after the load, no test wound is dated after the clock; after the load and the reinstall, the duplicated pawn's copy of a wound from before the mod still shows how long the game has had it. |
 | A duplicated pawn's wounds kept apart on the original lose history when they merge on the copy, and a copy hidden on the new pawn gets its original's cause (a later review) | **Fixed** (4.3): a merged copy adds every event it recorded, with the latest of either wound's, and a copy hidden when added gets a hidden marker. Tested with burns kept apart by tending: one with a merge of its own, and one from before the mod with a recorded merge; and with a test injury class hidden on the copy only. |
 | A duplicated pawn's copied wounds are dated at the copy | **Fixed** (4.3): a postfix on `Hediff.CopyFrom` gives each copy a copy of the original's cause, applied when the copy is added. Tested with the game's duplication of a pawn with an attributed cut two days old, a merged burn, and a cut from before the mod, which stays without a cause. |
 | No performance benchmark | **Since measured:** section 4.8. |
+| A wound of a kind that can be hidden, saved without the mod or with its hidden marker lost, shows the game's sentence and how long the game has had it once revealed, which may be from while it was hidden (a later review; another mod's wound) | **Fixed** (4.7): such a wound shows neither, only damage merged into it since. Tested with a burn of a test def hidden at first, revealed with its marker removed, before and after a named burn merges in, against an ordinary burn in the same state. |
+| An operation's or an emergence's frame claims any wound on its patient, as a hit naming an attacker that another mod deals then (a later review) | **Fixed** (4.4, context table): damage naming someone other than the doctor as its attacker is that attacker's. Tested with Zed's cuts inside an operation, an emergence, and an emergence inside an operation, against cuts naming no one and the doctor's. |
+| One injury merging into two wounds, which the game allows where another mod leaves them apart, updates only the last (a later review) | **Fixed** (4.4): every receiver is noted, and each gets its own copy of the contribution. Tested with two burns left apart by a tend then untended, with the pawn's list in order and reversed, and with a hidden receiver after a visible one. |
+| The cached cause line keeps whether the wound's label named the weapon, which another mod can change by changing the wound's source (a later review) | **Fixed** (4.5): both caches are keyed on it. Tested by clearing and restoring a burn's source within one tick. |
+| A placeholder inside another's arguments, as the game's own Russian and Romanian translations write them, or a function, reaches the tooltip as written (a later review) | **Fixed** (4.5): such a placeholder goes whole to the game's reading of one placeholder. Tested with `{COUNT_multiple ? {COUNT} hits : one hit}`, a name holding a placeholder inside one, and placeholders naming no argument. |
+| A saved weapon quality beyond the game's range wraps round to another, as 259 to "good" (a later review; a damaged save) | **Fixed**: one outside the range is left out. Tested with 259. |
+| The test runner moves aside any installed mod that names Old Wounds, Harmony or a `--with-mod` mod as a dependency, and leaves behind a relative symbolic link it moved, with only a warning (a later review) | **Fixed** (`Tests/InGame/run.sh`): only a mod's own `packageId` counts; the entries moved are listed, each goes back as it was, a link included, and a run that can't put one back fails. Tested in a throwaway install with a stand-in for the game: a mod that only depends on Harmony, a duplicate, a relative link with the parking folder at another depth, an interrupted run and a name back in Mods before the end. |
+| Harmony's folder or a `--with-mod` one inside Mods is moved aside before it is copied, and the build doesn't use the given Harmony (a later review) | **Fixed**: the copies are made first, and both builds get Harmony's DLL from `HARMONY_DIR`. Tested in the throwaway install with both inside Mods. |
+| A run can pass while testing less than it was asked to: an expansion not installed is skipped, and nothing checks the mods the game loaded (a later review) | **Fixed**: each test mod logs the active mods, which must be the list the runner gave the game, and a configuration that can't run, or a run with none, fails. |
+| The benchmark gives the save's size in characters as KB, and its tooltip sample as wounds (a later review) | **Fixed**: sizes are in bytes, the sample is called visible hediffs, the memory figures are called estimates, and the release also lets go of the causes the tooltip cache holds. The figures in the tests' README from before are in characters, within 0.1% of the bytes for a save of plain text. |
+| A custom `OW_TEST_DIR` loses any `savedata` folder already in it (a later review) | **Fixed**: the runner marks the save-data folder it makes, and won't delete one without the mark. |

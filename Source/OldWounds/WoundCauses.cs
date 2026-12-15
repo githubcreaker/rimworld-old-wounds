@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using Verse;
 
@@ -18,11 +19,12 @@ namespace OldWounds
         private static readonly ConditionalWeakTable<Hediff, WoundCause> causes = new ConditionalWeakTable<Hediff, WoundCause>();
 
         /// <summary>
-        /// For a merge: the injury that arrived, which never joins the pawn's hediffs, to the wound it merged into. Set by
-        /// a postfix on <see cref="Hediff.TryMergeWith"/>, read by the capture after the addition. A weak table, so an
-        /// entry the capture never reads goes with the arriving injury.
+        /// For a merge: the injury that arrived, which never joins the pawn's hediffs, to the wounds it merged into, in the
+        /// order the game merged it. The game tries every wound on the pawn, so one injury can merge into two, where
+        /// another mod lets two such wounds stand apart. Set by a postfix on <see cref="Hediff.TryMergeWith"/>, read by
+        /// the capture after the addition. A weak table, so an entry the capture never reads goes with the arriving injury.
         /// </summary>
-        private static readonly ConditionalWeakTable<Hediff, Hediff> mergedInto = new ConditionalWeakTable<Hediff, Hediff>();
+        private static readonly ConditionalWeakTable<Hediff, List<Hediff>> mergedInto = new ConditionalWeakTable<Hediff, List<Hediff>>();
 
         // Copies of wounds Hediff.CopyFrom made, as a pawn's duplication does (Anomaly), until HediffSet.AddDirect adds
         // them: the source's cause, copied, or none if it had none.
@@ -48,12 +50,19 @@ namespace OldWounds
 
         internal static void Remove(Hediff hediff) => causes.Remove(hediff);
 
-        internal static void NoteMerge(Hediff arriving, Hediff receiver) => mergedInto.AddOrUpdate(arriving, receiver);
-
-        /// <summary>The wound an arriving injury merged into, once: the entry is removed.</summary>
-        internal static bool TakeMerge(Hediff arriving, out Hediff receiver)
+        internal static void NoteMerge(Hediff arriving, Hediff receiver)
         {
-            if (!mergedInto.TryGetValue(arriving, out receiver))
+            List<Hediff> receivers = mergedInto.GetValue(arriving, _ => new List<Hediff>(1));
+            if (!receivers.Contains(receiver))
+            {
+                receivers.Add(receiver);
+            }
+        }
+
+        /// <summary>The wounds an arriving injury merged into, once: the entry is removed.</summary>
+        internal static bool TakeMerge(Hediff arriving, out List<Hediff> receivers)
+        {
+            if (!mergedInto.TryGetValue(arriving, out receivers))
             {
                 return false;
             }

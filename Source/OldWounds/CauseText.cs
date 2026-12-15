@@ -24,7 +24,8 @@ namespace OldWounds
         /// Each block is kept with everything it was built from, and built again once any of that changes: the game's
         /// tick, which moves how long ago; the game's own cause line, which goes once the battle log drops the fight;
         /// the cause and its merges; the language; the quality labels, which a mod can recolor; the patient's name,
-        /// which a wound from before the pawn was first seen gives; and the settings. So a tooltip is built once while
+        /// which a wound from before the pawn was first seen gives; whether the wound's label names each cause's weapon,
+        /// which another mod can change by changing the wound's source; and the settings. So a tooltip is built once while
         /// the game is paused, and once a frame while it runs. The wound is held weakly, so that a kept block never
         /// keeps a game that has ended.
         /// </summary>
@@ -42,6 +43,8 @@ namespace OldWounds
             internal LoadedLanguage language;
             internal string quality;
             internal string lastQuality;
+            internal bool labelNames;
+            internal bool lastLabelNames;
             internal long settings;
             internal string separator;
             internal string block;
@@ -69,6 +72,8 @@ namespace OldWounds
             long stamp = settings.Stamp();
             string quality = QualityLabel(cause);
             string lastQuality = QualityLabel(cause?.last);
+            bool labelNames = cause != null && LabelNames(hediff, cause);
+            bool lastLabelNames = cause?.last != null && LabelNames(hediff, cause.last);
             int merges = cause?.merges ?? 0;
             WoundCause last = cause?.last;
             LoadedLanguage language = LanguageDatabase.activeLanguage;
@@ -78,7 +83,7 @@ namespace OldWounds
             {
                 if (k.id == id && k.tick == tick && k.settings == stamp && stamp >= 0 && k.cause == cause && k.merges == merges && k.last == last
                     && k.gameShowsCause == gameShowsCause && (object)k.sentence == sentence && k.language == language && k.quality == quality
-                    && k.lastQuality == lastQuality && k.separator == settings.separator && k.patientName == patientName && k.hediff.Target == hediff)
+                    && k.lastQuality == lastQuality && k.labelNames == labelNames && k.lastLabelNames == lastLabelNames && k.separator == settings.separator && k.patientName == patientName && k.hediff.Target == hediff)
                 {
                     return k.block;
                 }
@@ -100,6 +105,8 @@ namespace OldWounds
                 slot.language = language;
                 slot.quality = quality;
                 slot.lastQuality = lastQuality;
+                slot.labelNames = labelNames;
+                slot.lastLabelNames = lastLabelNames;
                 slot.settings = stamp;
                 slot.separator = settings.separator;
                 slot.block = block;
@@ -117,7 +124,8 @@ namespace OldWounds
         /// </summary>
         private static string QualityLabel(int quality)
         {
-            if (quality < 0)
+            // The game's qualities are a byte: a larger number, as from a damaged save, would wrap round to another one.
+            if (quality < 0 || quality > byte.MaxValue)
             {
                 return null;
             }
@@ -134,10 +142,16 @@ namespace OldWounds
         private static string Build(Hediff hediff, string sentence, bool gameShowsCause, WoundCause cause)
         {
             bool recorded = cause != null;
+            bool beforeMod = !recorded || cause.evidence == Evidence.BeforeMod;
+            // A wound of a kind that can be hidden, with nothing of its own recorded, as one saved without the mod: it may
+            // have been hidden when the game wrote its sentence and added it, and the hidden marker that would say so is
+            // saved only with the mod (section 4.6). Neither is shown; what the mod saw merge into it since, shown, is.
+            bool concealed = beforeMod && hediff.def != null && Capture.CanBeHidden(hediff.def);
             List<string> lines = new List<string>(3);
             if (!gameShowsCause)
             {
-                string text = !string.IsNullOrWhiteSpace(sentence) ? Sentence(sentence) : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
+                string text = !concealed && !string.IsNullOrWhiteSpace(sentence) ? Sentence(sentence)
+                    : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
                 lines.Add("Cause".Translate().RawText + ": " + text);
             }
             // A part lost as the pawn was downed: what downed them.
@@ -145,7 +159,6 @@ namespace OldWounds
             {
                 lines.Add(Fill("OldWounds.DownedBy", AttackText(cause, hediff).Named("CAUSE")));
             }
-            bool beforeMod = !recorded || cause.evidence == Evidence.BeforeMod;
             if (!beforeMod)
             {
                 string when = WhenLine(cause);
@@ -154,7 +167,7 @@ namespace OldWounds
                     lines.Add(when);
                 }
             }
-            else if (hediff.tickAdded > 0 && Find.TickManager != null)
+            else if (!concealed && hediff.tickAdded > 0 && Find.TickManager != null)
             {
                 // Saved before the mod: the game knows only when it added the wound, which for a pawn it made is when it
                 // made the pawn, so this says how long it has been on record, not when it happened.
@@ -216,37 +229,44 @@ namespace OldWounds
         /// </summary>
         /// <remarks>
         /// In one pass over the text, as the game's own formatting goes: an argument put in is never read again, so a name
-        /// the player chose, as a doctor called "{OPERATION}", shows as it is. A {TOKEN} with no argument stays. A token
-        /// with more, as "{COUNT_numCase ? раз : раза : раз}" or "{CAUSE_indefinite}", is resolved as the game resolves
-        /// it, for a translation's grammar, but on its own: nothing capitalized, and nothing in it read again. Its
-        /// arguments can't hold another token.
+        /// the player chose, as a doctor called "{OPERATION}", shows as it is. A {TOKEN} with no argument stays. Anything
+        /// more, as "{COUNT_numCase ? раз : раза : раз}", "{CAUSE_indefinite}", a token inside another's arguments or a
+        /// function such as {lookup: ...}, goes to the game's own resolution of one token, which reads it as the game
+        /// reads its own texts, but on its own: nothing capitalized, and nothing it puts in read again.
         /// </remarks>
         private static string Fill(string key, params NamedArgument[] args)
         {
             string template = key.Translate().RawText;
             StringBuilder text = new StringBuilder(template.Length + 32);
+            List<string> labels = null;
+            List<object> objects = null;
             int from = 0;
             while (from < template.Length)
             {
-                int close = template.IndexOf('}', from);
-                int open = close < 0 ? -1 : template.LastIndexOf('{', close, close - from + 1);
-                if (open < 0)
+                int open = template.IndexOf('{', from);
+                int close = open < 0 ? -1 : Closing(template, open);
+                if (close < 0)
                 {
-                    int end = close < 0 ? template.Length : close + 1;
-                    text.Append(template, from, end - from);
-                    from = end;
-                    continue;
+                    text.Append(template, from, template.Length - from);
+                    break;
                 }
                 text.Append(template, from, open - from);
-                string label = template.Substring(open + 1, close - open - 1);
-                int i = System.Array.FindIndex(args, a => a.label == label);
+                string token = template.Substring(open + 1, close - open - 1);
+                int i = System.Array.FindIndex(args, a => a.label == token);
                 if (i >= 0)
                 {
                     text.Append(args[i].arg?.ToString() ?? "");
                 }
-                else if (TryResolve(label, args, key, out string resolved))
+                else if (resolveToken != null && ForTheGame(token, args))
                 {
-                    text.Append(resolved);
+                    labels = labels ?? args.Select(a => a.label).ToList();
+                    objects = objects ?? args.Select(a => a.arg).ToList();
+                    // How much of the text the game read as the token, as it would read it in its own texts.
+                    int read = resolveToken(template, open, text, labels, objects, true);
+                    if (read > 0)
+                    {
+                        close = open + read;
+                    }
                 }
                 else
                 {
@@ -257,18 +277,75 @@ namespace OldWounds
             return Find.ActiveLanguageWorker.PostProcessed(text.ToString());
         }
 
-        private delegate bool ResolveSymbol(object obj, string subSymbol, string symbolArgs, out TaggedString resolved, string reference);
+        /// <summary>The brace that closes the token opening at <paramref name="open"/>, tokens inside it included; -1 for none.</summary>
+        private static int Closing(string text, int open)
+        {
+            // The game's "{{...}" is a token of its own, which the first closing brace ends.
+            if (open + 1 < text.Length && text[open + 1] == '{')
+            {
+                return text.IndexOf('}', open);
+            }
+            int depth = 0;
+            for (int i = open; i < text.Length; i++)
+            {
+                if (text[i] == '{')
+                {
+                    depth++;
+                }
+                else if (text[i] == '}' && --depth == 0)
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
 
-        /// <summary>The game's own resolution of one token's sub-symbol: <c>GrammarResolverSimple.TryResolveSymbol</c>.</summary>
-        private static readonly ResolveSymbol resolveSymbol = MakeResolveSymbol();
+        /// <summary>
+        /// Whether a token is for the game's own resolution, read as the game reads it: a function, as {lookup: ...}; or
+        /// an argument this text has with a sub-symbol or arguments of its own, as {COUNT_multiple ? ...}, its label what
+        /// comes before the first <c>_</c> or <c>?</c>, as the game takes it.
+        /// </summary>
+        private static bool ForTheGame(string token, NamedArgument[] args)
+        {
+            if (token.StartsWith("{", System.StringComparison.Ordinal))
+            {
+                return true;
+            }
+            bool word = false;
+            foreach (char c in token)
+            {
+                if (c == '{' || c == '}' || c == '?' || c == ' ' && word)
+                {
+                    break;
+                }
+                if (c == ':')
+                {
+                    return true;
+                }
+                word |= c != ' ';
+            }
+            int end = token.IndexOfAny(SymbolMarks);
+            return end >= 0 && System.Array.Exists(args, a => a.label == token.Substring(0, end));
+        }
 
-        private static ResolveSymbol MakeResolveSymbol()
+        private static readonly char[] SymbolMarks = { '_', '?' };
+
+        private delegate int ResolveToken(TaggedString text, int offset, StringBuilder result, List<string> labels, List<object> objects, bool one);
+
+        /// <summary>
+        /// The game's own reading of one token: <c>GrammarResolverSimple.TryResolveInner</c>, which appends what the token
+        /// at an offset resolves to, tokens inside it included, and returns how far the token runs. An error in the token
+        /// is the game's to log, as for its own texts.
+        /// </summary>
+        private static readonly ResolveToken resolveToken = MakeResolveToken();
+
+        private static ResolveToken MakeResolveToken()
         {
             try
             {
-                System.Reflection.MethodInfo method = HarmonyLib.AccessTools.Method(typeof(GrammarResolverSimple), "TryResolveSymbol",
-                    new[] { typeof(object), typeof(string), typeof(string), typeof(TaggedString).MakeByRefType(), typeof(string) });
-                return method != null ? (ResolveSymbol)System.Delegate.CreateDelegate(typeof(ResolveSymbol), method) : null;
+                System.Reflection.MethodInfo method = HarmonyLib.AccessTools.Method(typeof(GrammarResolverSimple), "TryResolveInner",
+                    new[] { typeof(TaggedString), typeof(int), typeof(StringBuilder), typeof(List<string>), typeof(List<object>), typeof(bool) });
+                return method != null ? (ResolveToken)System.Delegate.CreateDelegate(typeof(ResolveToken), method) : null;
             }
             catch (System.Exception e)
             {
@@ -276,39 +353,6 @@ namespace OldWounds
                 return null;
             }
         }
-
-        /// <summary>
-        /// A token with a sub-symbol, <c>LABEL_sub</c> or <c>LABEL_sub ? args</c>, split as the game splits it, resolved
-        /// for the argument of that label. False, leaving the token as it is, for no such argument; a sub-symbol the game
-        /// can't resolve for it is an error in the text, logged once, as the game logs it.
-        /// </summary>
-        private static bool TryResolve(string token, NamedArgument[] args, string key, out string resolved)
-        {
-            resolved = null;
-            int end = token.IndexOfAny(SymbolMarks);
-            if (end < 0 || resolveSymbol == null)
-            {
-                return false;
-            }
-            string label = token.Substring(0, end);
-            int i = System.Array.FindIndex(args, a => a.label == label);
-            if (i < 0)
-            {
-                return false;
-            }
-            int question = token.IndexOf('?', end);
-            string sub = token[end] == '_' ? (question < 0 ? token.Substring(end + 1) : token.Substring(end + 1, question - end - 1).TrimEnd(' ')) : "";
-            string symbolArgs = question < 0 ? "" : token.Substring(question + 1);
-            if (!resolveSymbol(args[i].arg, sub, symbolArgs, out TaggedString value, key))
-            {
-                Log.ErrorOnce("[Old Wounds] Could not resolve {" + token + "} in " + key + ".", ("OldWounds." + key + token).GetHashCode());
-                return false;
-            }
-            resolved = value.Resolve();
-            return true;
-        }
-
-        private static readonly char[] SymbolMarks = { '_', '?' };
 
         /// <summary>A pawn's name in the game's color for names, if the settings say so.</summary>
         private static string Name(string name) =>
@@ -325,8 +369,11 @@ namespace OldWounds
             // called, as the player can rename it.
             Pawn pawn = cause.evidence == Evidence.PreExisting || cause.context == WoundContext.Downed ? hediff?.pawn : null;
             string patient = pawn?.LabelShort;
+            // Whether the wound's own label names the weapon, which decides whether the line does: another mod can change
+            // the wound's source after it was first shown.
+            bool labelNames = LabelNames(hediff, cause);
             if (cause.cachedLanguage == LanguageDatabase.activeLanguage && cause.cachedDescription != null && cause.cachedNames == names
-                && cause.cachedQuality == quality && cause.cachedPatient == patient)
+                && cause.cachedQuality == quality && cause.cachedPatient == patient && cause.cachedLabelNames == labelNames)
             {
                 return cause.cachedDescription;
             }
@@ -355,6 +402,7 @@ namespace OldWounds
             cause.cachedNames = names;
             cause.cachedQuality = quality;
             cause.cachedPatient = patient;
+            cause.cachedLabelNames = labelNames;
             return text;
         }
 

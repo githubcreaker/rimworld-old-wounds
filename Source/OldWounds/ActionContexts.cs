@@ -76,7 +76,9 @@ namespace OldWounds
         /// damage of its own, elsewhere, or of its own def, even of the quill's class, is not the defense's. An exposure
         /// frame, of cold, heat, burning ground or vacuum, applies only to damage that names no attacker and no weapon, as
         /// the game's own exposure deals, and to the parts it destroys, which carry that damage: a hit another mod deals
-        /// there names its attacker, and a wound added with no damage at all is not the exposure's.
+        /// there names its attacker, and a wound added with no damage at all is not the exposure's. An operation or a
+        /// metalhorror's emergence applies to any wound but damage naming someone else as its attacker, as a trap's or a
+        /// pawn's another mod deals there: the game's own names no one, and a surgical mod's may name the doctor.
         /// </summary>
         internal static bool TryFind(Pawn patient, Hediff hediff, DamageInfo? dinfo, out Frame frame)
         {
@@ -84,7 +86,8 @@ namespace OldWounds
             {
                 if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
                     && (stack[i].context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo))
-                    && (!IsExposure(stack[i].context) || IsAnonymous(dinfo)))
+                    && (!IsExposure(stack[i].context) || IsAnonymous(dinfo))
+                    && (!IsProcedure(stack[i].context) || !NamesSomeoneElse(dinfo, stack[i].doctor)))
                 {
                     frame = stack[i];
                     return true;
@@ -101,6 +104,11 @@ namespace OldWounds
             context == WoundContext.Cold || context == WoundContext.Heat || context == WoundContext.BurningGround || context == WoundContext.Vacuum;
 
         private static bool IsAnonymous(DamageInfo? dinfo) => dinfo.HasValue && !Capture.NamesAttacker(dinfo.Value);
+
+        private static bool IsProcedure(WoundContext context) => context == WoundContext.Operation || context == WoundContext.Emergence;
+
+        private static bool NamesSomeoneElse(DamageInfo? dinfo, Pawn doctor) =>
+            dinfo.HasValue && dinfo.Value.Instigator != null && dinfo.Value.Instigator != doctor;
 
         private static bool IsBrainLost(Hediff hediff) =>
             hediff is Hediff_MissingPart && hediff.Part?.def.tags?.Contains(BodyPartTagDefOf.ConsciousnessSource) == true;

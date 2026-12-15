@@ -4,7 +4,7 @@ RimWorld 1.7.5028 rev893 · 13 December 2026 · [Design review](Old-Wounds-revie
 
 > **Note.** Old Wounds now exists and tests seven of these configurations: Core only, all five expansions, and each alone. [DESIGN.md](DESIGN.md#6-testing) section 6 explains the choice, and [Tests/InGame/README.md](Tests/InGame/README.md) lists what runs.
 
-**All 32 sets were checked against the installed XML. The gameplay scenarios below are proposed tests.** No build of Old Wounds exists yet. A row describes the input to a future test run, with no pass or fail implied.
+**All 32 sets were checked against the installed XML. The gameplay scenarios below are proposed tests.** When this was written, on 13 December 2026, no build of Old Wounds existed yet. A row describes the input to a future test run, with no pass or fail implied.
 
 ## What the scan found
 

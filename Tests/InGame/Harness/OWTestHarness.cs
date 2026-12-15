@@ -120,7 +120,7 @@ namespace OWTest
                             Find.TickManager.DoSingleTick();
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
-                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions());
+                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions() + " mods=" + ActiveMods());
                         // Errors from here on are the tests'. run.sh also counts those the game logged as it started.
                         errorsBefore = ErrorCount();
                         StartupChecks();
@@ -271,6 +271,12 @@ namespace OWTest
                 Finish("exception: " + e);
             }
         }
+
+        /// <summary>
+        /// The package IDs of the active mods, the game and its expansions included, in lower case: run.sh checks them
+        /// against the list it gave the game, so a run that loaded less than it asked for doesn't pass.
+        /// </summary>
+        internal static string ActiveMods() => string.Join(",", ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId.ToLowerInvariant()));
 
         private static string Expansions()
         {
@@ -542,6 +548,8 @@ namespace OWTest
             Check(tip.Contains("Cause: burning ground (" + ground.label + ")"), "its tooltip names the ground", tip);
             Check(ActionContexts.Depth == 0, "no action frame is left open");
             SkippedPrefixChecks(eve, mara);
+            ProcedureClaimChecks(map, mara, zed);
+            MultiMergeChecks(map, zed);
 
             // An attacker without a name: a wild animal is what it was, and not in the color for names.
             PawnKindDef animalKind = DefDatabase<PawnKindDef>.GetNamedSilentFail("Rat")
@@ -688,6 +696,14 @@ namespace OWTest
             }
             string tip = Tip(burn, cal);
             Check(tip.Contains("Cause: Vex (") && !tip.Contains("with incendiary launcher"), "its cause line doesn't name the launcher again", tip);
+            // Another mod changes the burn's source after it was shown: the line follows at once, within the tick, both ways.
+            burn.sourceDef = null;
+            tip = Tip(burn, cal);
+            Check(tip.Contains("Cause: Vex (") && tip.Contains("with incendiary launcher"),
+                "with the burn's source cleared, as another mod could, the line names the launcher, within the tick", tip);
+            burn.sourceDef = launcher;
+            tip = Tip(burn, cal);
+            Check(tip.Contains("Cause: Vex (") && !tip.Contains("with incendiary launcher"), "and with it put back, no longer", tip);
 
             // Zed holds a legendary assault rifle, and his burn's damage doesn't say its quality, as a bullet's extra damage doesn't.
             ThingWithComps held = (ThingWithComps)ThingMaker.MakeThing(rifle);
@@ -786,6 +802,173 @@ namespace OWTest
         }
 
         private static bool SkipOriginal() => false;
+
+        /// <summary>
+        /// One injury that merges into two wounds, as the game tries every wound on the pawn, where another mod's
+        /// treatment wears off and leaves two burns on a part apart: each wound keeps it, as its own copy. Ida's arm: Zed's
+        /// burn, tended, then another of his apart, the first then untended, then Ash's. Her leg: the same with her list
+        /// reversed for Ash's. Her other arm: a burn of a test def that can be hidden, shown, then a hidden one after it in
+        /// the list: the hidden wound gets nothing, the shown one Ash's.
+        /// </summary>
+        private void MultiMergeChecks(Map map, Pawn zed)
+        {
+            Pawn ida = MakeColonist("Ida", map);
+            Pawn ash = MakeAttacker("Ash", zed.Faction);
+            HediffDef burn = DamageDefOf.Burn.hediff;
+            void Untend(Hediff h)
+            {
+                if (h?.TryGetComp<HediffComp_TendDuration>() is HediffComp_TendDuration tend)
+                {
+                    tend.tendTicksLeft = 0;
+                }
+            }
+            (Hediff, Hediff) TwoApart(BodyPartRecord part)
+            {
+                Hediff first = Burn(ida, zed, part);
+                first?.Tended(1f, 1f);
+                Hediff second = Burn(ida, zed, part);
+                Untend(first);
+                return (first, second);
+            }
+            bool Got(Hediff h) => Cause(h) is WoundCause c && c.Attacker == "Zed" && c.Merges == 1 && c.Last?.Attacker == "Ash";
+
+            BodyPartRecord arm = PartNamed(ida, "Arm");
+            (Hediff a1, Hediff a2) = TwoApart(arm);
+            if (!Check(a1 != null && a2 != null && !a1.IsTended() && BurnsOn(ida, arm).Count == 2, "Ida has two of Zed's burns apart on her arm, neither tended",
+                    string.Join("; ", BurnsOn(ida, arm).Select(Describe))))
+            {
+                return;
+            }
+            float before = a1.Severity + a2.Severity;
+            Burn(ida, ash, arm);
+            Check(BurnsOn(ida, arm).Count == 2 && a1.Severity + a2.Severity > before + 3f && Got(a1) && Got(a2) && Cause(a1).Last != Cause(a2).Last,
+                "Ash's burn merges into both, and each records it, as its own copy", Describe(a1) + "; " + Describe(a2));
+
+            BodyPartRecord leg = PartNamed(ida, "Leg");
+            (Hediff l1, Hediff l2) = TwoApart(leg);
+            List<Hediff> list = ida.health.hediffSet.hediffs;
+            list.Reverse();
+            try
+            {
+                Burn(ida, ash, leg);
+            }
+            finally
+            {
+                list.Reverse();
+            }
+            Check(Got(l1) && Got(l2), "with her list reversed, both burns on her leg record Ash's", Describe(l1) + "; " + Describe(l2));
+
+            HediffDef shyDef = new HediffDef
+            {
+                defName = "OWTest_ShyTendedBurn",
+                label = "shy burn",
+                hediffClass = typeof(Hediff_Injury),
+                injuryProps = burn.injuryProps,
+                comps = burn.comps,
+                initialSeverity = 0.1f,
+                maxSeverity = 10f,
+                stages = new List<HediffStage> { new HediffStage { becomeVisible = false }, new HediffStage { minSeverity = 0.5f } },
+            };
+            BodyPartRecord otherArm = ida.RaceProps.body.AllParts.Where(p => p.def == arm.def).Skip(1).FirstOrDefault();
+            Hediff shown = HediffMaker.MakeHediff(shyDef, ida, otherArm);
+            shown.Severity = 1f;
+            Hediff hidden = HediffMaker.MakeHediff(shyDef, ida, otherArm);
+            hidden.Severity = 0.1f;
+            Hediff arriving = HediffMaker.MakeHediff(shyDef, ida, otherArm);
+            arriving.Severity = 1f;
+            try
+            {
+                ida.health.AddHediff(shown, otherArm, new DamageInfo(DamageDefOf.Burn, 1f, 0f, -1f, zed, otherArm));
+                shown.Tended(1f, 1f);
+                ida.health.AddHediff(hidden, otherArm);
+                Untend(shown);
+                List<Hediff> shy = ida.health.hediffSet.hediffs.Where(h => h.def == shyDef).ToList();
+                if (Check(otherArm != null && shy.Count == 2 && shy[0] == shown && shy[1] == hidden && shown.Visible && !hidden.Visible
+                        && Cause(hidden)?.Evidence == Evidence.Hidden, "on her other arm, a shown burn of a test def, then a hidden one apart, after it",
+                        string.Join("; ", shy.Select(Describe))))
+                {
+                    ida.health.AddHediff(arriving, otherArm, new DamageInfo(DamageDefOf.Burn, 1f, 0f, -1f, ash, otherArm));
+                    Check(Got(shown) && Cause(hidden)?.Evidence == Evidence.Hidden && Cause(hidden).Merges == 0,
+                        "Ash's merges into both: the shown one records it, the hidden one nothing", Describe(shown) + "; " + Describe(hidden));
+                }
+            }
+            finally
+            {
+                // No game could load a wound of a def made here.
+                foreach (Hediff h in ida.health.hediffSet.hediffs.Where(h => h.def == shyDef).ToList())
+                {
+                    ida.health.RemoveHediff(h);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Another mod's hit inside an operation or an emergence, as a trap's, names its attacker and is theirs; damage
+        /// naming no one, as the game's own there, is the operation's or the emergence's, and a hit by the doctor is the
+        /// operation's. Frames opened by hand: an operation, an emergence, and an emergence inside an operation.
+        /// </summary>
+        private void ProcedureClaimChecks(Map map, Pawn doctor, Pawn zed)
+        {
+            Pawn ann = MakeColonist("Ann", map);
+            List<BodyPartRecord> parts = ann.RaceProps.body.AllParts.Where(p => p.def.defName == "Arm" || p.def.defName == "Leg" || p.def.defName == "Hand"
+                || p.def.defName == "Foot").ToList();
+            if (!Check(parts.Count >= 7, "Ann has seven parts to cut", parts.Count + " parts"))
+            {
+                return;
+            }
+            int next = 0;
+            Hediff Cut(Pawn attacker)
+            {
+                BodyPartRecord part = parts[next++];
+                List<Hediff> before = ann.health.hediffSet.hediffs.ToList();
+                ann.TakeDamage(Plain(DamageDefOf.Cut, 1f, attacker, part));
+                return ann.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury && h.Part == part);
+            }
+            Hediff zedsInOperation, plainInOperation, doctorsInOperation, zedsInEmergence, plainInEmergence, zedsInBoth, plainInBoth;
+            int token = ActionContexts.Push(WoundContext.Operation, ann, doctor, "test operation");
+            try
+            {
+                zedsInOperation = Cut(zed);
+                plainInOperation = Cut(null);
+                doctorsInOperation = Cut(doctor);
+            }
+            finally
+            {
+                ActionContexts.PopTo(token);
+            }
+            token = ActionContexts.Push(WoundContext.Emergence, ann);
+            try
+            {
+                zedsInEmergence = Cut(zed);
+                plainInEmergence = Cut(null);
+            }
+            finally
+            {
+                ActionContexts.PopTo(token);
+            }
+            token = ActionContexts.Push(WoundContext.Operation, ann, doctor, "test operation");
+            try
+            {
+                ActionContexts.Push(WoundContext.Emergence, ann, operation: "test operation");
+                zedsInBoth = Cut(zed);
+                plainInBoth = Cut(null);
+            }
+            finally
+            {
+                ActionContexts.PopTo(token);
+            }
+            bool Zeds(Hediff h) => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.Context == WoundContext.None;
+            bool In(Hediff h, WoundContext context) => Cause(h) is WoundCause c && c.Evidence == Evidence.Contextual && c.Context == context && c.Attacker == null;
+            Check(Zeds(zedsInOperation) && In(plainInOperation, WoundContext.Operation) && In(doctorsInOperation, WoundContext.Operation),
+                "inside an operation, Zed's cut is Zed's, and one naming no one and the doctor's are the operation's",
+                Describe(zedsInOperation) + "; " + Describe(plainInOperation) + "; " + Describe(doctorsInOperation));
+            Check(Zeds(zedsInEmergence) && In(plainInEmergence, WoundContext.Emergence),
+                "inside an emergence, Zed's cut is Zed's, and one naming no one is the emergence's", Describe(zedsInEmergence) + "; " + Describe(plainInEmergence));
+            Check(Zeds(zedsInBoth) && In(plainInBoth, WoundContext.Emergence) && Cause(plainInBoth).Operation == "test operation",
+                "inside an emergence during an operation, Zed's cut is Zed's, not the operation's, and one naming no one is the emergence's",
+                Describe(zedsInBoth) + "; " + Describe(plainInBoth));
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the procedures' claims");
+        }
 
         /// <summary>Logs the mod's lines of a tooltip, for a reader of the log to see how a kind of wound reads.</summary>
         private static void Sample(string what, string tip) => Log.Message(P + "SAMPLE " + what + ":\n" + ModLines(tip));
@@ -1084,6 +1267,7 @@ namespace OWTest
             tip = Tip(shock, ivy);
             Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed changed the sentence."), "a sentence changed within the tick shows at once", tip);
             HiddenConditionChecks(ivy);
+            HiddenWoundChecks(ivy, zed);
             WithheldTooltipChecks(ivy, zed, shock);
             if (ModsConfig.OdysseyActive)
             {
@@ -1128,6 +1312,66 @@ namespace OWTest
             finally
             {
                 ivy.health.RemoveHediff(secret);
+            }
+        }
+
+        /// <summary>
+        /// A wound of a def that can be hidden, as another mod's, added hidden with a sentence, which shows once it does
+        /// with its hidden marker lost, as when the colony was saved without Old Wounds: neither its sentence nor its time
+        /// on record, also once a hit merges into it; that hit is still shown. An ordinary wound in the same state, the
+        /// control, shows both. The defs and wounds are the test's own, removed before the game is saved.
+        /// </summary>
+        private void HiddenWoundChecks(Pawn ivy, Pawn zed)
+        {
+            HediffDef burn = DamageDefOf.Burn.hediff;
+            HediffDef shyDef = new HediffDef
+            {
+                defName = "OWTest_ShyBurn",
+                label = "shy burn",
+                hediffClass = typeof(Hediff_Injury),
+                injuryProps = burn.injuryProps,
+                initialSeverity = 0.1f,
+                maxSeverity = 10f,
+                stages = new List<HediffStage> { new HediffStage { becomeVisible = false }, new HediffStage { minSeverity = 0.5f } },
+            };
+            BodyPartRecord leg = PartNamed(ivy, "Leg");
+            BodyPartRecord arm = PartNamed(ivy, "Arm");
+            int added = System.Math.Max(1, Find.TickManager.TicksGame - GenDate.TicksPerDay);
+            Hediff shy = HediffMaker.MakeHediff(shyDef, ivy, leg);
+            shy.Severity = 0.1f;
+            Hediff plain = HediffMaker.MakeHediff(burn, ivy, arm);
+            plain.Severity = 1f;
+            try
+            {
+                ivy.health.AddHediff(shy, leg);
+                ivy.health.AddHediff(plain, arm);
+                Check(!shy.Visible && Cause(shy)?.Evidence == Evidence.Hidden, "a shy burn added hidden gets a hidden marker", Describe(shy));
+                foreach (Hediff h in new[] { shy, plain })
+                {
+                    // As in a colony saved without Old Wounds: the game's sentence and when it added the wound, no cause.
+                    h.combatLogText = "Ivy was burned by a secret person.";
+                    h.tickAdded = added;
+                    OldWounds.WoundCauses.Remove(h);
+                }
+                shy.Severity = 0.6f;
+                string tip = Tip(shy, ivy);
+                string plainTip = Tip(plain, ivy);
+                Check(shy.Visible && !tip.Contains("secret person") && !tip.Contains("On record for") && tip.Contains("Cause: not recorded"),
+                    "shown with its hidden marker lost, a wound of a kind that can be hidden has neither its sentence nor its time on record", tip);
+                Check(plainTip.Contains("Cause: Ivy was burned by a secret person.") && plainTip.Contains("On record for"),
+                    "an ordinary wound in the same state shows both", plainTip);
+                Hediff more = HediffMaker.MakeHediff(shyDef, ivy, leg);
+                more.Severity = 0.6f;
+                ivy.health.AddHediff(more, leg, new DamageInfo(DamageDefOf.Burn, 1f, 0f, -1f, zed, leg));
+                tip = Tip(shy, ivy);
+                Check(Cause(shy) is WoundCause sc && sc.Evidence == Evidence.BeforeMod && sc.Merges == 1 && sc.Last?.Attacker == "Zed"
+                    && !tip.Contains("secret person") && !tip.Contains("On record for") && tip.Contains("Further damage: Zed"),
+                    "with Zed's burn merged into it, it still has neither, and shows Zed's", Describe(shy) + "\n" + tip);
+            }
+            finally
+            {
+                ivy.health.RemoveHediff(shy);
+                ivy.health.RemoveHediff(plain);
             }
         }
 
@@ -2703,6 +2947,15 @@ namespace OWTest
                 && named == "{COUNT_multiple ? x : y} (2)" && ErrorCount() == errors,
                 "a translation's {COUNT_multiple ? ...} and {CAUSE_indefinite} resolve as the game's own, nothing after a colon capitalized, and a name holding one shows as it is",
                 many + " / " + once + " / " + article + " / " + named);
+            // A token inside another's arguments, as the game's own translations write them.
+            errors = ErrorCount();
+            string nestedMany = Run("{COUNT_multiple ? {COUNT} hits : one hit}", 2.Named("COUNT"));
+            string nestedOnce = Run("{COUNT_multiple ? {COUNT} hits : one hit}", 1.Named("COUNT"));
+            string nestedName = Run("{COUNT_multiple ? {NAME} hits : one hit}", 2.Named("COUNT"), "{COUNT}".Named("NAME"));
+            string unknown = Run("{NOPE}, {NOPE_x ? a : b}");
+            Check(nestedMany == "2 hits" && nestedOnce == "one hit" && nestedName == "{COUNT} hits" && unknown == "{NOPE}, {NOPE_x ? a : b}" && ErrorCount() == errors,
+                "a token inside another's arguments resolves as in the game's own texts, a name in it shows as it is, and a token with no argument stays",
+                nestedMany + " / " + nestedOnce + " / " + nestedName + " / " + unknown);
         }
 
         /// <summary>
@@ -2729,6 +2982,14 @@ namespace OWTest
             string tip = Tip(cut, yan);
             Check(tip.Contains("Cause: Vex, with old rifle") && !tip.Contains("old rifle (") && ErrorCount() == errors,
                 "a weapon quality the game can't label is left out, and the tooltip still shows the cause, with nothing logged", tip);
+            // One beyond the byte the game keeps a quality in, as from a damaged save, would wrap round to "good".
+            if (Cause(cut) is WoundCause wrapped)
+            {
+                wrapped.quality = byte.MaxValue + 1 + (int)QualityCategory.Good;
+            }
+            tip = Tip(cut, yan);
+            Check(tip.Contains("Cause: Vex, with old rifle") && !tip.Contains("old rifle (") && ErrorCount() == errors,
+                "a weapon quality beyond the game's range is left out too, not wrapped round to another", tip);
             // Gone before the save, which then holds no cause the game couldn't have recorded.
             yan.health.RemoveHediff(cut);
         }

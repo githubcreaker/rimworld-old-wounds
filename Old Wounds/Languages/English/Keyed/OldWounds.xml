@@ -3,7 +3,8 @@
 
 	<!-- What caused a wound, after the game's own "Cause: " in the wound's tooltip on the health tab.
 	     Placeholders take the game's own grammar, as in its other texts: {COUNT_numCase ? ... } for a language's plural
-	     forms, {NAME_definite}, {CAUSE_indefinite} and the rest. What follows a colon is not capitalized. -->
+	     forms, {NAME_definite}, {CAUSE_indefinite}, a placeholder inside another's arguments, functions such as
+	     {lookup: ...} and the rest. What follows a colon is not capitalized. -->
 
 	<!-- An attacker: a pawn, a turret or a trap. {NAME} is a name or a label, such as "Vex" or "a thrumbo", and {DETAILS}
 	     what it was and its faction then, such as "pirate gunner, Red Fang Band". -->

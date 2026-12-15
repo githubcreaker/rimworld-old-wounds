@@ -101,7 +101,7 @@ namespace OWTest
                             return;
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
-                        Log.Message(P + "start scenario=" + scenario + " run=" + run);
+                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " mods=" + OWPlainComponent.ActiveMods());
                         if (Setup)
                         {
                             MakeBattle();
@@ -303,8 +303,12 @@ namespace OWTest
             Stopwatch saving = Stopwatch.StartNew();
             GameDataSaveLoader.SaveGame(saveName);
             saving.Stop();
-            string saved = File.ReadAllText(GenFilePaths.FilePathForSavedGame(saveName));
-            long causesInSave = Regex.Matches(saved, "<oldWounds>.*?</oldWounds>", RegexOptions.Singleline).Cast<Match>().Sum(m => (long)m.Length);
+            // Sizes in bytes, as the file holds them, not in the characters of the text read from it.
+            string savePath = GenFilePaths.FilePathForSavedGame(saveName);
+            long saveBytes = new FileInfo(savePath).Length;
+            string saved = File.ReadAllText(savePath);
+            long causesInSave = Regex.Matches(saved, "<oldWounds>.*?</oldWounds>", RegexOptions.Singleline).Cast<Match>()
+                .Sum(m => (long)System.Text.Encoding.UTF8.GetByteCount(m.Value));
             Check(withMod == (causesInSave > 0), withMod ? "the save has Old Wounds' causes" : "the save has no causes");
             long probeSaveTicks = PerfProbe.Elapsed - probeTicks;
 
@@ -339,7 +343,7 @@ namespace OWTest
                 + " alloc_mb=" + Mb(allocated) + " gc=" + string.Join("/", collections)
                 + " heap_start_mb=" + Mb(heapStart) + " heap_end_mb=" + Mb(heapEnd) + " heap_growth_mb=" + Mb(heapEnd - heapStart)
                 + " causes=" + causes + " causes_kb=" + Math.Round(causesHeld / 1024.0, 1)
-                + " save_kb=" + Math.Round(saved.Length / 1024.0) + " save_causes_kb=" + Math.Round(causesInSave / 1024.0, 1)
+                + " save_kb=" + Math.Round(saveBytes / 1024.0) + " save_causes_kb=" + Math.Round(causesInSave / 1024.0, 1)
                 + " save_ms=" + saving.ElapsedMilliseconds + " working_set_start_mb=" + Mb(workingSetStart) + " working_set_mb=" + Mb(process.WorkingSet64)
                 + " startup_ms=" + Math.Round(PerfLoad.StartupMs) + " load_ms=" + PerfLoad.LoadMs
                 + " battle=" + battle + " chunks_ms=" + string.Join(",", chunks) + " trace=" + string.Join(",", trace));
@@ -349,7 +353,9 @@ namespace OWTest
 
         /// <summary>
         /// Takes every cause Old Wounds keeps out of its table, holding none, so that a collection frees them; returns how
-        /// many there were. By reflection: this mod names nothing from Old Wounds.
+        /// many there were. Also lets go of the causes its last tooltip blocks keep, up to 16, which would otherwise stay
+        /// reachable and be left out of the count. By reflection: this mod names nothing from Old Wounds. What a
+        /// collection frees is an estimate of what the causes hold: the heap moves a little on its own.
         /// </summary>
         private int ReleaseCauses()
         {
@@ -369,6 +375,17 @@ namespace OWTest
                     {
                         count++;
                         remove.Invoke(null, new object[] { hediff });
+                    }
+                }
+            }
+            Type text = GenTypes.GetTypeInAnyAssembly("OldWounds.CauseText");
+            if (text?.GetField("kept", BindingFlags.NonPublic | BindingFlags.Static)?.GetValue(null) is Array kept)
+            {
+                foreach (object slot in kept)
+                {
+                    foreach (string field in new[] { "cause", "last" })
+                    {
+                        slot?.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)?.SetValue(slot, null);
                     }
                 }
             }
@@ -398,8 +415,9 @@ namespace OWTest
             process.Refresh();
             long workingSet = process.WorkingSet64;
 
-            // The wounds a player could look at: every visible hediff of each pawn on the map, and of the dead in their
-            // corpses.
+            // What a player could look at, as an upper bound: every visible hediff of each pawn on the map, and of the dead
+            // in their corpses. Conditions as well as wounds, and the missing parts under a missing part, which the health
+            // tab leaves out of its rows. The battle's counts of wounds select otherwise again.
             List<Pawn> pawns = map.mapPawns.AllPawns.Concat(map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>()
                 .Select(c => c.InnerPawn)).Where(p => p != null).Distinct().OrderBy(p => p.thingIDNumber).ToList();
             List<(Pawn pawn, Hediff hediff)> wounds = pawns.SelectMany(p => p.health.hediffSet.hediffs.Where(h => h.Visible).Select(h => (p, h))).ToList();
@@ -413,7 +431,7 @@ namespace OWTest
                 }
                 causes = wounds.Count(w => (bool)tryGet.Invoke(null, new object[] { w.hediff, null }));
             }
-            Check(wounds.Count > 0 && (!withMod || causes > 0), "the colony has wounds to look at, " + wounds.Count + ", " + causes
+            Check(wounds.Count > 0 && (!withMod || causes > 0), "the colony has visible hediffs to look at, " + wounds.Count + ", " + causes
                 + " of them with a cause");
 
             // Each tooltip once, as the first time a player looks at it. Then all of them over and over, in two kinds of
@@ -498,7 +516,7 @@ namespace OWTest
             Log.Message(P + "LOAD scenario=" + scenario + " oldwounds=" + (probe ? "probe" : withMod ? "on" : "off") + " save=" + save
                 + " save_kb=" + Math.Round(new FileInfo(GenFilePaths.FilePathForSavedGame(save)).Length / 1024.0)
                 + " startup_ms=" + Math.Round(PerfLoad.StartupMs) + " load_ms=" + PerfLoad.LoadMs + " heap_at_load_mb=" + Mb(heapAtLoad) + " heap_mb=" + Mb(heapLoaded)
-                + " working_set_mb=" + Mb(workingSet) + " wounds=" + wounds.Count + " causes=" + causes
+                + " working_set_mb=" + Mb(workingSet) + " hediffs=" + wounds.Count + " causes=" + causes
                 + " tip_chars=" + Math.Round((double)chars / wounds.Count) + " tip_first_us=" + Us(first.Elapsed.TotalMilliseconds, wounds.Count)
                 + " tip_first_b=" + firstAllocated / wounds.Count + " tip_us=" + Us(single.Elapsed.TotalMilliseconds, calls)
                 + " tip_b=" + singleAllocated / calls + " tip_frame_us=" + Us(frames.Elapsed.TotalMilliseconds, calls)
@@ -508,17 +526,19 @@ namespace OWTest
         }
 
         /// <summary>
-        /// The bytes of the texts Old Wounds' causes keep once shown: the cause line, the date and the quality's label, each
-        /// string counted once, at its size in memory on a 64-bit runtime (22 bytes and two a character, to a multiple of
-        /// 8).
+        /// The bytes of the texts Old Wounds' causes keep once shown, of each wound's cause and the latest merged into it:
+        /// the cause line, the date, the quality's label and the patient's name, each string counted once, at its size in
+        /// memory on a 64-bit runtime (22 bytes and two a character, to a multiple of 8). An estimate: the runtime's own
+        /// layout may differ.
         /// </summary>
         private static long CachedTextBytes()
         {
             MethodInfo tryGet = CausesMethod("TryGet");
             Type type = GenTypes.GetTypeInAnyAssembly("OldWounds.WoundCause");
-            FieldInfo[] fields = new[] { "cachedDescription", "cachedDate", "cachedQuality" }
+            FieldInfo[] fields = new[] { "cachedDescription", "cachedDate", "cachedQuality", "cachedPatient" }
                 .Select(f => type?.GetField(f, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)).ToArray();
-            if (tryGet == null || fields.Any(f => f == null))
+            FieldInfo lastField = type?.GetField("last", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            if (tryGet == null || fields.Any(f => f == null) || lastField == null)
             {
                 return -1;
             }
@@ -533,11 +553,15 @@ namespace OWTest
                     {
                         continue;
                     }
-                    foreach (FieldInfo field in fields)
+                    // The wound's cause and the latest merged into it, which caches its own line once shown.
+                    foreach (object cause in new[] { args[1], lastField.GetValue(args[1]) })
                     {
-                        if (field.GetValue(args[1]) is string text && seen.Add(text))
+                        foreach (FieldInfo field in fields)
                         {
-                            bytes += (22 + 2L * text.Length + 7) & ~7L;
+                            if (cause != null && field.GetValue(cause) is string text && seen.Add(text))
+                            {
+                                bytes += (22 + 2L * text.Length + 7) & ~7L;
+                            }
                         }
                     }
                 }

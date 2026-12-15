@@ -30,11 +30,11 @@ The game forgets most of this. It names an injury's cause only while the fight i
 
 A cause lasts as long as its injury. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it.
 
-Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see is "an unseen attacker".
+Hidden things stay hidden: a condition the game hides gets no cause, and in the mod's own cause line an attacker the player couldn't see is "an unseen attacker". The game's own battle log sentence is shown as the game wrote it.
 
 Wounds from before you added the mod show what the game still knows, such as the battle log's sentence, and the damage they take from then on.
 
-In the mod's settings you choose how the line saying when and where reads: the date, the time since, or both, with the time since in two units, the largest or as a decimal; the age and the place; their order; and what goes between them. Names and the time since are in the game's own colors for them, which you can turn off. A change applies at once to every wound.
+In the mod's settings you choose how the line saying when and where reads: the date, the time since, or both, with the time since in two units, the largest or as a decimal; the age and the place; their order; and what goes between them. Names and the time since are in the game's own colors for them, which you can turn off for the mod's own lines. A change applies at once to every wound.
 
 Inspired by Tixiv's "Who shot my leg off?". Old Wounds is written from scratch and contains none of that mod's code. The two do only two things the same way, as any mod that shows a wound's cause and age must: they read the battle log's sentence and the time the game added the wound, which the game itself keeps on each wound. The rest is Old Wounds' own. Don't use the two together yet: both add to a wound's tooltip, which then says how long ago twice, or gives the game's sentence twice. Making them work together is planned.
 

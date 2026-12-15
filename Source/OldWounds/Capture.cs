@@ -44,7 +44,7 @@ namespace OldWounds
         /// from the def, once: a comp that hides a condition added to it at runtime, a def another mod changes after this
         /// first reads it, or a patch on Visible is not seen (DESIGN.md, section 4.6, item 6).
         /// </summary>
-        private static bool CanBeHidden(HediffDef def)
+        internal static bool CanBeHidden(HediffDef def)
         {
             if (canBeHidden.TryGetValue(def, out bool known))
             {
@@ -97,44 +97,55 @@ namespace OldWounds
             bool isCopy = WoundCauses.TakeCopy(hediff, out WoundCause copiedCause);
             // Merged into a wound the pawn had: that wound keeps its first cause and gains this one as the latest. A
             // merge while the pawn is being made is part of the old wound, so it isn't counted. Nor is one where either
-            // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one.
-            if (WoundCauses.TakeMerge(hediff, out Hediff receiver))
+            // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one. Where it merged
+            // into more than one, each gets it, as its own copy.
+            if (WoundCauses.TakeMerge(hediff, out List<Hediff> receivers))
             {
-                if (!hediff.Visible || !receiver.Visible || !set.hediffs.Contains(receiver))
+                if (!hediff.Visible)
                 {
                     return;
                 }
-                bool known = WoundCauses.TryGet(receiver, out WoundCause first);
-                if (known && first.evidence == Evidence.Hidden)
+                WoundCause latest = null;
+                bool given = false;
+                foreach (Hediff receiver in receivers)
                 {
-                    return;
-                }
-                // A copy that merges, as duplication can merge wounds the original kept apart: the two histories are
-                // combined by time. A copy of a wound from before the mod has no cause, but is one all the same. Into a
-                // wound with no cause, only a copy that knows more: one with events, or one the pawn was made with, which
-                // comes first whichever the game copies first.
-                if (isCopy)
-                {
-                    WoundCause copy = copiedCause ?? WoundCause.BeforeModMarker();
-                    if (copy.evidence != Evidence.Hidden && (known || copy.evidence == Evidence.PreExisting || copy.RecordedEvents > 0))
+                    if (!receiver.Visible || !set.hediffs.Contains(receiver))
                     {
-                        WoundCauses.Set(receiver, WoundCause.CombineCopies(known ? first : WoundCause.BeforeModMarker(), copy));
+                        continue;
                     }
-                    return;
+                    bool known = WoundCauses.TryGet(receiver, out WoundCause first);
+                    if (known && first.evidence == Evidence.Hidden)
+                    {
+                        continue;
+                    }
+                    // A copy that merges, as duplication can merge wounds the original kept apart: the two histories are
+                    // combined by time. A copy of a wound from before the mod has no cause, but is one all the same. Into
+                    // a wound with no cause, only a copy that knows more: one with events, or one the pawn was made with,
+                    // which comes first whichever the game copies first.
+                    if (isCopy)
+                    {
+                        WoundCause copy = copiedCause?.Copy() ?? WoundCause.BeforeModMarker();
+                        if (copy.evidence != Evidence.Hidden && (known || copy.evidence == Evidence.PreExisting || copy.RecordedEvents > 0))
+                        {
+                            WoundCauses.Set(receiver, WoundCause.CombineCopies(known ? first : WoundCause.BeforeModMarker(), copy));
+                        }
+                        continue;
+                    }
+                    latest = latest ?? Record(pawn, hediff, dinfo, report: false);
+                    if (latest == null || latest.evidence == Evidence.PreExisting || latest.evidence == Evidence.Hidden)
+                    {
+                        return;
+                    }
+                    // A wound from before the mod has no cause to add to: it gets one that knows nothing of the wound
+                    // itself, only of what merges into it from now on (section 4.7).
+                    if (!known)
+                    {
+                        first = WoundCause.BeforeModMarker();
+                        WoundCauses.Set(receiver, first);
+                    }
+                    first.AddMerge(given ? latest.Copy() : latest);
+                    given = true;
                 }
-                WoundCause latest = Record(pawn, hediff, dinfo, report: false);
-                if (latest == null || latest.evidence == Evidence.PreExisting || latest.evidence == Evidence.Hidden)
-                {
-                    return;
-                }
-                // A wound from before the mod has no cause to add to: it gets one that knows nothing of the wound
-                // itself, only of what merges into it from now on (section 4.7).
-                if (!known)
-                {
-                    first = WoundCause.BeforeModMarker();
-                    WoundCauses.Set(receiver, first);
-                }
-                first.AddMerge(latest);
                 return;
             }
             // Not in the list after the call: rejected, or removed at once, as the injury that destroyed a part is,

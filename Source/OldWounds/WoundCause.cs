@@ -116,13 +116,15 @@ namespace OldWounds
         // The cause line and the date, built once per language: neither changes. The elapsed time does, so it isn't kept.
         // `cachedNames`: whether the cause line has its names highlighted, which the settings can change. `cachedQuality`:
         // the weapon quality's label it was built with, which a mod can recolor. `cachedPatient`: for a wound from before
-        // the pawn was first seen, the pawn's name it was built with, which the player can change.
+        // the pawn was first seen, the pawn's name it was built with, which the player can change. `cachedLabelNames`:
+        // whether the wound's label named the weapon then, which leaves it out of the line.
         internal string cachedDescription;
         internal string cachedDate;
         internal LoadedLanguage cachedLanguage;
         internal bool cachedNames;
         internal string cachedQuality;
         internal string cachedPatient;
+        internal bool cachedLabelNames;
 
         public Evidence Evidence => evidence;
 
