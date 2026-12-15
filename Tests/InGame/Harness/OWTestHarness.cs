@@ -3842,10 +3842,34 @@ namespace OWTest
                 missingLeg.IsFresh = false;
             }
             Scar(hana, hana.RaceProps.body.AllParts.Last(p => p.def.defName == "Arm"), "Gunshot", DamageDefOf.Bullet, vex, rifle);
-            Scar(hana, PartNamed(hana, "Head"), "Cut", DamageDefOf.Cut, vex, null);
+            BodyPartRecord head = PartNamed(hana, "Head");
+            Scar(hana, head, "Cut", DamageDefOf.Cut, vex, null);
+            // With -owpreviewgrouped (run.sh --preview --grouped): two more cut scars on her head, from later fights a
+            // quadrum apart, Rook's knife and Vex's gladius, all three as painful, so that the health tab lists them in
+            // one row, as the game does wounds with one label and another mod can wounds of one kind. The clock's jump
+            // below is shorter by as much, so the leg's time since stays the image's.
+            bool grouped = GenCommandLine.CommandLineArgPassed("owpreviewgrouped");
+            int later = 0;
+            if (grouped)
+            {
+                Pawn rook = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
+                    canGeneratePawnRelations: false, forceNoGear: true));
+                rook.Name = new NameTriple("Rook", "Rook", "Varga");
+                Find.WorldPawns.PassToWorld(rook, PawnDiscardDecideMode.KeepForever);
+                foreach ((Pawn by, string weapon) in new[] { (rook, "MeleeWeapon_Knife"), (vex, "MeleeWeapon_Gladius") })
+                {
+                    Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerQuadrum);
+                    later += GenDate.TicksPerQuadrum;
+                    Scar(hana, head, "Cut", DamageDefOf.Cut, by, ThingDef.Named(weapon));
+                }
+                foreach (Hediff cut in hana.health.hediffSet.hediffs.Where(h => h.Part == head && h.def.defName == "Cut"))
+                {
+                    cut.TryGetComp<HediffComp_GetsPermanent>()?.SetPainCategory(PainCategory.LowPain);
+                }
+            }
 
             // A year, two quadrums, three days and five hours on.
-            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + SettingsWindow.SampleTicksAgo);
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + SettingsWindow.SampleTicksAgo - later);
             Prefs.DevMode = false;
             // Half as large again, so the tooltip reads in the preview image: run.sh --preview opens a window large enough
             // for it. Set here, as the game takes no scale from Prefs.xml for a window of that size.
@@ -3860,6 +3884,18 @@ namespace OWTest
             if (missingLeg != null)
             {
                 Log.Message(P + "the missing leg's tooltip: " + Tip(missingLeg, hana).Replace("\n", " / "));
+            }
+            if (grouped)
+            {
+                List<Hediff> cuts = hana.health.hediffSet.hediffs.Where(h => h.Part == head && h.def.defName == "Cut").ToList();
+                Check(cuts.Count == 3 && cuts.Select(h => Cause(h)?.Attacker + " " + Cause(h)?.WeaponDef).Distinct().Count() == 3
+                    && cuts.Select(h => h.Label).Distinct().Count() == 1,
+                    "Hana has three cut scars on her head, with one label, each with its own cause",
+                    string.Join("; ", cuts.Select(h => h.Label + ": " + Describe(h))));
+                foreach (Hediff cut in cuts)
+                {
+                    Log.Message(P + "a head scar's tooltip: " + Tip(cut, hana).Replace("\n", " / "));
+                }
             }
             return hana;
         }

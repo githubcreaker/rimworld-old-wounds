@@ -59,7 +59,7 @@ die() {
 usage() {
   cat <<EOF
 usage: Tests/InGame/run.sh [--window | --headless] [--shots DIR] [--with-mod DIR ...] [--config NAME ...]
-       Tests/InGame/run.sh --preview DIR [--window] [--mouse X,Y] [--config NAME]
+       Tests/InGame/run.sh --preview DIR [--window] [--mouse X,Y] [--grouped] [--with-mod DIR ...] [--config NAME]
        Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
   By default the game draws offscreen, with no window, so it never comes to the front or takes the keyboard or mouse.
   --window       show the game in a window, to watch it; the window comes to the front at each launch
@@ -71,6 +71,8 @@ usage: Tests/InGame/run.sh [--window | --headless] [--shots DIR] [--with-mod DIR
   --preview DIR  instead of the tests, stage the scene for the Workshop preview and save a screenshot of it in
                  DIR/<config>/ (core unless --config names another); with --mouse, a second one with the mouse at X,Y
                  (in the first one's pixels, from its top left), to show a tooltip
+  --grouped      with --preview: two more cut scars on the colonist's head, from later fights, with one label, so the
+                 health tab lists the three in one row
   --perf N       instead of the tests, the benchmark: one large battle, saved once, then played N times with Old Wounds
                  and N times without, in turn; then the colony saved after it loaded N times each way, for the load and
                  the tooltips. Without the window, in core unless --config names another. The battle's size comes from
@@ -87,6 +89,7 @@ screen_width=1280 screen_height=800
 shots_dir=
 preview=0
 mouse=
+grouped=0
 configs=()
 extra_dirs=()
 perf_pairs=
@@ -119,6 +122,9 @@ while [ $# -gt 0 ]; do
       mouse=$2
       shift
       ;;
+    --grouped)
+      grouped=1
+      ;;
     --config)
       case " $ALL_CONFIGS " in *" ${2:-} "*) ;; *) usage >&2; die "--config needs one of: $ALL_CONFIGS" ;; esac
       configs+=("$2")
@@ -142,6 +148,8 @@ if [ "$preview" = 1 ]; then
   screen_width=1920 screen_height=1200
 elif [ -n "$mouse" ]; then
   die "--mouse goes with --preview"
+elif [ "$grouped" = 1 ]; then
+  die "--grouped goes with --preview"
 fi
 if [ -n "$perf_pairs" ]; then
   [ "$preview" = 0 ] || die "--perf and --preview are separate runs"
@@ -702,6 +710,9 @@ for config in "${configs[@]}"; do
       fi
       if [ -n "$mouse" ]; then
         start_arg+=(-owpreviewmouse="$mouse")
+      fi
+      if [ "$grouped" = 1 ]; then
+        start_arg+=(-owpreviewgrouped)
       fi
     fi
     parent=$(builds_on "$scenario")

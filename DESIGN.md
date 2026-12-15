@@ -554,8 +554,11 @@ vanilla's fields at draw time:
   passes as without them, and the preview scene, staged with them, shows the
   cause block in the tooltip of the row Compact Hediffs draws for the missing
   leg, under its own tooltip for the part. The game lists Compact Hediffs as
-  made for an older version, but loads it. Not tried: a part with several
-  wounds of one kind, which it lists in one row.
+  made for an older version, but loads it. Three cut scars on one head, from
+  three fights, which it lists in one row, show three tooltips under its own
+  for the part, each with its own cause, date and time since, as the game's
+  own health tab does for wounds with one label (`run.sh --preview
+  --grouped`).
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the

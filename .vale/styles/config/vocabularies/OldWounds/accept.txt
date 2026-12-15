@@ -48,6 +48,7 @@ Quin
 RimWorld
 rumdl('s)?
 Rio('s)?
+Rook('s)?
 Septober
 Tixiv('s)?
 Uma('s)?
@@ -56,3 +57,4 @@ Vex('s)?
 Waylith
 Wes
 Yan('s)?
+gladius
