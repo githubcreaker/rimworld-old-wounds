@@ -556,6 +556,8 @@ namespace OWTest
             // A wound with no place on the planet, and a duplicated pawn's wounds.
             NoPlaceCheck(map, zed);
             DuplicateChecks(map, zed);
+            DuplicateMergeChecks(map, zed);
+            DuplicateHiddenCheck(map, zed);
 
             // The time line's settings, on plain values and on Cal's merged burn.
             SettingsChecks(map, place);
@@ -1682,6 +1684,128 @@ namespace OWTest
                 "no copied wound is logged as a wound without a cause");
         }
 
+        /// <summary>A burn from the attacker on the part, or null if it merged into one the pawn had.</summary>
+        private static Hediff Burn(Pawn pawn, Pawn attacker, BodyPartRecord part)
+        {
+            List<Hediff> before = pawn.health.hediffSet.hediffs.ToList();
+            pawn.TakeDamage(Plain(DamageDefOf.Burn, 2f, attacker, part));
+            return pawn.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h.def == DamageDefOf.Burn.hediff && h.Part == part);
+        }
+
+        private static List<Hediff> BurnsOn(Pawn pawn, BodyPartRecord part) =>
+            pawn.health.hediffSet.hediffs.Where(h => h.def == DamageDefOf.Burn.hediff && h.Part == part).ToList();
+
+        /// <summary>
+        /// Burns the original keeps apart, as the game merges no tended injury, merge on the copy, as Hediff.CopyFrom
+        /// doesn't copy tending: the copy's burn keeps all that both recorded. Pip: Zed's burn, tended, then Ash's apart,
+        /// with Kim's merged into it. Tam: Zed's burn, tended, then one from before the mod apart, with Ash's merged into
+        /// it. The copies stay for the save.
+        /// </summary>
+        private void DuplicateMergeChecks(Map map, Pawn zed)
+        {
+            Pawn ash = MakeAttacker("Ash", zed.Faction);
+            Pawn kim = MakeAttacker("Kim", zed.Faction);
+
+            Pawn pip = MakeColonist("Pip", map);
+            BodyPartRecord arm = PartNamed(pip, "Arm");
+            Hediff zeds = Burn(pip, zed, arm);
+            zeds?.Tended(1f, 1f);
+            Hediff ashs = Burn(pip, ash, arm);
+            Burn(pip, kim, arm);
+            if (Check(zeds != null && zeds.IsTended() && ashs != null && BurnsOn(pip, arm).Count == 2 && Cause(ashs)?.Merges == 1
+                    && Cause(ashs).Last?.Attacker == "Kim",
+                    "Pip has Zed's burn, tended, and Ash's apart from it, with Kim's merged into Ash's", string.Join("; ", BurnsOn(pip, arm).Select(Describe))))
+            {
+                Pawn copy = Find.PawnDuplicator.Duplicate(pip);
+                GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(pip.Position, map, 3), map);
+                List<Hediff> copied = BurnsOn(copy, arm);
+                string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
+                Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Attacker == "Zed" && c.Merges == 2 && c.Last?.Attacker == "Kim"
+                    && tip.Contains("Made worse 2 times since, the last: Kim"),
+                    "on Pip's copy the burns merge into one that keeps all three: Zed's, then two more, the last Kim's",
+                    string.Join("; ", copied.Select(Describe)) + "\n" + tip);
+                Sample("a duplicated pawn's burns, kept apart on the original, merged on the copy", tip);
+            }
+
+            Pawn tam = MakeColonist("Tam", map);
+            arm = PartNamed(tam, "Arm");
+            zeds = Burn(tam, zed, arm);
+            zeds?.Tended(1f, 1f);
+            Hediff old = Burn(tam, kim, arm);
+            if (old != null)
+            {
+                OldWounds.WoundCauses.Remove(old);
+            }
+            Burn(tam, ash, arm);
+            if (Check(zeds != null && old != null && BurnsOn(tam, arm).Count == 2 && Cause(old) is WoundCause oc && oc.Evidence == Evidence.BeforeMod
+                    && oc.Merges == 1 && oc.Last?.Attacker == "Ash",
+                    "Tam has Zed's burn, tended, and one from before the mod apart from it, with Ash's merged into it",
+                    string.Join("; ", BurnsOn(tam, arm).Select(Describe))))
+            {
+                Pawn copy = Find.PawnDuplicator.Duplicate(tam);
+                GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(tam.Position, map, 3), map);
+                List<Hediff> copied = BurnsOn(copy, arm);
+                string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
+                Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Attacker == "Zed" && c.Merges == 1 && c.Last?.Attacker == "Ash"
+                    && tip.Contains("Made worse since: Ash"),
+                    "on Tam's copy the burn from before the mod adds only what was recorded of it: Ash's, the latest",
+                    string.Join("; ", copied.Select(Describe)) + "\n" + tip);
+            }
+            Check(ActionContexts.Depth == 0, "no action frame is left open after the duplications");
+        }
+
+        /// <summary>
+        /// A wound of another mod's class that shows on the original but is hidden on the copy when it is added: the
+        /// copy gets only a hidden marker, never the original's cause, which would show once it does. Una's cut from Zed.
+        /// </summary>
+        private void DuplicateHiddenCheck(Map map, Pawn zed)
+        {
+            HediffDef cutDef = DamageDefOf.Cut.hediff;
+            HediffDef shyDef = new HediffDef
+            {
+                defName = "OWTest_ShyCut",
+                label = "shy cut",
+                hediffClass = typeof(ShyCut),
+                injuryProps = cutDef.injuryProps,
+                displayWound = true,
+            };
+            Pawn una = MakeColonist("Una", map);
+            BodyPartRecord leg = PartNamed(una, "Leg");
+            Pawn copy = null;
+            try
+            {
+                ShyCut.ShownOn = una;
+                Hediff shy = HediffMaker.MakeHediff(shyDef, una, leg);
+                shy.Severity = 3f;
+                una.health.AddHediff(shy, leg, Plain(DamageDefOf.Cut, 3f, zed, leg));
+                if (!Check(Cause(shy)?.Attacker == "Zed", "Una's shy cut, shown on her, is Zed's", Describe(shy)))
+                {
+                    return;
+                }
+                copy = Find.PawnDuplicator.Duplicate(una);
+                GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(una.Position, map, 3), map);
+                Hediff copied = copy.health.hediffSet.hediffs.FirstOrDefault(h => h.def == shyDef);
+                // Now shown on the copy too.
+                ShyCut.ShownOn = null;
+                string tip = copied != null ? Tip(copied, copy) : "";
+                Check(copied != null && Cause(copied)?.Evidence == Evidence.Hidden && !tip.Contains("Zed") && !tip.Contains("Cause:") && !tip.Contains("On record for"),
+                    "the copy of Una's cut, hidden on the copy when added, gets only a hidden marker: once shown, it tells nothing of Zed or when",
+                    copied != null ? Describe(copied) + "\n" + tip : "no copy of the cut");
+            }
+            finally
+            {
+                ShyCut.ShownOn = null;
+                // No game could load a condition of a def made here.
+                foreach (Pawn p in new[] { una, copy }.Where(p => p != null))
+                {
+                    foreach (Hediff h in p.health.hediffSet.hediffs.Where(h => h.def == shyDef).ToList())
+                    {
+                        p.health.RemoveHediff(h);
+                    }
+                }
+            }
+        }
+
         // ----- main: the metalhorror's other cases, and each expansion's own sources
 
         /// <summary>A failure that always happens, with its injuries on one finger and its hand (FingerFailure).</summary>
@@ -2677,6 +2801,14 @@ namespace OWTest
             Log.Message(OWTestComponent.P + "loading the colony " + name);
             GameDataSaveLoader.LoadGame(name);
         }
+    }
+
+    /// <summary>A cut of another mod's class, shown only on one pawn: for the harness's check of a copy hidden on a duplicate.</summary>
+    public class ShyCut : Hediff_Injury
+    {
+        public static Pawn ShownOn;
+
+        public override bool Visible => ShownOn == null || pawn == ShownOn;
     }
 
     /// <summary>A burn the player isn't shown, as another mod's could be: for the harness's merge check.</summary>

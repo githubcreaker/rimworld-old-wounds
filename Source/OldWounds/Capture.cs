@@ -109,8 +109,10 @@ namespace OldWounds
                 {
                     return;
                 }
+                // A copy that merges, as duplication can merge wounds the original kept apart, brings all it recorded:
+                // its own event, unless it knows nothing of it, and its merges.
                 WoundCause latest = isCopy ? copiedCause : Record(pawn, hediff, dinfo, report: false);
-                if (latest == null || latest.evidence == Evidence.PreExisting || latest.evidence == Evidence.Hidden)
+                if (latest == null || (isCopy ? latest.RecordedEvents == 0 : latest.evidence == Evidence.PreExisting || latest.evidence == Evidence.Hidden))
                 {
                     return;
                 }
@@ -121,21 +123,20 @@ namespace OldWounds
                     first = WoundCause.BeforeModMarker();
                     WoundCauses.Set(receiver, first);
                 }
-                first.AddMerge(latest);
+                if (isCopy)
+                {
+                    first.AddCopiedMerge(latest);
+                }
+                else
+                {
+                    first.AddMerge(latest);
+                }
                 return;
             }
             // Not in the list after the call: rejected, or removed at once, as the injury that destroyed a part is,
             // when the part's own missing part takes its place.
             if (!set.hediffs.Contains(hediff))
             {
-                return;
-            }
-            if (isCopy)
-            {
-                if (copiedCause != null)
-                {
-                    WoundCauses.Set(hediff, copiedCause);
-                }
                 return;
             }
             // Missing parts the health tab never shows get nothing. The game adds them with no damage: the hand and
@@ -146,10 +147,20 @@ namespace OldWounds
                 return;
             }
             // A condition the player isn't shown gets nothing (section 4.6), only a marker that keeps the display
-            // from dating it from the game's own fields once it shows.
+            // from dating it from the game's own fields once it shows: a copy hidden on its new pawn too, whatever
+            // its original's cause.
             if (!hediff.Visible)
             {
                 WoundCauses.Set(hediff, WoundCause.HiddenMarker());
+                return;
+            }
+            // A copy gets its original's cause, which is a hidden marker if the original was hidden when added.
+            if (isCopy)
+            {
+                if (copiedCause != null)
+                {
+                    WoundCauses.Set(hediff, copiedCause);
+                }
                 return;
             }
             WoundCauses.Set(hediff, Record(pawn, hediff, dinfo, report: true));

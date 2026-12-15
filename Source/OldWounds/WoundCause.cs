@@ -162,6 +162,46 @@ namespace OldWounds
             return copy;
         }
 
+        /// <summary>
+        /// The events this cause recorded, for a copied wound that merges into another (<see cref="AddCopiedMerge"/>): its
+        /// own, unless it knows nothing of it (a wound from before the mod or one made with the pawn), and its merges.
+        /// </summary>
+        internal int RecordedEvents =>
+            (evidence == Evidence.BeforeMod || evidence == Evidence.PreExisting || evidence == Evidence.Hidden ? 0 : 1) + merges;
+
+        /// <summary>
+        /// A copy of another wound merged into this one, as when duplication merges wounds the original kept apart, such
+        /// as two burns on a part, one tended (Hediff_Injury.TryMergeWith, and Hediff.CopyFrom doesn't copy tending).
+        /// Unlike a new injury (<see cref="AddMerge"/>), the copy's cause may hold several events: all of them count, and
+        /// the latest of either wound's is the one shown.
+        /// </summary>
+        internal void AddCopiedMerge(WoundCause copy)
+        {
+            int events = copy.RecordedEvents;
+            if (events == 0)
+            {
+                return;
+            }
+            // The copy's latest event: its own merges come after it, so the latest of them unless it knows its own only.
+            WoundCause newest = copy.last;
+            bool ownCounts = copy.RecordedEvents > copy.merges;
+            if (ownCounts && (newest == null || copy.tick > newest.tick))
+            {
+                newest = copy;
+            }
+            if (newest == copy)
+            {
+                copy.merges = 0;
+                copy.last = null;
+            }
+            merges += events;
+            if (newest != null && (last == null || newest.tick >= last.tick))
+            {
+                last = newest;
+            }
+            cachedLanguage = null;
+        }
+
         internal void AddMerge(WoundCause cause)
         {
             merges++;
