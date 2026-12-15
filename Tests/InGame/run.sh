@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs Old Wounds' in-game tests: builds the mod and the two test mods, installs them and Harmony in RimWorld's Mods
 # folder, and starts RimWorld once per scenario in each expansion configuration. macOS only. See Tests/InGame/README.md.
-#   Tests/InGame/run.sh [--headless] [--with-mod DIR ...] [--config NAME ...]
+#   Tests/InGame/run.sh [--window | --headless] [--with-mod DIR ...] [--config NAME ...]
 #   Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
 set -euo pipefail
 
@@ -58,10 +58,12 @@ die() {
 
 usage() {
   cat <<EOF
-usage: Tests/InGame/run.sh [--headless] [--shots DIR] [--with-mod DIR ...] [--config NAME ...]
-       Tests/InGame/run.sh --preview DIR [--mouse X,Y] [--config NAME]
+usage: Tests/InGame/run.sh [--window | --headless] [--shots DIR] [--with-mod DIR ...] [--config NAME ...]
+       Tests/InGame/run.sh --preview DIR [--window] [--mouse X,Y] [--config NAME]
        Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
-  --headless     start the game with no window
+  By default the game draws offscreen, with no window, so it never comes to the front or takes the keyboard or mouse.
+  --window       show the game in a window, to watch it; the window comes to the front at each launch
+  --headless     start the game with nothing drawn: main skips the settings page, and no screenshot is taken
   --shots DIR    save screenshots of the settings page, from each configuration's main scenario, in DIR/<config>/
   --with-mod DIR also load the mod in folder DIR, such as a Workshop item, in every scenario; give it again for more.
                  It is copied into Mods for the run and loads after Harmony, before Old Wounds. remove then loads
@@ -80,7 +82,7 @@ EOF
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
-window_arg=()
+display=
 screen_width=1280 screen_height=800
 shots_dir=
 preview=0
@@ -90,7 +92,10 @@ extra_dirs=()
 perf_pairs=
 while [ $# -gt 0 ]; do
   case "$1" in
-    --headless) window_arg=(-Headless) ;;
+    --window | --headless)
+      [ -z "$display" ] || [ "$display" = "${1#--}" ] || { usage >&2; die "give --window or --headless, not both"; }
+      display=${1#--}
+      ;;
     --shots | --preview)
       [ -n "${2:-}" ] || { usage >&2; die "$1 needs a folder"; }
       if [ "$1" = --preview ]; then
@@ -128,7 +133,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 if [ "$preview" = 1 ]; then
-  [ ${#window_arg[@]} -eq 0 ] || die "--preview needs the game's window: leave out --headless"
+  [ "$display" != headless ] || die "--preview needs the game drawn: leave out --headless"
   [ ${#configs[@]} -le 1 ] || die "--preview takes one configuration"
   [ ${#configs[@]} -eq 1 ] || configs=(core)
   SCENARIOS=(preview)
@@ -143,8 +148,9 @@ if [ -n "$perf_pairs" ]; then
   [ -z "$shots_dir" ] || die "--perf draws nothing: leave out --shots"
   [ ${#configs[@]} -le 1 ] || die "--perf takes one configuration"
   [ ${#configs[@]} -eq 1 ] || configs=(core)
-  # Without the window: the battle is played within one frame, and drawing would only load the machine.
-  window_arg=(-Headless)
+  # Nothing drawn: the battle is played within one frame, and drawing would only load the machine.
+  [ "$display" != window ] || die "--perf draws nothing: leave out --window"
+  display=headless
   # The battle is saved once, then played with Old Wounds and without in turn, starting with each in alternate pairs,
   # so that a machine getting busier or quieter weighs on both alike. Then the colony saved after it with Old Wounds,
   # and the one saved after the same battle without it, are loaded in turn, for the load and the tooltips. Last, each
@@ -175,6 +181,22 @@ fi
 if [ ${#configs[@]} -eq 0 ]; then
   read -r -a configs <<<"$ALL_CONFIGS"
 fi
+
+# How the game shows itself: offscreen unless --window or --headless. On macOS the game makes itself the front app when
+# its window appears, even launched in the background, so typing or clicking then can reach it. The variables are read
+# by the game's engine, Waylith, not documented by RimWorld, and only tried on macOS: an update could change them.
+# WAYLITH_BACKEND=offscreen overrides the window system the game asks for with the engine's offscreen one: the game
+# draws as usual, with no window, and the Mac's keyboard and mouse never reach it, while the harness's own input and
+# screenshots still work. It would override -Headless too, so it is set only for offscreen, and -u keeps one set in the
+# caller's shell from reaching the game. WAYLITH_FATAL_ERROR_DIALOG=0 makes an engine error that ends the game print to
+# its output, instead of waiting in a dialog that comes to the front, as -NoCrashDialog does for a crash.
+display=${display:-offscreen}
+game_env=(-u WAYLITH_BACKEND WAYLITH_FATAL_ERROR_DIALOG=0)
+window_arg=()
+case "$display" in
+  offscreen) game_env+=(WAYLITH_BACKEND=offscreen) ;;
+  headless) window_arg=(-Headless) ;;
+esac
 
 # The mods given with --with-mod: each one's packageId, read from its About.xml, and the copy it gets in Mods. Any other
 # copy in Mods with the same packageId is moved aside for the run, as for Old Wounds and Harmony below.
@@ -374,8 +396,9 @@ if [ ${#to_park[@]} -gt 0 ]; then
   done
 fi
 
-# Before each launch: a 1280 x 800 window (1920 x 1200 for --preview), muted, still running when it isn't the front
-# window, no learning helper, and dev mode, as Less Rebuff's tests set them.
+# Before each launch: a screen of 1280 x 800 (1920 x 1200 for --preview), the window's size with --window and what
+# offscreen drawing and screenshots use, muted, still running when it isn't the front window, no learning helper, and
+# dev mode, as Less Rebuff's tests set them.
 write_prefs() {
   mkdir -p "$SAVEDATA/Config"
   touch "$SAVEDATA_MARK"
@@ -684,14 +707,15 @@ for config in "${configs[@]}"; do
     parent=$(builds_on "$scenario")
     set +e
     # -NoCrashDialog: a crash ends the game instead of waiting for someone to close a dialog. --foreground lets Ctrl-C
-    # reach the game.
+    # reach the game. env gives the game the environment chosen above and replaces itself with timeout, so both work as
+    # before.
     # For the benchmark, /usr/bin/time -l gives the game's peak memory, the largest resident set of the processes it
     # waits for.
     measure=()
     if [ -n "$perf_pairs" ]; then
       measure=(/usr/bin/time -l)
     fi
-    ${measure[@]+"${measure[@]}"} "$TIMEOUT_BIN" --foreground -k 10 "$TIMEOUT" "$GAME" ${start_arg[@]+"${start_arg[@]}"} -NoCrashDialog \
+    ${measure[@]+"${measure[@]}"} env "${game_env[@]}" "$TIMEOUT_BIN" --foreground -k 10 "$TIMEOUT" "$GAME" ${start_arg[@]+"${start_arg[@]}"} -NoCrashDialog \
       ${window_arg[@]+"${window_arg[@]}"} -savedatafolder="$SAVEDATA" -owtest="$scenario" -owtestrun="$run_id" \
       >"$RESULTS/stdout-$config-$scenario.txt" 2>&1
     game_status=$?
