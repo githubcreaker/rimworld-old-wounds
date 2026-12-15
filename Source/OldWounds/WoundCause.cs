@@ -163,44 +163,48 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// The events this cause recorded, for a copied wound that merges into another (<see cref="AddCopiedMerge"/>): its
-        /// own, unless it knows nothing of it (a wound from before the mod or one made with the pawn), and its merges.
+        /// Whether this cause knows when its own event happened: not for a wound from before the mod or one made with the
+        /// pawn, which came before anything recorded of the pawn, nor for one added hidden.
         /// </summary>
-        internal int RecordedEvents =>
-            (evidence == Evidence.BeforeMod || evidence == Evidence.PreExisting || evidence == Evidence.Hidden ? 0 : 1) + merges;
+        internal bool OwnRecorded => evidence != Evidence.BeforeMod && evidence != Evidence.PreExisting && evidence != Evidence.Hidden;
+
+        /// <summary>The events this cause recorded: its own, if it knows it, and its merges.</summary>
+        internal int RecordedEvents => (OwnRecorded ? 1 : 0) + merges;
 
         /// <summary>
-        /// A copy of another wound merged into this one, as when duplication merges wounds the original kept apart, such
-        /// as two burns on a part, one tended (Hediff_Injury.TryMergeWith, and Hediff.CopyFrom doesn't copy tending).
-        /// Unlike a new injury (<see cref="AddMerge"/>), the copy's cause may hold several events: all of them count, and
-        /// the latest of either wound's is the one shown.
+        /// The cause of two copied wounds that merge, as when duplication merges wounds the original kept apart, such as
+        /// two burns on a part, one tended (Hediff_Injury.TryMergeWith; Hediff.CopyFrom doesn't copy tending). Unlike a
+        /// new injury (<see cref="AddMerge"/>), each may hold several events, and the order the game copies them in, the
+        /// pawn's list, which another mod could reorder, says nothing of which came first. So by time: the earlier
+        /// wound's cause is the first, with one from before the mod or made with the pawn before anything recorded; all
+        /// the other's recorded events are its merges; and the latest of all their events is shown. Returns the cause
+        /// the merged wound keeps, one of the two.
         /// </summary>
-        internal void AddCopiedMerge(WoundCause copy)
+        internal static WoundCause CombineCopies(WoundCause kept, WoundCause copy)
         {
-            int events = copy.RecordedEvents;
+            WoundCause first = kept;
+            WoundCause other = copy;
+            if (copy.OwnRecorded ? kept.OwnRecorded && copy.tick < kept.tick : kept.OwnRecorded)
+            {
+                first = copy;
+                other = kept;
+            }
+            int events = other.RecordedEvents;
             if (events == 0)
             {
-                return;
+                return first;
             }
-            // The copy's latest event: its own merges come after it, so the latest of them unless it knows its own only.
-            WoundCause newest = copy.last;
-            bool ownCounts = copy.RecordedEvents > copy.merges;
-            if (ownCounts && (newest == null || copy.tick > newest.tick))
-            {
-                newest = copy;
-            }
-            if (newest == copy)
-            {
-                copy.merges = 0;
-                copy.last = null;
-            }
-            merges += events;
-            if (newest != null && (last == null || newest.tick >= last.tick))
-            {
-                last = newest;
-            }
-            cachedLanguage = null;
+            WoundCause newest = Later(first.last, Later(other.last, other.OwnRecorded ? other : null));
+            // Now one of the merges, if not dropped: as a merge, it holds none of its own.
+            other.merges = 0;
+            other.last = null;
+            first.merges += events;
+            first.last = newest;
+            first.cachedLanguage = null;
+            return first;
         }
+
+        private static WoundCause Later(WoundCause a, WoundCause b) => a == null ? b : b == null || b.tick <= a.tick ? a : b;
 
         internal void AddMerge(WoundCause cause)
         {

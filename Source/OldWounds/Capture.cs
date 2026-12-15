@@ -109,10 +109,19 @@ namespace OldWounds
                 {
                     return;
                 }
-                // A copy that merges, as duplication can merge wounds the original kept apart, brings all it recorded:
-                // its own event, unless it knows nothing of it, and its merges.
-                WoundCause latest = isCopy ? copiedCause : Record(pawn, hediff, dinfo, report: false);
-                if (latest == null || (isCopy ? latest.RecordedEvents == 0 : latest.evidence == Evidence.PreExisting || latest.evidence == Evidence.Hidden))
+                // A copy that merges, as duplication can merge wounds the original kept apart: the two histories are
+                // combined by time. A copy of a wound from before the mod has no cause, but is one all the same.
+                if (isCopy)
+                {
+                    WoundCause copy = copiedCause ?? WoundCause.BeforeModMarker();
+                    if (copy.evidence != Evidence.Hidden && (known || copy.RecordedEvents > 0))
+                    {
+                        WoundCauses.Set(receiver, WoundCause.CombineCopies(known ? first : WoundCause.BeforeModMarker(), copy));
+                    }
+                    return;
+                }
+                WoundCause latest = Record(pawn, hediff, dinfo, report: false);
+                if (latest == null || latest.evidence == Evidence.PreExisting || latest.evidence == Evidence.Hidden)
                 {
                     return;
                 }
@@ -123,14 +132,7 @@ namespace OldWounds
                     first = WoundCause.BeforeModMarker();
                     WoundCauses.Set(receiver, first);
                 }
-                if (isCopy)
-                {
-                    first.AddCopiedMerge(latest);
-                }
-                else
-                {
-                    first.AddMerge(latest);
-                }
+                first.AddMerge(latest);
                 return;
             }
             // Not in the list after the call: rejected, or removed at once, as the injury that destroyed a part is,

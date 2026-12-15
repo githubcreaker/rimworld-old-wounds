@@ -156,10 +156,12 @@ and a list view to read the result.
   isn't logged. A copy hidden on the new pawn when added gets only a hidden
   marker (4.6, item 2), whatever its original's cause. Wounds the original
   kept apart can merge on the copy: two burns on a part, one tended, as
-  `CopyFrom` doesn't copy tending. The merged copy then brings all it
-  recorded, not one event: its own, unless it knows nothing of it (from
-  before the mod, or made with the pawn), and its merges, the latest of
-  either wound's shown.
+  `CopyFrom` doesn't copy tending. The two histories then combine by time,
+  not by the order the game copies them in, the pawn's list, which another
+  mod could reorder: the earlier wound's cause is the first, with one from
+  before the mod, or made with the pawn, before anything recorded; every
+  event the other recorded is a merge, its own unless it knows nothing of it,
+  and its merges; and the latest of either wound's is shown.
 - Where: a place label, plus the tile and its layer when valid. Never the map
   the player happens to be viewing.
 - Who: an instigator snapshot (name, kind, faction at the time), and
@@ -683,6 +685,8 @@ reproduced these in the game. Each was checked against the build since.
 | A wound with no known place is dated at longitude 0 | **Fixed** (4.3): with no longitude, the line has no date, only how long ago and the age. Tested on a pawn taken off the map. |
 | The tests check less than they say | **Fixed:** the save check finds each test wound's node by its load ID and counts bytes, not characters, and the load compares every field a cause saves, the latest merged cause's included. The expiry check still drops the log entry by hand. |
 | The cause's save version isn't read | **Kept** until the format changes. |
+| A duplicated pawn's merged copies take the first cause from whichever the game copies first, so a mod that reorders the pawn's list reverses them (a later review) | **Fixed** (4.3): the histories combine by time, a wound from before the mod or made with the pawn first. Tested with a pawn's list reversed before duplication, and with a burn from before the mod copied second. |
+| The duplication and heat exposure tests put the game's clock back, so the colony was saved with wounds the game dates after its clock (a later review) | **Fixed**: the tests move the clock forward only. Checked: before the save and after the load, no test wound is dated after the clock; after the load and the reinstall, the duplicated pawn's copy of a wound from before the mod still shows how long the game has had it. |
 | A duplicated pawn's wounds kept apart on the original lose history when they merge on the copy, and a copy hidden on the new pawn gets its original's cause (a later review) | **Fixed** (4.3): a merged copy adds every event it recorded, with the latest of either wound's, and a copy hidden when added gets a hidden marker. Tested with burns kept apart by tending: one with a merge of its own, and one from before the mod with a recorded merge; and with a test injury class hidden on the copy only. |
 | A duplicated pawn's copied wounds are dated at the copy | **Fixed** (4.3): a postfix on `Hediff.CopyFrom` gives each copy a copy of the original's cause, applied when the copy is added. Tested with the game's duplication of a pawn with an attributed cut two days old, a merged burn, and a cut from before the mod, which stays without a cause. |
 | No performance benchmark | **Since measured:** section 4.8. |

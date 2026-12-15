@@ -1238,6 +1238,10 @@ namespace OWTest
 
         private void SaveColony(Map map)
         {
+            // The game saves its own <c>tickAdded</c>: one after the clock, as a test that put the clock back would leave, keeps a
+            // wound's "On record for" line from showing until the clock catches up.
+            List<string> ahead = DatedAfterClock();
+            Check(ahead.Count == 0, "no test wound is dated after the clock the colony is saved at", string.Join("; ", ahead));
             List<string> expected = Signatures(map);
             File.WriteAllLines(ExpectFile, expected);
             // Saved without this component, so that the loader without the mod can load the colony with no error about
@@ -1555,7 +1559,8 @@ namespace OWTest
                 temperature = oz.ComfortableTemperatureRange().max + 300f;
                 for (int k = 0; k < 7; k++)
                 {
-                    // Forward: a new game's clock is near 0. The burn is dated up to six minutes on, still "just now".
+                    // Forward: a new game's clock is near 0. The burn is dated up to six minutes on, still "just now". The
+                    // clock stays there: put back, it would be before the burn, which the game saves as added later.
                     ticks.SetValue(Find.TickManager, now + 60 * k);
                     if (oz.IsNestedHashIntervalTick(60, 420))
                     {
@@ -1572,7 +1577,6 @@ namespace OWTest
             }
             finally
             {
-                ticks.SetValue(Find.TickManager, now);
                 harmony.Unpatch(getter, HarmonyPatchType.Prefix, harmony.Id);
                 temperatureOf = null;
             }
@@ -1645,27 +1649,15 @@ namespace OWTest
             {
                 return;
             }
-            System.Reflection.FieldInfo ticks = AccessTools.Field(typeof(TickManager), "ticksGameInt");
-            int now = Find.TickManager.TicksGame;
-            Pawn copy;
-            string tip;
-            string oldTip;
-            Hediff cutCopy;
-            Hediff oldCopy;
-            try
-            {
-                ticks.SetValue(Find.TickManager, now + 2 * GenDate.TicksPerDay);
-                copy = Find.PawnDuplicator.Duplicate(ora);
-                cutCopy = copy.health.hediffSet.hediffs.FirstOrDefault(c => c.def == cut.def && c.Part == cut.Part);
-                tip = cutCopy != null ? Tip(cutCopy, copy) : "";
-                // The game added the copy at the duplication, which is how long it has had it.
-                oldCopy = copy.health.hediffSet.hediffs.FirstOrDefault(c => c.def == old.def && c.Part == old.Part);
-                oldTip = oldCopy != null ? Tip(oldCopy, copy) : "";
-            }
-            finally
-            {
-                ticks.SetValue(Find.TickManager, now);
-            }
+            // Two days on: a new game's clock is near 0. It stays there: put back, it would be before the copies, which the
+            // game saves as added at the duplication, and their "On record for" lines would wait for it to catch up.
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 2 * GenDate.TicksPerDay);
+            Pawn copy = Find.PawnDuplicator.Duplicate(ora);
+            Hediff cutCopy = copy.health.hediffSet.hediffs.FirstOrDefault(c => c.def == cut.def && c.Part == cut.Part);
+            string tip = cutCopy != null ? Tip(cutCopy, copy) : "";
+            // The game added the copy at the duplication, which is how long it has had it.
+            Hediff oldCopy = copy.health.hediffSet.hediffs.FirstOrDefault(c => c.def == old.def && c.Part == old.Part);
+            string oldTip = oldCopy != null ? Tip(oldCopy, copy) : "";
             GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(ora.Position, map, 3), map);
             Hediff Same(Hediff h) => copy.health.hediffSet.hediffs.FirstOrDefault(c => c.def == h.def && c.Part == h.Part);
             Hediff burnCopy = Same(burn);
@@ -1697,9 +1689,10 @@ namespace OWTest
 
         /// <summary>
         /// Burns the original keeps apart, as the game merges no tended injury, merge on the copy, as Hediff.CopyFrom
-        /// doesn't copy tending: the copy's burn keeps all that both recorded. Pip: Zed's burn, tended, then Ash's apart,
-        /// with Kim's merged into it. Tam: Zed's burn, tended, then one from before the mod apart, with Ash's merged into
-        /// it. The copies stay for the save.
+        /// doesn't copy tending: the copy's burn keeps all that both recorded, in the order it happened, whichever the game
+        /// copies first. Pip: Zed's burn, tended, then Ash's apart, with Kim's merged into it. Tam: Zed's burn, tended,
+        /// then one from before the mod apart, with Ash's merged into it. Rue: Zed's burn, tended, then Ash's an hour
+        /// later, with her list reversed, as another mod could. The copies stay for the save.
         /// </summary>
         private void DuplicateMergeChecks(Map map, Pawn zed)
         {
@@ -1746,9 +1739,39 @@ namespace OWTest
                 GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(tam.Position, map, 3), map);
                 List<Hediff> copied = BurnsOn(copy, arm);
                 string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
+                // Copied second, the burn from before the mod still came first: before anything the mod recorded.
+                Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Evidence == Evidence.BeforeMod && c.Merges == 2 && c.Last?.Attacker == "Ash"
+                    && tip.Contains("Cause: not recorded") && tip.Contains("Further damage recorded 2 times, most recently from Ash ("),
+                    "on Tam's copy the burn from before the mod comes first, though copied second, and Zed's and Ash's after it, Ash's the latest",
+                    string.Join("; ", copied.Select(Describe)) + "\n" + tip);
+            }
+
+            Pawn rue = MakeColonist("Rue", map);
+            arm = PartNamed(rue, "Arm");
+            zeds = Burn(rue, zed, arm);
+            zeds?.Tended(1f, 1f);
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
+            ashs = Burn(rue, ash, arm);
+            if (Check(zeds != null && ashs != null && BurnsOn(rue, arm).Count == 2 && Cause(ashs)?.Tick > Cause(zeds)?.Tick,
+                    "Rue has Zed's burn, tended, and Ash's an hour later apart from it", string.Join("; ", BurnsOn(rue, arm).Select(Describe))))
+            {
+                List<Hediff> list = rue.health.hediffSet.hediffs;
+                list.Reverse();
+                Pawn copy;
+                try
+                {
+                    copy = Find.PawnDuplicator.Duplicate(rue);
+                }
+                finally
+                {
+                    list.Reverse();
+                }
+                GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(rue.Position, map, 3), map);
+                List<Hediff> copied = BurnsOn(copy, arm);
+                string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
                 Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Attacker == "Zed" && c.Merges == 1 && c.Last?.Attacker == "Ash"
-                    && tip.Contains("Made worse since: Ash"),
-                    "on Tam's copy the burn from before the mod adds only what was recorded of it: Ash's, the latest",
+                    && tip.Contains("Cause: Zed") && tip.Contains("Made worse since: Ash"),
+                    "with Rue's list reversed, Ash's later burn is copied first, yet the copy's is Zed's, made worse since by Ash",
                     string.Join("; ", copied.Select(Describe)) + "\n" + tip);
             }
             Check(ActionContexts.Depth == 0, "no action frame is left open after the duplications");
@@ -2160,17 +2183,22 @@ namespace OWTest
                     live.showAge = false;
                     live.separator = " | ";
                     string tip = Tip(burn, cal);
-                    // Whole lines: a faction's name, as "The Savage Tigers", can hold "age ".
+                    // Whole lines: a faction's name, as "The Savage Tigers", can hold "age ". The time since is whatever the
+                    // clock, which earlier checks move on, makes it: both of the burn's are the same.
                     string[] lines = tip.Split('\n').Select(l => l.Trim()).ToArray();
-                    Check(lines.Count(l => l == "At " + place + " | just now") == 2 && !lines.Any(l => l.Contains(" · ")),
+                    string[] timeLines = lines.Where(l => l.StartsWith("At " + place + " | ", StringComparison.Ordinal)).ToArray();
+                    string since = timeLines.Length > 0 ? timeLines[0].Substring(("At " + place + " | ").Length) : "";
+                    // The color is on the time, as "2 days, 1 hour", not on "ago".
+                    string timed = Timed(since.EndsWith(" ago", StringComparison.Ordinal) ? since.Substring(0, since.Length - 4) : since);
+                    Check(timeLines.Length == 2 && timeLines[1] == timeLines[0] && Regex.IsMatch(since, "^(just now|.+ ago)$") && !lines.Any(l => l.Contains(" · ")),
                         "with the settings changed, both of the merged burn's time lines follow them at once", tip);
                     live.Reset();
                     string raw = burn.GetTooltip(cal, false);
-                    Check(CountOf(raw, Timed("just now")) == 2 && raw.Contains("Cause: " + Named("Vex") + " (") && raw.Contains(": " + Named("Zed") + " ("),
+                    Check(since.Length > 0 && CountOf(raw, timed) == 2 && raw.Contains("Cause: " + Named("Vex") + " (") && raw.Contains(": " + Named("Zed") + " ("),
                         "as the mod ships, both of the burn's attackers are in the color for names and both of its times in the color for times", raw);
                     live.highlightNames = live.highlightTime = false;
                     string plain = burn.GetTooltip(cal, false);
-                    Check(!plain.Contains(Named("Vex")) && !plain.Contains(Named("Zed")) && !plain.Contains(Timed("just now")) && Strip(plain) == Strip(raw),
+                    Check(!plain.Contains(Named("Vex")) && !plain.Contains(Named("Zed")) && !plain.Contains(timed) && Strip(plain) == Strip(raw),
                         "with highlighting off, the same tooltip has neither color, and reads the same", plain);
                     live.showTime = live.showAge = live.showPlace = false;
                     tip = Tip(burn, cal);
@@ -2549,6 +2577,9 @@ namespace OWTest
             Hediff merged = cal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && Cause(h)?.Merges == 1);
             tip = merged != null ? Tip(merged, cal) : "";
             Check(tip.Contains("Made worse since: Zed ("), "Cal's merged burn still shows Zed as the latest", tip);
+            List<string> ahead = DatedAfterClock();
+            Check(ahead.Count == 0, "no test wound is dated after the loaded clock", string.Join("; ", ahead));
+            OraFallbackCheck(map);
             NewWoundCheck(map);
         }
 
@@ -2570,7 +2601,31 @@ namespace OWTest
             string sentence = gunshot != null ? Strip(gunshot.combatLogText) : null;
             tip = gunshot != null ? Tip(gunshot, dee) : "";
             Check(gunshot != null && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence), "Dee's gunshot still shows the game's sentence, once", tip);
+            OraFallbackCheck(map);
             NewWoundCheck(map);
+        }
+
+        /// <summary>The test pawns' conditions the game, or a recorded cause or merge, dates after the clock.</summary>
+        private static List<string> DatedAfterClock()
+        {
+            int now = Find.TickManager.TicksGame;
+            return PawnsFinder.AllMapsWorldAndTemporary_AliveOrDead.Where(p => (p.Name as NameTriple)?.Last == LastName)
+                .SelectMany(p => p.health.hediffSet.hediffs.Where(h => h.tickAdded > now || (Cause(h) is WoundCause c && (c.Tick > now || c.Last?.Tick > now)))
+                    .Select(h => p.LabelShort + ": " + Describe(h) + " tickAdded=" + h.tickAdded))
+                .ToList();
+        }
+
+        /// <summary>
+        /// Ora and her copy, made two days later, both still show how long the game has had the cut from before the mod,
+        /// after a load: the copy's <c>tickAdded</c> is the duplication.
+        /// </summary>
+        private void OraFallbackCheck(Map map)
+        {
+            List<Pawn> oras = TestPawns(map).Where(p => ((NameTriple)p.Name).Nick == "Ora").ToList();
+            List<string> tips = oras.Select(p => p.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part?.def.defName == "Torso") is Hediff h
+                ? Tip(h, p) : "no cut on the torso").ToList();
+            Check(oras.Count == 2 && tips.All(t => t.Contains("Cause: not recorded") && t.Contains("On record for ")),
+                "Ora and her copy still show how long the game has had the cut from before the mod", oras.Count + " Oras: " + string.Join(" | ", tips));
         }
 
         /// <summary>After a load, a new wound is recorded as before.</summary>
