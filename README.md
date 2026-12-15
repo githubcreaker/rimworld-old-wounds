@@ -31,7 +31,7 @@ That cause line is the mod's own record. Most combat wounds also get a sentence 
 
 A cause lasts as long as its wound. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it. A pawn duplicated by Anomaly's obelisk keeps each wound's cause and date on the copy too. Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see when it struck is "an unseen attacker", with nothing more about it.
 
-Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, is recorded under that, with its date: "Further damage: extreme heat", or "Further damage recorded 3 times, most recently from extreme heat".
+Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, is recorded under that, with its date: "Further damage: extreme heat", or "Further damage recorded 3 times, the last: extreme heat".
 
 Some conditions that aren't wounds get a battle log sentence from the game too: a psychic shock from a psychic shock lance, and sand, dirt, mud, gravel or water kicked into the eyes in a melee fight. They get the same as a wound from before the mod: the game's sentence, still shown once the fight leaves the battle log, and how long the pawn has had them. Old Wounds records nothing for them, so they add nothing to the save. A condition the game gives no sentence gets nothing, such as toxic buildup from a venomous bite. Nor does a condition of a kind that can be hidden, as another mod's hidden infection: it may have been hidden when the sentence was written.
 
@@ -43,7 +43,7 @@ In Options > Mod options > Old Wounds, choose how the line under the cause reads
 - **How it gives the time:** the date with the time since, as above; the time since with the date in brackets; the date only; or the time since only. A wound less than an hour old was hurt "just now". A wound a pawn gets while the game puts it on no tile of the planet has no date, as the date depends on where on the planet it happened: the time since still shows.
 - **How precisely it gives the time since:** two units, as "1 year, 2 quadrums"; the largest only, as "1 year"; or a decimal, as "1.6 years", as the game writes times elsewhere. The decimal has no quadrums: under a year it counts days, as "30 days" or "3.2 days".
 - **What goes between the parts:** " · " in English, or anything you type.
-- **Highlight names:** the names in a cause, such as the attacker's or the doctor's, in the game's color for names, as in its own cause line. An attacker or doctor without a name, such as "a warg" or a mech's "a paramedic", isn't highlighted.
+- **Highlight names:** the names in a cause, such as the attacker's or the doctor's, in the game's color for names, as in its own cause line. An attacker or doctor without a name, such as "a warg", or with only the number the game gives a colony's animals and mechs, such as "Polar bear 12", isn't highlighted.
 - **Highlight the time since:** how long ago, "just now" included, in the game's color for times. The date isn't highlighted, as the game doesn't highlight dates.
 
 A preview shows the line on example wounds as you change it, under an example cause. The settings change only how the tooltip reads: each wound keeps its date and times as numbers and its names as plain text, so a change applies at once to every wound, including those recorded before it. They're kept in RimWorld's own settings folder, not in saves. The line of a wound from before the mod was added says how long the game has had it, if the settings show the time since.
@@ -62,7 +62,7 @@ RimWorld 1.7 runs on the Waylith engine and .NET 10. With the .NET 10 SDK or lat
 dotnet build Source/OldWounds -c Release
 ```
 
-That writes `Old Wounds/1.7/Assemblies/OldWounds.dll`. Pass `-p:RimWorldInstallDir="/path/to/RimWorld"` or `-p:RimWorldManagedDir="/path/to/folder"` for the game elsewhere, and `-p:HarmonyAssembly="/path/to/0Harmony.dll"` for Harmony. Only a Release build writes the mod's DLL; any other build goes to `Source/OldWounds/bin/`.
+That writes `Old Wounds/1.7/Assemblies/OldWounds.dll`. Pass `-p:RimWorldInstallDir="/path/to/RimWorld"` or `-p:RimWorldManagedDir="/path/to/folder"` for the game elsewhere, and `-p:HarmonyAssembly="/path/to/0Harmony.dll"` for Harmony outside the Workshop folder of the game's Steam library. Only a Release build writes the mod's DLL; any other build goes to `Source/OldWounds/bin/`.
 
 To copy the mod into RimWorld's `Mods` folder, ready to test in the game or to upload:
 

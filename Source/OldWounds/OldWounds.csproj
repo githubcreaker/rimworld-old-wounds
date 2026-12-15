@@ -16,8 +16,6 @@
     <Deterministic>true</Deterministic>
     <!-- Without this the version string ends in the current git commit, so each commit would change the committed DLL. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-    <DebugType>none</DebugType>
-    <DebugSymbols>false</DebugSymbols>
 
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
@@ -31,6 +29,9 @@
   -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <OutputPath>../../Old Wounds/1.7/Assemblies/</OutputPath>
+    <!-- No symbols beside the committed DLL; a Debug build keeps them, in bin/Debug/, for a debugger. -->
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
   <!-- The in-game test harness (Tests/InGame) reads the causes the mod keeps, which other code can't. -->
@@ -81,11 +82,13 @@
 
   <!--
     Harmony's 0Harmony.dll, from the Harmony mod's Workshop copy. The mod needs Harmony (About.xml lists it as a
-    dependency) and doesn't ship it: the Harmony mod provides it.
+    dependency) and doesn't ship it: the Harmony mod provides it. Steam keeps a game's Workshop content in the library
+    the game is installed in, so it is found from the install folder (see RimWorldInstallDir), on every system. A
+    relative install folder is from this folder, as for the game's DLLs.
     Override with: dotnet build -p:HarmonyAssembly="/path/to/0Harmony.dll"
   -->
-  <PropertyGroup Condition="'$(HarmonyAssembly)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
-    <HarmonyAssembly>$(HOME)/Library/Application Support/Steam/steamapps/workshop/content/294100/2009463077/1.7/Assemblies/0Harmony.dll</HarmonyAssembly>
+  <PropertyGroup Condition="'$(HarmonyAssembly)' == '' And '$(_RimWorldInstall)' != ''">
+    <HarmonyAssembly>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(_RimWorldInstall)../../workshop/content/294100/2009463077/1.7/Assemblies/0Harmony.dll'))</HarmonyAssembly>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="0Harmony">
@@ -110,7 +113,7 @@
     The Mods folder is the one in RimWorld's install folder (see RimWorldInstallDir); or pass -p:RimWorldModsDir="/path/to/Mods".
     Pass -p:RimWorldModFolderName=Name for another folder in Mods. Because the mirror deletes files, the deploy stops
     before it copies or deletes anything unless that folder is the mod's own (see below), and is a real folder holding
-    no links. Tests/Deploy/run.sh checks this.
+    no links.
     After the first upload, RimWorld writes About/PublishedFileId.txt into that copy; the next deploy copies it back here,
     to be committed, so that later uploads update the same Workshop item.
   -->

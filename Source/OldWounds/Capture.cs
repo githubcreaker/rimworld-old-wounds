@@ -110,11 +110,13 @@ namespace OldWounds
                     return;
                 }
                 // A copy that merges, as duplication can merge wounds the original kept apart: the two histories are
-                // combined by time. A copy of a wound from before the mod has no cause, but is one all the same.
+                // combined by time. A copy of a wound from before the mod has no cause, but is one all the same. Into a
+                // wound with no cause, only a copy that knows more: one with events, or one the pawn was made with, which
+                // comes first whichever the game copies first.
                 if (isCopy)
                 {
                     WoundCause copy = copiedCause ?? WoundCause.BeforeModMarker();
-                    if (copy.evidence != Evidence.Hidden && (known || copy.RecordedEvents > 0))
+                    if (copy.evidence != Evidence.Hidden && (known || copy.evidence == Evidence.PreExisting || copy.RecordedEvents > 0))
                     {
                         WoundCauses.Set(receiver, WoundCause.CombineCopies(known ? first : WoundCause.BeforeModMarker(), copy));
                     }
@@ -288,6 +290,12 @@ namespace OldWounds
         }
 
         /// <summary>
+        /// Whether the damage names who or what dealt it: an attacker, a weapon, or a hediff that is one, as an implanted
+        /// claw. Damage that names none is anonymous, and an exposure frame may claim it (ActionContexts).
+        /// </summary>
+        internal static bool NamesAttacker(DamageInfo dinfo) => dinfo.Instigator != null || dinfo.Weapon != null || dinfo.WeaponLinkedHediff != null;
+
+        /// <summary>
         /// Who or what dealt the damage, and with what. False when the damage names neither an attacker nor a weapon.
         /// </summary>
         private static bool Attribute(WoundCause cause, DamageInfo dinfo)
@@ -307,13 +315,20 @@ namespace OldWounds
             if (dinfo.WeaponLinkedHediff != null)
             {
                 // A weapon that is part of the attacker, such as an implanted claw.
+                cause.bodyWeaponHediff = dinfo.WeaponLinkedHediff.defName;
                 cause.bodyWeapon = dinfo.WeaponLinkedHediff.label;
                 weapon = null;
             }
             else if (weapon != null && instigator != null && weapon == instigator.def)
             {
-                // A natural attack: the game gives the attacker's own race as the weapon. What it hit with is the tool.
-                cause.bodyWeapon = dinfo.Tool?.labelNoLocation ?? dinfo.Tool?.label ?? dinfo.WeaponBodyPartGroup?.LabelShort;
+                // A natural attack: the game gives the attacker's own race as the weapon. What it hit with is the tool, as
+                // the game labels the wound: its label is text, there as here; without one, the body part group, a def.
+                cause.bodyWeapon = dinfo.Tool?.labelNoLocation ?? dinfo.Tool?.label;
+                if (cause.bodyWeapon.NullOrEmpty() && dinfo.WeaponBodyPartGroup != null)
+                {
+                    cause.bodyWeaponGroup = dinfo.WeaponBodyPartGroup.defName;
+                    cause.bodyWeapon = dinfo.WeaponBodyPartGroup.LabelShort;
+                }
                 weapon = null;
             }
             if (weapon != null)
@@ -325,7 +340,7 @@ namespace OldWounds
                     cause.quality = Quality(instigator, weapon, dinfo);
                 }
             }
-            return instigator != null || weapon != null;
+            return NamesAttacker(dinfo);
         }
 
         /// <summary>
@@ -348,13 +363,15 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// A pawn as a cause names it: by its name, if it has one that isn't a number, or as what it is, "a warg" or "a
-        /// paramedic", for an animal or a mech no one has named.
+        /// A pawn as a cause names it: by its name; by the number the game gives a colony's animals and mechs, "Polar bear
+        /// 12" or "Paramedic 1", as its battle log does, which tells one of many apart, though it is no name; or, with
+        /// neither, as what it is, "a warg". Only a name that isn't a number is <paramref name="named"/>, shown in the
+        /// color for names.
         /// </summary>
         private static string Who(Pawn pawn, out bool named)
         {
             named = pawn.Name != null && !pawn.Name.Numerical;
-            return named ? pawn.LabelShortCap
+            return pawn.Name != null ? pawn.LabelShortCap
                 : Find.ActiveLanguageWorker.WithIndefiniteArticle(pawn.KindLabel.NullOrEmpty() ? pawn.LabelNoCount : pawn.KindLabel);
         }
 

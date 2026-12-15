@@ -24,6 +24,7 @@
 [Vv]acskin
 [Ww]args?
 Andreas
+Bea('s)?
 DLCs?
 DLLs
 Fluffy's
@@ -47,3 +48,4 @@ Uma('s)?
 URLs
 Vex('s)?
 Waylith
+Yan('s)?

@@ -49,19 +49,41 @@ namespace OldWounds
             evidence = Evidence.Observed, attackerNamed = true, weaponDef = "Gun_AssaultRifle", quality = (int)QualityCategory.Good,
         };
 
-        /// <summary>For the tests: the space the last draw had, and the height it used of it.</summary>
+        /// <summary>
+        /// For the tests: the space the last draw had, the height its contents took, and whether they scrolled, as they do
+        /// where they don't fit: at a large UI scale, or in a translation that takes more lines.
+        /// </summary>
         internal static Vector2 LastSize { get; private set; }
 
         internal static float LastHeight { get; private set; }
 
-        /// <summary>Draws the page; returns the height it used.</summary>
+        internal static bool LastScrolls { get; private set; }
+
+        /// <summary>For the tests: where the reset button was drawn, scrolled as the page was, in the windows' coordinates.</summary>
+        internal static Rect LastResetOnScreen { get; private set; }
+
+        /// <summary>Where the page is scrolled to.</summary>
+        internal static Vector2 Scroll;
+
+        // The height the contents took the draw before: the view needs it before they are drawn.
+        private static float contentHeight;
+
+        /// <summary>
+        /// Draws the page, in a view that scrolls where it doesn't fit, sized from the height of the draw before; returns
+        /// the height its contents took. Control positions are from the contents' corner, the page's when not scrolled.
+        /// </summary>
         internal static float Draw(Rect inRect, OldWoundsSettings settings)
         {
             LastControls.Clear();
             LastPreview.Clear();
             LastSize = inRect.size;
-            Listing_Standard listing = new Listing_Standard();
-            listing.Begin(inRect);
+            LastScrolls = contentHeight > inRect.height;
+            Rect view = new Rect(0f, 0f, inRect.width - (LastScrolls ? GenUI.ScrollBarWidth : 0f), Mathf.Max(contentHeight, inRect.height));
+            Widgets.BeginScrollView(inRect, ref Scroll, view);
+            // One column: a listing that runs out of height otherwise goes on in a second, to the right, where the page
+            // cuts it off, and reports only the first's height.
+            Listing_Standard listing = new Listing_Standard { maxOneColumn = true };
+            listing.Begin(view);
             listing.Label("OldWounds.Settings.Intro".Translate());
             listing.GapLine();
 
@@ -89,6 +111,7 @@ namespace OldWounds
             Rect reset = listing.GetRect(ButtonHeight);
             reset.width = Mathf.Min(reset.width, 220f);
             LastControls["reset"] = reset;
+            LastResetOnScreen = UI.GUIToScreenRect(reset);
             if (Button(reset, "OldWounds.Settings.Reset".Translate(), !settings.IsDefault))
             {
                 settings.Reset();
@@ -96,8 +119,9 @@ namespace OldWounds
                 GUI.FocusControl(null);
             }
 
-            LastHeight = listing.CurHeight;
+            LastHeight = contentHeight = listing.CurHeight;
             listing.End();
+            Widgets.EndScrollView();
             return LastHeight;
         }
 
@@ -183,14 +207,20 @@ namespace OldWounds
             TooltipHandler.TipRegion(reset, "OldWounds.Settings.SeparatorDefaultTip".Translate());
         }
 
-        /// <summary>A switch in the labels' column, dimmed and not taking clicks when it would change nothing shown.</summary>
+        /// <summary>
+        /// A switch in the labels' column, dimmed and not taking clicks when it would change nothing shown. Nothing is to
+        /// its right, so a label too long for the column, as in a translation, takes more of the row, on one line.
+        /// </summary>
         private static void Switch(Rect row, string name, ref bool value, bool enabled)
         {
             Widgets.DrawHighlightIfMouseover(row);
-            Rect check = new Rect(row.x + LabelX, row.y, LabelWidth, row.height);
-            LastControls[name] = check;
             string key = "OldWounds.Settings." + char.ToUpperInvariant(name[0]) + name.Substring(1);
-            Widgets.CheckboxLabeled(check, key.Translate(), ref value, disabled: !enabled);
+            string label = key.Translate();
+            // As CheckboxLabeled sizes the label, beside the box, and its own gap when it fits the label.
+            float width = Mathf.Min(row.width - LabelX, Mathf.Max(LabelWidth, Text.CalcSize(label).x + 24f + 10f));
+            Rect check = new Rect(row.x + LabelX, row.y, width, row.height);
+            LastControls[name] = check;
+            Widgets.CheckboxLabeled(check, label, ref value, disabled: !enabled);
             TooltipHandler.TipRegion(check, (key + "Tip").Translate());
         }
 
@@ -202,6 +232,8 @@ namespace OldWounds
             PawnKindDef kind = DefDatabase<PawnKindDef>.GetNamedSilentFail("Mercenary_Gunner");
             string faction = "OldWounds.Settings.SampleFaction".Translate().RawText;
             SampleCause.attackerDetails = kind != null ? kind.label + ", " + faction : faction;
+            // The game's own label for the rifle, or this, where a mod has removed it.
+            SampleCause.weaponLabel = "OldWounds.Settings.SampleWeapon".Translate().RawText;
             return "Cause".Translate().RawText + ": " + CauseText.Description(SampleCause, null);
         }
 

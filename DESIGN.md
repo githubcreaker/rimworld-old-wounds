@@ -159,18 +159,23 @@ and a list view to read the result.
   `CopyFrom` doesn't copy tending. The two histories then combine by time,
   not by the order the game copies them in, the pawn's list, which another
   mod could reorder: the earlier wound's cause is the first, with one from
-  before the mod, or made with the pawn, before anything recorded; every
-  event the other recorded is a merge, its own unless it knows nothing of it,
-  and its merges; and the latest of either wound's is shown.
+  before the mod, or made with the pawn, before anything recorded, and of
+  those two the one made with the pawn, which is recorded only as the pawn
+  is made with the mod there, before any wound with no cause; every event
+  the other recorded is a merge, its own unless it knows nothing of it, and
+  its merges; and the latest of either wound's is shown.
 - Where: a place label, plus the tile and its layer when valid. Never the map
   the player happens to be viewing.
 - Who: an instigator snapshot (name, kind, faction at the time), and
-  whether what it records is a name ("Vex") or what it was ("a warg"). The
-  instigator may be a pawn, an animal, a turret or a trap, with or without a
-  faction. An attacker hidden from the player is "an unseen attacker", with
-  no identity (section 4.6). A doctor is recorded the same way, name or
-  not: with Biotech a mech can operate, and one no one has named, which the
-  game only numbers ("Paramedic 1"), is "a paramedic".
+  whether what it records is a name ("Vex") or not. A pawn with no name is
+  what it was ("a warg"). The game numbers a colony's animals and mechs
+  ("Polar bear 12"), which is no name, but tells one of many apart, so it is
+  kept as the battle log has it, with the faction and without the kind,
+  which it says. The instigator may be a pawn, an animal, a turret or a trap,
+  with or without a faction. An attacker hidden from the player is "an
+  unseen attacker", with no identity (section 4.6). A doctor is recorded
+  the same way, name or not: with Biotech a mech can operate, and one no
+  one has named reads as its number ("Paramedic 1").
 - With what: weapon def name, with its quality only when known: from the
   `DamageInfo` unless it says Normal, which it says when nothing set it (a
   bullet's extra damage doesn't), else from the weapon in the attacker's
@@ -181,7 +186,16 @@ and a list view to read the result.
 - For merged injuries: the first cause, the most recent one and a count.
 
 Def names are saved as strings with fallback labels, so removed content
-still displays. There are no hard references to pawns, defs, world objects or
+still displays. A weapon with neither a loaded def nor a saved label is left
+out, rather than shown as its quality alone. The settings preview's example
+weapon, the game's assault rifle, falls back to a label in the language file
+where a mod removes it. A weapon that is part of the attacker is saved the
+same way: an implant, such as a power claw, by its hediff def, and a body
+part group used with no tool by its def, each with its label, so after a
+change of the game's language the weapon reads in the new one, and is still
+recognized in the game's own label for the wound, which follows the language
+too. A tool's label, such as teeth, is saved as text, as the game itself
+saves it. There are no hard references to pawns, defs, world objects or
 log entries.
 
 ### 4.4 Capture and storage
@@ -264,7 +278,7 @@ ritual inside a job) wins over a broad outer one (a bill).
 | Damage with an instigator | `DamageInfo` | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from `Recipe_Surgery.CheckSurgeryFail`'s return value, not from re-running anything. | contextual |
 | Generated pawn | `PawnGenerator.IsBeingGenerated(pawn)`; also `AgeInjuryUtility`'s peg leg | pre-existing, date unknown |
-| Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
+| Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. A frame applies only to damage with no attacker and no weapon, neither a thing nor a hediff such as an implanted claw, as each giver deals, and to the parts it destroys, which carry that damage: a hit another mod deals there names its attacker, and a wound added with no damage isn't the exposure's. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
 | Rituals | `JobDriver_Blind.Blind` and `JobDriver_Scarify.Scarify`, which run inside a toil: the doer comes from the executing job driver. If the job can't be matched, the performer is unknown. | contextual |
 | Found wounded | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
 | Disease part loss | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
@@ -329,7 +343,12 @@ ritual inside a job) wins over a broad outer one (a bill).
    its owner was downed says what downed them on a line of its own: "Downed
    by: Vex (pirate gunner, Red Fang Band), with revolver (good)". The lines
    put names and labels in as they are, where the game's formatting would
-   capitalize what follows a colon ("Further damage: Extreme heat"). The
+   capitalize what follows a colon ("Further damage: Extreme heat"). A
+   placeholder with more, as a translation may need, such as
+   `{COUNT_numCase ? … }` for a language's plural forms or
+   `{CAUSE_indefinite}`, is resolved by the game's own rule for that one
+   placeholder, still with nothing capitalized, and the language's finishing
+   touches apply to the whole line. The
    display also reads vanilla's fields at draw time, so values set after the
    addition (a metalhorror's emergence fills the source fields after the
    damage returns) still show. It never parses translated text and never
@@ -361,7 +380,7 @@ ritual inside a job) wins over a broad outer one (a bill).
    Names: a named attacker or doctor and the patient of a pre-existing
    wound in vanilla's name color, and vanilla's battle log sentence with
    the colors vanilla gave its names; an attacker or doctor without a name,
-   "a warg" or "a paramedic", stays gray, which is why a cause records
+   "a warg" or "Paramedic 1", stays gray, which is why a cause records
    whether each is a name. A cause saved before it recorded the doctor's
    counts its doctor as named, as all were taken to be then. The time since: the period, or "just now", in vanilla's color
    for times, which vanilla gives periods but not dates. Text is put
@@ -385,6 +404,13 @@ ritual inside a job) wins over a broad outer one (a bill).
    a pawn hurt off any map, would leave a template's separator dangling,
    unless it had a syntax for optional parts. And a mistyped token would
    break the tooltip, while a list of parts can't be set wrong.
+
+   Where the page doesn't fit its window, as at a large UI scale or in a
+   translation that takes more lines, it scrolls, in one column: the
+   game's listing would otherwise go on in a second column, to the right,
+   where the window cuts it off. A switch's label longer than the labels'
+   column, as a translation's may be, takes more of its row, which has
+   nothing else on it, and stays on one line.
 
 Compact Hediffs calls `Hediff.GetTooltip` per hediff, so the block shows
 there too. Nice Health Tab is unverified.
@@ -455,9 +481,10 @@ vanilla's fields at draw time:
 - Otherwise "not recorded". A later injury merged into such a wound gives it a
   cause that records only what merges from then on (`Evidence.BeforeMod`). The
   wound itself still falls back as above, and the merges read "Further damage:
-  extreme heat", or "Further damage recorded 3 times, most recently from
-  extreme heat": "made worse since" would have no since, and the count is only
-  of what the mod saw.
+  extreme heat", or "Further damage recorded 3 times, the last: extreme heat":
+  "made worse since" would have no since, and the count is only of what the
+  mod saw. As in the other merge lines, the latest follows a colon, which reads
+  right whatever it is: "not recorded (burn)", or "operation by Mara: …".
 - `lastInjury == SurgicalCut` supports "surgical cut" at most. Blinding,
   prosthetic bookkeeping, failed operations and amputations all produce it.
 
@@ -671,6 +698,8 @@ reproduced these in the game. Each was checked against the build since.
 | A later hit merging into a wound from before the mod is lost | **Fixed** (4.7): the wound gets a cause that records only the hits since, "Further damage: extreme heat", under "On record for" and the game's sentence where it has one. Tested with and without a sentence. |
 | A Deathless pawn's missing brain reads as a direct hit | **Fixed** (4.4, context table): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. It names no gene, as a hediff that prevents death does the same. Tested with a deathless raider (Biotech). |
 | "Who shot my leg off?" doubles the tooltip | **Known**, phase 3. Section 4.8 described coexistence as built; it now says it isn't, and the README asks players to use one of the two. |
+| After a change of the game's language, an implant weapon or a body part group used with no tool is named twice, once in the old language: only its label was saved, and the game's own wound label follows the language (a later review) | **Fixed** (4.3): their defs are saved too, labeled and compared by def; a tool's label stays text, as the game keeps it, so it still matches. Tested on Dan's wounds from Zed's power claw and teeth, the labels changed as a new language would. |
+| An exposure frame claims any wound on its pawn, as a hit with an attacker that another mod deals during the exposure (a later review) | **Fixed** (4.4, action contexts): an exposure frame applies only to damage with no attacker and no weapon, not limited further by damage type, which a mod may change. Tested with Zed's cut, and a cut added with no damage, inside Oz's heat. |
 | Another mod's skipping prefix pops an outer frame | **Fixed** (4.4, action contexts). Tested with a skipping prefix on the heat check inside an operation. |
 | A later merged injury's weapon is left out | **Fixed** (4.5). Tested with three later burns: another weapon, a weapon with no attacker, and the label's own. |
 | A renamed pawn's pre-existing wound keeps the old name | **Fixed** (4.5). Tested within one tick. |
@@ -688,7 +717,22 @@ reproduced these in the game. Each was checked against the build since.
 | A wound with no known place is dated at longitude 0 | **Fixed** (4.3): with no longitude, the line has no date, only how long ago and the age. Tested on a pawn taken off the map. |
 | The tests check less than they say | **Fixed:** the save check finds each test wound's node by its load ID and counts bytes, not characters, and the load compares every field a cause saves, the latest merged cause's included. The expiry check still drops the log entry by hand. |
 | The cause's save version isn't read | **Kept** until the format changes. |
-| A mech that operates, which with Biotech a Paramedic can, is shown by its label in the color for names, as if a person's name (a later review) | **Fixed** (4.3, 4.5): a cause records whether its doctor is a name, as for an attacker, and a doctor no one has named reads "a paramedic". The game numbers a colony's unnamed mechs, "Paramedic 1", which, as for animals, is no name. Tested in the Biotech configurations with a Paramedic's failed operations, before and after it is renamed. |
+| Into a merged copy's wound with no cause, from before the mod, a copy the pawn was made with merges only if it brings events, so with no events the result depends again on which the game copies first (a later review) | **Fixed** (4.3): a copy the pawn was made with always merges into a wound with no cause, and comes first. Tested with a second pair of burns on Bea's leg, with nothing merged into the one from before the mod. |
+| Damage that names only a hediff as its weapon, as an implanted claw with no attacker, which no vanilla damage is, counts as naming no one: it isn't attributed, and an exposure frame may claim it (a later review) | **Fixed** (4.4): one test of whether damage names who or what dealt it serves both, and counts such a hediff. Tested with a power claw's scratch with no attacker inside Oz's heat. |
+| The test of the language file's keys leaves out the settings preview's example weapon (a later review) | **Fixed.** |
+| Harmony's DLL is found from a relative install folder against the shell's working folder, while the game's DLLs are found from the project's (a later review) | **Fixed:** from the project's folder too. Checked with a relative install folder from three working folders, and built from one. |
+| The settings page doesn't scroll, so where it doesn't fit its window, as at a large UI scale or in a longer translation, Reset is cut off (a later review) | **Fixed** (4.5): the page scrolls, in one column. The game's listing had gone on in a second column, to the right, where the window cut it off. Tested in a window too short for the page: it scrolls, and Reset, below the window, shows once scrolled to. |
+| The highlight switches' labels have only the labels' column, though nothing is to their right, so a longer translation would wrap and be cut off (a later review) | **Fixed** (4.5): a label too long for the column takes more of its row, on one line. Tested with a long label put in for the check. |
+| The build finds Harmony only on macOS, a Debug build has no debug symbols, and a comment names a deploy test that doesn't exist (a later review) | **Fixed:** Harmony's DLL is found from the game's install folder, in the Workshop folder of the same Steam library, on every system (only macOS is tested); a Debug build writes its symbols, in `bin/Debug/`, and a Release build still none; the comment no longer names the test. |
+| The tests' README says frostbite, heat and vacuum burns and cured scars aren't tested, though they are, and no test reads a kept battle log sentence with names not highlighted (a later review) | **Fixed:** the note is gone, and the check is added. |
+| Translations can't use the game's grammar on a placeholder, such as `{COUNT_numCase ? … }` for plural forms or `{CAUSE_indefinite}`: the text fills placeholders itself and would leave these in the tooltip as they are (a later review) | **Fixed** (4.5): a placeholder with a sub-symbol is resolved by the game's own rule for it, one placeholder at a time, so nothing is capitalized and nothing put in is read again; one the game can't resolve is logged once. Tested with keyed strings added for the check, using `{COUNT_multiple ? … }` and `{CAUSE_indefinite}`, as English has no plural forms beyond the two. |
+| A name holding a later placeholder of its text, as a doctor named "{OPERATION}", has that placeholder filled in inside it (a later review) | **Fixed**: a text's placeholders are filled in one pass, as the game's own formatting does, so what is put in is never read again; a placeholder with nothing to fill it stays. Tested with a doctor named "{OPERATION}", an attacker named "{DETAILS}" and a faction named "{WEAPON} Union". |
+| A weapon quality the game can't label, as one a removed mod added, makes the game's label throw, and the wound loses its whole block (a later review) | **Fixed**: such a quality is left out, the weapon shown without it, and a mod that labels its own qualities still has them labeled. Tested on a cut whose cause has a quality past legendary: the cause shows, and nothing is logged. |
+| On a wound from before the mod, "most recently from" reads badly before a cause that isn't a noun, as "not recorded (burn)" (a later review) | **Fixed** (4.7): "Further damage recorded 3 times, the last: …", as the other merge lines read. |
+| A weapon with no loaded def and no saved label reads as its quality alone, "with (good)", as the settings preview's example would where a mod removes the game's assault rifle (a later review) | **Fixed** (4.3): such a weapon is left out, and the preview's example has a label of its own in the language file, used where the rifle is gone. Tested on causes naming a def that doesn't exist, with a label and without, and on the preview's example pointed at it. |
+| A colony's animal or mech, which the game numbers, "Polar bear 12", is recorded as an attacker or doctor only as what it was, "a polar bear", which can't tell one of many apart, though the battle log and the patient's text keep the number (a later review) | **Fixed** (4.3): the number is kept, not in the color for names, with the faction and without the kind; a cause recorded before keeps what it has. Tested with a scratch from the colony's numbered rat, and in the Biotech configurations with an unnamed Paramedic's failed operation. |
+| A mech that operates, which with Biotech a Paramedic can, is shown by its label in the color for names, as if a person's name (a later review) | **Fixed** (4.3, 4.5): a cause records whether its doctor is a name, as for an attacker, and a doctor no one has named isn't in that color. The game numbers a colony's unnamed mechs, "Paramedic 1", which, as for animals, is no name. Tested in the Biotech configurations with a Paramedic's failed operations, before and after it is renamed. |
+| Of a duplicated pawn's merged copies, one from before the mod and one made with the pawn, neither with an event of its own, the first is still whichever the game copies first (a later review) | **Fixed** (4.3): the one made with the pawn comes first, as it was recorded as the pawn was made, before any wound with no cause. Tested with Bea's list reversed before duplication. |
 | A duplicated pawn's merged copies take the first cause from whichever the game copies first, so a mod that reorders the pawn's list reverses them (a later review) | **Fixed** (4.3): the histories combine by time, a wound from before the mod or made with the pawn first. Tested with a pawn's list reversed before duplication, and with a burn from before the mod copied second. |
 | The duplication and heat exposure tests put the game's clock back, so the colony was saved with wounds the game dates after its clock (a later review) | **Fixed**: the tests move the clock forward only. Checked: before the save and after the load, no test wound is dated after the clock; after the load and the reinstall, the duplicated pawn's copy of a wound from before the mod still shows how long the game has had it. |
 | A duplicated pawn's wounds kept apart on the original lose history when they merge on the copy, and a copy hidden on the new pawn gets its original's cause (a later review) | **Fixed** (4.3): a merged copy adds every event it recorded, with the latest of either wound's, and a copy hidden when added gets a hidden marker. Tested with burns kept apart by tending: one with a merge of its own, and one from before the mod with a recorded merge; and with a test injury class hidden on the copy only. |

@@ -73,14 +73,18 @@ namespace OldWounds
         /// while the game checks whether the pawn is downed, as a part another mod removes then, belongs to the frame
         /// around it. A <see cref="WoundContext.PorcupineDefense"/> frame applies only to the quill the game adds there:
         /// its own quill def, on the core part, as the torso, with no damage. A quill another mod's patch adds there with
-        /// damage of its own, elsewhere, or of its own def, even of the quill's class, is not the defense's.
+        /// damage of its own, elsewhere, or of its own def, even of the quill's class, is not the defense's. An exposure
+        /// frame, of cold, heat, burning ground or vacuum, applies only to damage that names no attacker and no weapon, as
+        /// the game's own exposure deals, and to the parts it destroys, which carry that damage: a hit another mod deals
+        /// there names its attacker, and a wound added with no damage at all is not the exposure's.
         /// </summary>
         internal static bool TryFind(Pawn patient, Hediff hediff, DamageInfo? dinfo, out Frame frame)
         {
             for (int i = depth - 1; i >= 0; i--)
             {
                 if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
-                    && (stack[i].context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo)))
+                    && (stack[i].context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo))
+                    && (!IsExposure(stack[i].context) || IsAnonymous(dinfo)))
                 {
                     frame = stack[i];
                     return true;
@@ -92,6 +96,11 @@ namespace OldWounds
 
         private static bool IsDefenseQuill(Pawn patient, Hediff hediff, DamageInfo? dinfo) =>
             hediff != null && HediffDefOf.PorcupineQuill != null && hediff.def == HediffDefOf.PorcupineQuill && !dinfo.HasValue && hediff.Part != null && hediff.Part == patient.RaceProps?.body?.corePart;
+
+        private static bool IsExposure(WoundContext context) =>
+            context == WoundContext.Cold || context == WoundContext.Heat || context == WoundContext.BurningGround || context == WoundContext.Vacuum;
+
+        private static bool IsAnonymous(DamageInfo? dinfo) => dinfo.HasValue && !Capture.NamesAttacker(dinfo.Value);
 
         private static bool IsBrainLost(Hediff hediff) =>
             hediff is Hediff_MissingPart && hediff.Part?.def.tags?.Contains(BodyPartTagDefOf.ConsciousnessSource) == true;

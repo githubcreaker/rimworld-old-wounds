@@ -108,8 +108,28 @@ namespace OldWounds
         }
 
         /// <summary>The game's label for a cause's weapon quality, or null for none.</summary>
-        private static string QualityLabel(WoundCause cause) =>
-            cause != null && cause.quality >= 0 ? ((QualityCategory)cause.quality).GetLabel() : null;
+        private static string QualityLabel(WoundCause cause) => cause != null ? QualityLabel(cause.quality) : null;
+
+        /// <summary>
+        /// The game's label for a weapon quality, or null: for none, and for one the game can't label, as one a mod added
+        /// and was then removed, or a damaged save, for which the game's own label throws. A mod that labels its own
+        /// qualities, by patching the game's label, still has them labeled.
+        /// </summary>
+        private static string QualityLabel(int quality)
+        {
+            if (quality < 0)
+            {
+                return null;
+            }
+            try
+            {
+                return ((QualityCategory)quality).GetLabel();
+            }
+            catch (System.ArgumentException)
+            {
+                return null;
+            }
+        }
 
         private static string Build(Hediff hediff, string sentence, bool gameShowsCause, WoundCause cause)
         {
@@ -194,15 +214,101 @@ namespace OldWounds
         /// Remove part" inside "Made worse since: ...". The cause lines read as the cause line does, "Cause: extreme heat".
         /// The language's own finishing touches still apply, as the game's formatting applies them.
         /// </summary>
+        /// <remarks>
+        /// In one pass over the text, as the game's own formatting goes: an argument put in is never read again, so a name
+        /// the player chose, as a doctor called "{OPERATION}", shows as it is. A {TOKEN} with no argument stays. A token
+        /// with more, as "{COUNT_numCase ? раз : раза : раз}" or "{CAUSE_indefinite}", is resolved as the game resolves
+        /// it, for a translation's grammar, but on its own: nothing capitalized, and nothing in it read again. Its
+        /// arguments can't hold another token.
+        /// </remarks>
         private static string Fill(string key, params NamedArgument[] args)
         {
-            StringBuilder text = new StringBuilder(key.Translate().RawText);
-            foreach (NamedArgument arg in args)
+            string template = key.Translate().RawText;
+            StringBuilder text = new StringBuilder(template.Length + 32);
+            int from = 0;
+            while (from < template.Length)
             {
-                text.Replace("{" + arg.label + "}", arg.arg?.ToString() ?? "");
+                int close = template.IndexOf('}', from);
+                int open = close < 0 ? -1 : template.LastIndexOf('{', close, close - from + 1);
+                if (open < 0)
+                {
+                    int end = close < 0 ? template.Length : close + 1;
+                    text.Append(template, from, end - from);
+                    from = end;
+                    continue;
+                }
+                text.Append(template, from, open - from);
+                string label = template.Substring(open + 1, close - open - 1);
+                int i = System.Array.FindIndex(args, a => a.label == label);
+                if (i >= 0)
+                {
+                    text.Append(args[i].arg?.ToString() ?? "");
+                }
+                else if (TryResolve(label, args, key, out string resolved))
+                {
+                    text.Append(resolved);
+                }
+                else
+                {
+                    text.Append(template, open, close - open + 1);
+                }
+                from = close + 1;
             }
             return Find.ActiveLanguageWorker.PostProcessed(text.ToString());
         }
+
+        private delegate bool ResolveSymbol(object obj, string subSymbol, string symbolArgs, out TaggedString resolved, string reference);
+
+        /// <summary>The game's own resolution of one token's sub-symbol: <c>GrammarResolverSimple.TryResolveSymbol</c>.</summary>
+        private static readonly ResolveSymbol resolveSymbol = MakeResolveSymbol();
+
+        private static ResolveSymbol MakeResolveSymbol()
+        {
+            try
+            {
+                System.Reflection.MethodInfo method = HarmonyLib.AccessTools.Method(typeof(GrammarResolverSimple), "TryResolveSymbol",
+                    new[] { typeof(object), typeof(string), typeof(string), typeof(TaggedString).MakeByRefType(), typeof(string) });
+                return method != null ? (ResolveSymbol)System.Delegate.CreateDelegate(typeof(ResolveSymbol), method) : null;
+            }
+            catch (System.Exception e)
+            {
+                WoundCauses.ReportOnce("grammar", e);
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// A token with a sub-symbol, <c>LABEL_sub</c> or <c>LABEL_sub ? args</c>, split as the game splits it, resolved
+        /// for the argument of that label. False, leaving the token as it is, for no such argument; a sub-symbol the game
+        /// can't resolve for it is an error in the text, logged once, as the game logs it.
+        /// </summary>
+        private static bool TryResolve(string token, NamedArgument[] args, string key, out string resolved)
+        {
+            resolved = null;
+            int end = token.IndexOfAny(SymbolMarks);
+            if (end < 0 || resolveSymbol == null)
+            {
+                return false;
+            }
+            string label = token.Substring(0, end);
+            int i = System.Array.FindIndex(args, a => a.label == label);
+            if (i < 0)
+            {
+                return false;
+            }
+            int question = token.IndexOf('?', end);
+            string sub = token[end] == '_' ? (question < 0 ? token.Substring(end + 1) : token.Substring(end + 1, question - end - 1).TrimEnd(' ')) : "";
+            string symbolArgs = question < 0 ? "" : token.Substring(question + 1);
+            if (!resolveSymbol(args[i].arg, sub, symbolArgs, out TaggedString value, key))
+            {
+                Log.ErrorOnce("[Old Wounds] Could not resolve {" + token + "} in " + key + ".", ("OldWounds." + key + token).GetHashCode());
+                return false;
+            }
+            resolved = value.Resolve();
+            return true;
+        }
+
+        private static readonly char[] SymbolMarks = { '_', '?' };
 
         /// <summary>A pawn's name in the game's color for names, if the settings say so.</summary>
         private static string Name(string name) =>
@@ -214,7 +320,7 @@ namespace OldWounds
             bool names = TimeLine.Settings.highlightNames;
             // The game's label for the weapon's quality, which a mod such as Quality Colors colors, and can recolor while
             // the game runs.
-            string quality = cause.quality >= 0 ? ((QualityCategory)cause.quality).GetLabel() : null;
+            string quality = QualityLabel(cause.quality);
             // A wound from before the pawn was first seen, or a part lost as they were downed, names the pawn as it is now
             // called, as the player can rename it.
             Pawn pawn = cause.evidence == Evidence.PreExisting || cause.context == WoundContext.Downed ? hediff?.pawn : null;
@@ -337,9 +443,13 @@ namespace OldWounds
             {
                 return false;
             }
+            // By def where both have one, so a label from another language still matches; by label for a tool, which the
+            // game keeps as text too, and for a cause saved before the mod kept the def.
             if (injury.sourceHediffDef != null)
             {
-                return cause.weaponDef == null && cause.bodyWeapon == injury.sourceHediffDef.label;
+                return cause.weaponDef == null && (cause.bodyWeaponHediff != null
+                    ? cause.bodyWeaponHediff == injury.sourceHediffDef.defName
+                    : cause.bodyWeapon == injury.sourceHediffDef.label);
             }
             if (injury.sourceDef == null)
             {
@@ -349,7 +459,17 @@ namespace OldWounds
             {
                 return cause.weaponDef == injury.sourceDef.defName;
             }
-            return cause.bodyWeapon != null && cause.bodyWeapon == (injury.sourceToolLabel ?? injury.sourceBodyPartGroup?.LabelShort);
+            if (cause.bodyWeapon == null || cause.bodyWeaponHediff != null)
+            {
+                return false;
+            }
+            if (!injury.sourceToolLabel.NullOrEmpty())
+            {
+                return cause.bodyWeaponGroup == null && cause.bodyWeapon == injury.sourceToolLabel;
+            }
+            return cause.bodyWeaponGroup != null
+                ? cause.bodyWeaponGroup == injury.sourceBodyPartGroup?.defName
+                : cause.bodyWeapon == injury.sourceBodyPartGroup?.LabelShort;
         }
 
         private static string WeaponText(WoundCause cause)
@@ -357,11 +477,25 @@ namespace OldWounds
             if (cause.weaponDef != null)
             {
                 string label = Label<ThingDef>(cause.weaponDef, cause.weaponLabel);
-                if (cause.quality >= 0)
+                // No name, as for a def no longer loaded with no label saved: no weapon, rather than "with (good)".
+                if (label.NullOrEmpty())
                 {
-                    label += " (" + ((QualityCategory)cause.quality).GetLabel() + ")";
+                    return null;
+                }
+                string quality = QualityLabel(cause.quality);
+                if (!quality.NullOrEmpty())
+                {
+                    label += " (" + quality + ")";
                 }
                 return label;
+            }
+            if (cause.bodyWeaponHediff != null)
+            {
+                return Label<HediffDef>(cause.bodyWeaponHediff, cause.bodyWeapon);
+            }
+            if (cause.bodyWeaponGroup != null)
+            {
+                return DefDatabase<BodyPartGroupDef>.GetNamedSilentFail(cause.bodyWeaponGroup)?.LabelShort ?? cause.bodyWeapon;
             }
             return cause.bodyWeapon;
         }

@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <LanguageData>
 
-	<!-- What caused a wound, after the game's own "Cause: " in the wound's tooltip on the health tab. -->
+	<!-- What caused a wound, after the game's own "Cause: " in the wound's tooltip on the health tab.
+	     Placeholders take the game's own grammar, as in its other texts: {COUNT_numCase ? ... } for a language's plural
+	     forms, {NAME_definite}, {CAUSE_indefinite} and the rest. What follows a colon is not capitalized. -->
 
 	<!-- An attacker: a pawn, a turret or a trap. {NAME} is a name or a label, such as "Vex" or "a thrumbo", and {DETAILS}
 	     what it was and its faction then, such as "pirate gunner, Red Fang Band". -->
@@ -74,7 +76,7 @@
 	<!-- Later injuries merged into such a wound, as burns on one part merge, which the mod has seen. {CAUSE} as for
 	     OldWounds.MergedOnce. -->
 	<OldWounds.FurtherOnce>Further damage: {CAUSE}</OldWounds.FurtherOnce>
-	<OldWounds.FurtherMany>Further damage recorded {COUNT} times, most recently from {CAUSE}</OldWounds.FurtherMany>
+	<OldWounds.FurtherMany>Further damage recorded {COUNT} times, the last: {CAUSE}</OldWounds.FurtherMany>
 
 	<!-- In place of OldWounds.MergedOnce, MergedMany, FurtherOnce and FurtherMany on a porcupine quill (Odyssey), which
 	     another quill on the same part joins without hurting more: the quills since the first, on a quill the mod
@@ -115,10 +117,11 @@
 	<OldWounds.Settings.PreviewBeforeMod>A wound from before Old Wounds was added:</OldWounds.Settings.PreviewBeforeMod>
 	<!-- In the preview, where the settings leave the line out. -->
 	<OldWounds.Settings.NoLine>(no line)</OldWounds.Settings.NoLine>
-	<!-- The preview's example wound: the place it happened at, and its attacker's name and faction. -->
+	<!-- The preview's example wound: the place it happened at, its attacker's name and faction, and its weapon where a mod has removed the game's assault rifle. -->
 	<OldWounds.Settings.SamplePlace>New Hope</OldWounds.Settings.SamplePlace>
 	<OldWounds.Settings.SampleAttacker>Vex</OldWounds.Settings.SampleAttacker>
 	<OldWounds.Settings.SampleFaction>Red Fang Band</OldWounds.Settings.SampleFaction>
+	<OldWounds.Settings.SampleWeapon>assault rifle</OldWounds.Settings.SampleWeapon>
 	<OldWounds.Settings.Reset>Reset to defaults</OldWounds.Settings.Reset>
 
 </LanguageData>

@@ -53,7 +53,7 @@ namespace OWTest
             "OldWounds.Settings.PreviewOld", "OldWounds.Settings.PreviewFresh", "OldWounds.Settings.PreviewBeforeMod",
             "OldWounds.Settings.NoLine", "OldWounds.Settings.SamplePlace", "OldWounds.Settings.Reset", "OldWounds.Settings.HighlightNames",
             "OldWounds.Settings.HighlightNamesTip", "OldWounds.Settings.HighlightTime", "OldWounds.Settings.HighlightTimeTip",
-            "OldWounds.Settings.SampleAttacker", "OldWounds.Settings.SampleFaction",
+            "OldWounds.Settings.SampleAttacker", "OldWounds.Settings.SampleFaction", "OldWounds.Settings.SampleWeapon",
         };
 
         // Dialog_ModSettings gives the mod its window's contents below a 40 high title, inside the window's margin.
@@ -81,6 +81,8 @@ namespace OWTest
         private int errorsBefore;
         // The settings page's clicks, after main's checks.
         private Dialog_ModSettings dialog;
+        private ShortSettingsWindow shortPage;
+        private LoadedLanguage.KeyedReplacement savedSwitchLabel;
         private SynchronizationContext mainThread;
         private PageClick[] clicks;
         private int clickIndex;
@@ -196,6 +198,25 @@ namespace OWTest
                         OldWoundsMod mod = LoadedModManager.GetMod<OldWoundsMod>();
                         Check(!Find.WindowStack.IsOpen(dialog) && File.Exists(SettingsFile(mod)) && ReadSettings(mod).IsDefault,
                             "closing the page writes the settings, as the clicks left them");
+                        OpenShortPage();
+                        frames = 0;
+                        step = 5;
+                        return;
+                    case 5:
+                        if (++frames < 5)
+                        {
+                            return;
+                        }
+                        ShortPageChecks();
+                        frames = 0;
+                        step = 6;
+                        return;
+                    case 6:
+                        if (++frames < 3)
+                        {
+                            return;
+                        }
+                        ScrolledPageChecks();
                         Finish(null);
                         return;
                     case 20:
@@ -471,6 +492,19 @@ namespace OWTest
                 "once the log has dropped the fight, the mod shows the game's sentence itself, once", tip);
             string rawTip = gunshot != null ? gunshot.GetTooltip(dee, false) : "";
             Check(rawTip.Contains(Named("Vex")), "with its names in the game's color for names, as the game wrote it", rawTip);
+            OldWoundsSettings shown = OldWoundsMod.Settings;
+            bool highlighted = shown.highlightNames;
+            try
+            {
+                shown.highlightNames = false;
+                string plainTip = gunshot != null ? gunshot.GetTooltip(dee, false) : "";
+                Check(gunshot != null && !plainTip.Contains(NameHex) && Strip(plainTip) == Strip(rawTip),
+                    "with names not highlighted, the game's sentence has no color for names, and reads the same", plainTip);
+            }
+            finally
+            {
+                shown.highlightNames = highlighted;
+            }
 
             // Added with nothing that says why: not recorded, but still dated. Dev mode names where it came from.
             Hediff bruise = dee.health.AddHediff(HediffDef.Named("Bruise"), PartNamed(dee, "Leg"));
@@ -524,6 +558,27 @@ namespace OWTest
             string scratchTip = scratch != null ? scratch.GetTooltip(eve, false) : "";
             Check(scratchTip.Contains("Cause: " + scratchCause?.Attacker) && !scratchTip.Contains(NameHex), "its tooltip names it without the color for names", scratchTip);
 
+            // One of the colony's own: the game numbers it, "Rat 1", as its battle log calls it, which tells one of many
+            // apart. Kept as it is, with the colony, not in the color for names, and without what it is, which it says.
+            Pawn pet = PawnGenerator.GeneratePawn(new PawnGenerationRequest(animalKind, Faction.OfPlayer, forceGenerateNewPawn: true));
+            if (pet.Name == null)
+            {
+                pet.GenerateNecessaryName();
+            }
+            List<Hediff> eveBeforePet = eve.health.hediffSet.hediffs.ToList();
+            eve.TakeDamage(Plain(DamageDefOf.Scratch, 3f, pet, PartNamed(eve, "Arm")));
+            // Kept for the save, only now: passed to the world, a free pawn of the colony goes to another faction.
+            Find.WorldPawns.PassToWorld(pet, PawnDiscardDecideMode.KeepForever);
+            Hediff petScratch = eve.health.hediffSet.hediffs.FirstOrDefault(h => !eveBeforePet.Contains(h) && h is Hediff_Injury);
+            WoundCause petCause = petScratch != null ? Cause(petScratch) : null;
+            string petTip = petScratch != null ? petScratch.GetTooltip(eve, false) : "";
+            string colony = Faction.OfPlayer.Name;
+            Check(pet.Name != null && pet.Name.Numerical && petCause != null && !petCause.AttackerNamed && petCause.Attacker == pet.LabelShortCap
+                && petCause.attackerDetails == (colony.NullOrEmpty() ? null : colony)
+                && Strip(petTip).Contains("Cause: " + pet.LabelShortCap + (colony.NullOrEmpty() ? "" : " (" + colony + ")")) && !petTip.Contains(NameHex),
+                "a scratch from the colony's " + animalKind.label + ", numbered " + pet.Name?.ToStringShort + ", names it so, with the colony, not in the color for names",
+                (petScratch != null ? Describe(petScratch) : "no scratch") + "\n" + petTip);
+
             // Wounds a pawn is made with: old, with no time or place.
             PreExistingChecks(enemy);
 
@@ -547,7 +602,10 @@ namespace OWTest
 
             // Healing and cures (section 6, test 2), and cold and heat from the game's own givers.
             HealingChecks(map, zed);
-            ExposureChecks(map);
+            ExposureChecks(map, zed);
+
+            // Zed's own weapons, after a change of language.
+            BodyWeaponChecks(map, zed);
 
             // The metalhorror's other cases (Anomaly), and each expansion's own sources.
             MetalhorrorCaseChecks(map, mara);
@@ -809,8 +867,8 @@ namespace OWTest
             // Then Zed's: the count is of what the mod has seen.
             fay.TakeDamage(Plain(DamageDefOf.Burn, 1f, zed, legs[0], launcher));
             tip = Tip(burn, fay);
-            Check(cause?.Merges == 2 && tip.Contains("Further damage recorded 2 times, most recently from Zed ("),
-                "then Zed's: \"Further damage recorded 2 times, most recently from Zed\"", tip);
+            Check(cause?.Merges == 2 && tip.Contains("Further damage recorded 2 times, the last: Zed ("),
+                "then Zed's: \"Further damage recorded 2 times, the last: Zed\"", tip);
             Sample("a wound from before the mod, burned twice since", tip);
 
             // One with the game's battle log sentence keeps it as its cause, once the log has dropped the fight.
@@ -1501,6 +1559,9 @@ namespace OWTest
 
         private static Pawn temperatureOf;
         private static float temperature;
+        /// <summary>The pawn and attacker of the test patch on the heat's giver, as another mod could deal damage there.</summary>
+        private static Pawn inHeatOf;
+        private static Pawn inHeatAttacker;
 
         /// <summary>The test patch: the chosen pawn's ambient temperature, as the weather or a room could make it.</summary>
         private static bool FixedTemperature(Thing __instance, ref float __result)
@@ -1514,11 +1575,36 @@ namespace OWTest
         }
 
         /// <summary>
+        /// The test patch: as another mod could, after the heat's giver has run, Zed cuts the pawn, and a cut is added
+        /// with no damage at all, both while the heat's frame is still open.
+        /// </summary>
+        private static void HitInHeat(Pawn pawn)
+        {
+            if (pawn != inHeatOf || inHeatAttacker == null)
+            {
+                return;
+            }
+            pawn.TakeDamage(Plain(DamageDefOf.Cut, 2f, inHeatAttacker, PartNamed(pawn, "Arm")));
+            Hediff cut = HediffMaker.MakeHediff(DamageDefOf.Cut.hediff, pawn, PartNamed(pawn, "Leg"));
+            cut.Severity = 2f;
+            pawn.health.AddHediff(cut);
+            // A power claw's scratch with no attacker, as no vanilla damage is, but a mod's could be.
+            if (DefDatabase<HediffDef>.GetNamedSilentFail("PowerClaw") is HediffDef claw)
+            {
+                DamageInfo clawed = Plain(DamageDefOf.Scratch, 2f, null, PartNamed(pawn, "Torso"));
+                clawed.SetWeaponHediff(claw);
+                pawn.TakeDamage(clawed);
+            }
+        }
+
+        /// <summary>
         /// Cold and heat, from the givers of Oz's own race, with the temperature a test patch gives him. Frostbite comes by
         /// chance once hypothermia is serious, so the cold giver runs until it does, the hypothermia held where it is. A
-        /// heat burn comes on one tick in seven of the pawn's, so the game's clock is set to one for the call.
+        /// heat burn comes on one tick in seven of the pawn's, so the game's clock is set to one for the call. Inside that
+        /// call, another test patch has Zed cut Oz's arm, adds a cut to his leg with no damage, and scratches his torso
+        /// with a power claw no one wields: none is the heat's.
         /// </summary>
-        private void ExposureChecks(Map map)
+        private void ExposureChecks(Map map, Pawn zed)
         {
             Pawn oz = MakeColonist("Oz", map);
             List<HediffGiver> givers = oz.RaceProps.hediffGiverSets.SelectMany(s => s.hediffGivers).ToList();
@@ -1532,8 +1618,12 @@ namespace OWTest
             System.Reflection.MethodInfo getter = AccessTools.PropertyGetter(typeof(Thing), nameof(Thing.AmbientTemperature));
             System.Reflection.FieldInfo ticks = AccessTools.Field(typeof(TickManager), "ticksGameInt");
             int now = Find.TickManager.TicksGame;
+            System.Reflection.MethodInfo heatGiver = AccessTools.Method(typeof(HediffGiver_Heat), nameof(HediffGiver_Heat.OnIntervalPassed));
             Hediff frostbite = null;
             List<Hediff> burns = new List<Hediff>();
+            Hediff zedsCut = null;
+            Hediff bareCut = null;
+            Hediff clawScratch = null;
             try
             {
                 harmony.Patch(getter, prefix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(FixedTemperature))));
@@ -1570,8 +1660,15 @@ namespace OWTest
                     }
                 }
                 before = oz.health.hediffSet.hediffs.ToList();
+                harmony.Patch(heatGiver, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(HitInHeat))));
+                inHeatOf = oz;
+                inHeatAttacker = zed;
                 heat.OnIntervalPassed(oz, null);
-                burns = oz.health.hediffSet.hediffs.Where(h => !before.Contains(h) && h is Hediff_Injury).ToList();
+                List<Hediff> added = oz.health.hediffSet.hediffs.Where(h => !before.Contains(h) && h is Hediff_Injury).ToList();
+                burns = added.Where(h => h.def == DamageDefOf.Burn.hediff).ToList();
+                zedsCut = added.FirstOrDefault(h => h.def == DamageDefOf.Cut.hediff && h.Part?.def.defName == "Arm");
+                bareCut = added.FirstOrDefault(h => h.def == DamageDefOf.Cut.hediff && h.Part?.def.defName == "Leg");
+                clawScratch = added.FirstOrDefault(h => h.def == DamageDefOf.Scratch.hediff);
                 if (oz.health.hediffSet.GetFirstHediffOfDef(heat.hediff) is Hediff heatstroke)
                 {
                     oz.health.RemoveHediff(heatstroke);
@@ -1580,7 +1677,10 @@ namespace OWTest
             finally
             {
                 harmony.Unpatch(getter, HarmonyPatchType.Prefix, harmony.Id);
+                harmony.Unpatch(heatGiver, HarmonyPatchType.Postfix, harmony.Id);
                 temperatureOf = null;
+                inHeatOf = null;
+                inHeatAttacker = null;
             }
             string tip = frostbite != null ? Tip(frostbite, oz) : "";
             Check(Cause(frostbite) is WoundCause fc && fc.Evidence == Evidence.Contextual && fc.Context == WoundContext.Cold
@@ -1592,7 +1692,103 @@ namespace OWTest
                 && tip.Contains("Cause: extreme heat") && HasTimeSince(tip), "burns from the heat are extreme heat's, dated",
                 string.Join("; ", burns.Select(Describe)) + "\n" + tip);
             Sample("a burn from the heat", tip);
+            string zedTip = zedsCut != null ? Tip(zedsCut, oz) : "";
+            string bareTip = bareCut != null ? Tip(bareCut, oz) : "";
+            Check(Cause(zedsCut) is WoundCause zc && zc.Evidence == Evidence.Observed && zc.Context == WoundContext.None && zedTip.Contains("Cause: Zed")
+                && Cause(bareCut) is WoundCause bc && bc.Evidence == Evidence.Unrecorded && !bareTip.Contains("extreme heat"),
+                "inside the heat, Zed's cut is Zed's, and a cut added with no damage isn't the heat's",
+                Describe(zedsCut) + "\n" + zedTip + "\n" + Describe(bareCut) + "\n" + bareTip);
+            string clawTip = clawScratch != null ? Tip(clawScratch, oz) : "";
+            Check(Cause(clawScratch) is WoundCause cc && cc.Evidence == Evidence.Observed && cc.Context == WoundContext.None && cc.Attacker == null
+                && clawTip.Contains("Cause: power claw") && !clawTip.Contains("extreme heat"),
+                "and a power claw's scratch with no attacker is the claw's, not the heat's",
+                (clawScratch != null ? Describe(clawScratch) : "no scratch") + "\n" + clawTip);
             Check(ActionContexts.Depth == 0, "no action frame is left open after the cold and the heat");
+        }
+
+        /// <summary>
+        /// Zed's own weapons: a power claw, an implant, and his teeth, a body part group, with no tool. Dan has two wounds
+        /// from each, all made before the labels of the claw and the teeth change, as a change of the game's language
+        /// relabels them: the game's own label for each wound follows, as it keeps their defs. A tooltip asked for before
+        /// the change, and one after, each names the weapon once, in the labels of the time, and a cause line naming the
+        /// weapon uses the new label. The labels are put back after; the wounds stay for the save.
+        /// </summary>
+        private void BodyWeaponChecks(Map map, Pawn zed)
+        {
+            WoundCause Fresh(WoundCause c) => c == null ? null : new WoundCause
+            {
+                evidence = c.evidence, attacker = c.attacker, attackerNamed = c.attackerNamed, attackerDetails = c.attackerDetails,
+                bodyWeapon = c.bodyWeapon, bodyWeaponHediff = c.bodyWeaponHediff, bodyWeaponGroup = c.bodyWeaponGroup,
+            };
+            Pawn dan = MakeColonist("Dan", map);
+            HediffDef claw = DefDatabase<HediffDef>.GetNamedSilentFail("PowerClaw");
+            BodyPartGroupDef teeth = DefDatabase<BodyPartGroupDef>.GetNamedSilentFail("Teeth");
+            if (!Check(claw != null && teeth != null, "the game has the power claw and teeth"))
+            {
+                return;
+            }
+            List<BodyPartRecord> arms = dan.RaceProps.body.AllParts.Where(p => p.def.defName == "Arm").ToList();
+            List<BodyPartRecord> legs = dan.RaceProps.body.AllParts.Where(p => p.def.defName == "Leg").ToList();
+            Hediff Hit(DamageDef def, BodyPartRecord part, HediffDef implant, BodyPartGroupDef group)
+            {
+                List<Hediff> before = dan.health.hediffSet.hediffs.ToList();
+                DamageInfo dinfo = Plain(def, 2f, zed, part, zed.def);
+                if (implant != null)
+                {
+                    dinfo.SetWeaponHediff(implant);
+                }
+                if (group != null)
+                {
+                    dinfo.SetWeaponBodyPartGroup(group);
+                }
+                dan.TakeDamage(dinfo);
+                return dan.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
+            }
+            Hediff clawCut = Hit(DamageDefOf.Scratch, arms[0], claw, null);
+            Hediff clawCutLater = Hit(DamageDefOf.Scratch, arms[1], claw, null);
+            Hediff bite = Hit(DamageDefOf.Bite, legs[0], null, teeth);
+            Hediff biteLater = Hit(DamageDefOf.Bite, legs[1], null, teeth);
+            if (!Check(clawCut != null && clawCutLater != null && bite != null && biteLater != null, "Dan has two scratches from Zed's power claw and two bites"))
+            {
+                return;
+            }
+            string clawName = claw.label;
+            string teethName = teeth.LabelShort;
+            string clawTip = Tip(clawCut, dan);
+            string biteTip = Tip(bite, dan);
+            Check(clawTip.Contains("Cause: Zed") && CountOf(clawTip, clawName) == 1 && biteTip.Contains("Cause: Zed") && CountOf(biteTip, teethName) == 1,
+                "the power claw's scratch and the bite each name their weapon once, in the game's label", clawTip + "\n" + biteTip);
+            string clawLabel = claw.label;
+            string teethLabel = teeth.label;
+            string teethShort = teeth.labelShort;
+            string clawLaterTip;
+            string biteLaterTip;
+            string clawLine;
+            string biteLine;
+            try
+            {
+                claw.label = "OWTest claw";
+                teeth.label = "OWTest teeth";
+                teeth.labelShort = "OWTest teeth";
+                clawLaterTip = Tip(clawCutLater, dan);
+                biteLaterTip = Tip(biteLater, dan);
+                // New causes with the saved fields: a cause keeps the text last built for it, here its own wound's,
+                // whose label already names the weapon.
+                clawLine = Strip(CauseText.Description(Fresh(Cause(clawCutLater)), null));
+                biteLine = Strip(CauseText.Description(Fresh(Cause(biteLater)), null));
+            }
+            finally
+            {
+                claw.label = clawLabel;
+                teeth.label = teethLabel;
+                teeth.labelShort = teethShort;
+            }
+            Check(CountOf(clawLaterTip, "OWTest claw") == 1 && !clawLaterTip.Contains(clawName) && CountOf(biteLaterTip, "OWTest teeth") == 1
+                && CountOf(biteLaterTip, teethName) == 1,
+                "relabeled, as in another language, the claw and the teeth are each named once, in the new label",
+                clawLaterTip + "\n" + biteLaterTip);
+            Check(clawLine.EndsWith(", with OWTest claw", StringComparison.Ordinal) && biteLine.EndsWith(", with OWTest teeth", StringComparison.Ordinal),
+                "a cause line naming the claw or the teeth uses the new label", clawLine + " / " + biteLine);
         }
 
         /// <summary>
@@ -1694,7 +1890,9 @@ namespace OWTest
         /// doesn't copy tending: the copy's burn keeps all that both recorded, in the order it happened, whichever the game
         /// copies first. Pip: Zed's burn, tended, then Ash's apart, with Kim's merged into it. Tam: Zed's burn, tended,
         /// then one from before the mod apart, with Ash's merged into it. Rue: Zed's burn, tended, then Ash's an hour
-        /// later, with her list reversed, as another mod could. The copies stay for the save.
+        /// later, with her list reversed, as another mod could. Bea: a burn she was made with, tended, then one from before
+        /// the mod apart, with Ash's merged into it, and on her leg the same without Ash's, her list reversed. The copies
+        /// stay for the save.
         /// </summary>
         private void DuplicateMergeChecks(Map map, Pawn zed)
         {
@@ -1743,7 +1941,7 @@ namespace OWTest
                 string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
                 // Copied second, the burn from before the mod still came first: before anything the mod recorded.
                 Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Evidence == Evidence.BeforeMod && c.Merges == 2 && c.Last?.Attacker == "Ash"
-                    && tip.Contains("Cause: not recorded") && tip.Contains("Further damage recorded 2 times, most recently from Ash ("),
+                    && tip.Contains("Cause: not recorded") && tip.Contains("Further damage recorded 2 times, the last: Ash ("),
                     "on Tam's copy the burn from before the mod comes first, though copied second, and Zed's and Ash's after it, Ash's the latest",
                     string.Join("; ", copied.Select(Describe)) + "\n" + tip);
             }
@@ -1774,6 +1972,69 @@ namespace OWTest
                 Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Attacker == "Zed" && c.Merges == 1 && c.Last?.Attacker == "Ash"
                     && tip.Contains("Cause: Zed") && tip.Contains("Made worse since: Ash"),
                     "with Rue's list reversed, Ash's later burn is copied first, yet the copy's is Zed's, made worse since by Ash",
+                    string.Join("; ", copied.Select(Describe)) + "\n" + tip);
+            }
+
+            // Neither burn has an event of its own: the one she was made with came first, as it is recorded only as a
+            // pawn is made with the mod there, before any wound without a cause.
+            Pawn bea = MakeColonist("Bea", map);
+            arm = PartNamed(bea, "Arm");
+            Hediff made = Burn(bea, zed, arm);
+            made?.Tended(1f, 1f);
+            if (made != null)
+            {
+                OldWounds.WoundCauses.Set(made, new WoundCause { evidence = Evidence.PreExisting });
+            }
+            old = Burn(bea, kim, arm);
+            if (old != null)
+            {
+                OldWounds.WoundCauses.Remove(old);
+            }
+            Burn(bea, ash, arm);
+            // On her leg, nothing merged into the one from before the mod, which has no cause at all.
+            BodyPartRecord leg = PartNamed(bea, "Leg");
+            Hediff madeLeg = Burn(bea, zed, leg);
+            madeLeg?.Tended(1f, 1f);
+            if (madeLeg != null)
+            {
+                OldWounds.WoundCauses.Set(madeLeg, new WoundCause { evidence = Evidence.PreExisting });
+            }
+            Hediff oldLeg = Burn(bea, kim, leg);
+            if (oldLeg != null)
+            {
+                OldWounds.WoundCauses.Remove(oldLeg);
+            }
+            Check(madeLeg != null && oldLeg != null && BurnsOn(bea, leg).Count == 2 && Cause(madeLeg)?.Evidence == Evidence.PreExisting && Cause(oldLeg) == null,
+                "on her leg, Bea has a burn she was made with, tended, and one from before the mod apart from it, with no cause",
+                string.Join("; ", BurnsOn(bea, leg).Select(Describe)));
+            if (Check(made != null && old != null && BurnsOn(bea, arm).Count == 2 && Cause(made)?.Evidence == Evidence.PreExisting
+                    && Cause(old) is WoundCause bc && bc.Evidence == Evidence.BeforeMod && bc.Merges == 1 && bc.Last?.Attacker == "Ash",
+                    "Bea has a burn she was made with, tended, and one from before the mod apart from it, with Ash's merged into it",
+                    string.Join("; ", BurnsOn(bea, arm).Select(Describe))))
+            {
+                List<Hediff> list = bea.health.hediffSet.hediffs;
+                list.Reverse();
+                Pawn copy;
+                try
+                {
+                    copy = Find.PawnDuplicator.Duplicate(bea);
+                }
+                finally
+                {
+                    list.Reverse();
+                }
+                GenSpawn.Spawn(copy, CellFinder.RandomClosewalkCellNear(bea.Position, map, 3), map);
+                List<Hediff> copied = BurnsOn(copy, arm);
+                string tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
+                Check(copied.Count == 1 && Cause(copied[0]) is WoundCause c && c.Evidence == Evidence.PreExisting && c.Merges == 1 && c.Last?.Attacker == "Ash"
+                    && tip.Contains("Cause: unknown, from before") && tip.Contains("Made worse since: Ash"),
+                    "with Bea's list reversed, the burn from before the mod is copied first, yet the copy's is the one she was made with, made worse since by Ash",
+                    string.Join("; ", copied.Select(Describe)) + "\n" + tip);
+                copied = BurnsOn(copy, leg);
+                tip = copied.Count == 1 ? Tip(copied[0], copy) : "";
+                Check(copied.Count == 1 && Cause(copied[0]) is WoundCause lc && lc.Evidence == Evidence.PreExisting && lc.Merges == 0
+                    && tip.Contains("Cause: unknown, from before"),
+                    "on her leg too, with no cause to add to, the copy's burn is the one she was made with",
                     string.Join("; ", copied.Select(Describe)) + "\n" + tip);
             }
             Check(ActionContexts.Depth == 0, "no action frame is left open after the duplications");
@@ -2038,8 +2299,9 @@ namespace OWTest
                 "the wounds of a failed sterilization (" + sterilize.label + ") on Sid are " + doctorName + "'s failed operation's", string.Join("; ", added.Select(Describe)) + "\n" + tip);
 
             // A Paramedic, a mech its Doctor work lets operate, which no one has named: the game numbers it, "Paramedic 1",
-            // as it does a colony's animals (Pawn.GenerateNecessaryName), which is no name. Its failed operation's wounds
-            // read as what it is, not in the color for names. Then, renamed as the player can, by its name, in that color.
+            // as it does a colony's animals (Pawn.GenerateNecessaryName), which is no name, though it tells one mech from
+            // another. Its failed operation's wounds read so, not in the color for names. Then, renamed as the player can,
+            // by its name, in that color.
             PawnKindDef paramedic = DefDatabase<PawnKindDef>.GetNamedSilentFail("Mech_Paramedic");
             if (!Check(paramedic != null, "the game has the Paramedic"))
             {
@@ -2060,11 +2322,11 @@ namespace OWTest
                     && Strip(raw).Contains("Cause: failed operation by " + doctorLabel + ": " + recipe.label)
                     && raw.Contains(" by " + (named ? Named(doctorLabel) : doctorLabel) + ": "),
                     "the wounds of a failed operation by " + (named ? "the Paramedic, renamed " + doctorLabel + ", show its name in the color for names"
-                        : "a Paramedic no one has named read \"" + doctorLabel + "\", not in the color for names"),
+                        : "a Paramedic no one has named read its number, \"" + doctorLabel + "\", not in the color for names"),
                     string.Join("; ", wounds.Select(Describe)) + "\n" + raw);
             }
-            Check(medic.Name == null || medic.Name.Numerical, "a new Paramedic of the colony has no name, only a number", medic.Name?.ToStringFull);
-            FailedBy("Teo", Find.ActiveLanguageWorker.WithIndefiniteArticle(medic.KindLabel), false);
+            Check(medic.Name != null && medic.Name.Numerical, "a new Paramedic of the colony has no name, only a number", medic.Name?.ToStringFull);
+            FailedBy("Teo", medic.LabelShortCap, false);
             medic.Name = new NameSingle("Medi");
             FailedBy("Wes", "Medi", true);
         }
@@ -2127,6 +2389,11 @@ namespace OWTest
         {
             OldWoundsSettings live = OldWoundsMod.Settings;
             Check(live != null && live.IsDefault, "the time line's settings start as the mod ships them");
+
+            MissingWeaponChecks();
+            PlaceholderNameChecks();
+            SubSymbolChecks();
+            UnknownQualityCheck(map);
 
             // On plain values: the preview's example wound, from 1 year, 2 quadrums, 3 days and 5 hours ago.
             string date = GenDate.DateFullStringAt(SettingsWindow.SampleAbsTicks, Vector2.zero);
@@ -2320,8 +2587,12 @@ namespace OWTest
         {
             Check(Find.WindowStack.IsOpen(dialog), "the settings window opened and stayed open for 30 frames");
             Vector2 size = SettingsWindow.LastSize;
-            Check(SettingsWindow.LastHeight > 0f && SettingsWindow.LastHeight <= size.y, "the page fits its window",
+            Check(SettingsWindow.LastHeight > 0f && SettingsWindow.LastHeight <= size.y && !SettingsWindow.LastScrolls, "the page fits its window without scrolling",
                 "used " + SettingsWindow.LastHeight + " of " + size.y);
+            Rect partBox = SettingsWindow.LastControls.TryGetValue("show.Time", out Rect pb) ? pb : default;
+            Check(new[] { "highlightNames", "highlightTime" }.All(n => SettingsWindow.LastControls.TryGetValue(n, out Rect sw) && sw.xMin == partBox.xMin
+                    && sw.width == partBox.width) && partBox.width == LabelColumn,
+                "in English the switches' boxes line up with the parts' boxes, in the labels' column", string.Join(", ", SettingsWindow.LastControls));
             List<string> outside = SettingsWindow.LastControls.Where(c => c.Value.xMin < 0f || c.Value.yMin < 0f || c.Value.xMax > size.x || c.Value.yMax > size.y)
                 .Select(c => c.Key).ToList();
             Check(SettingsWindow.LastControls.Count == 16 && outside.Count == 0, "the page's 16 controls are inside it",
@@ -2338,6 +2609,211 @@ namespace OWTest
                 && cause.Contains("assault rifle (" + QualityCategory.Good.GetLabel() + ")")
                 && SettingsWindow.LastPreview[0].Contains(Timed("1 year, 2 quadrums")) && SettingsWindow.LastPreview[1].Contains(Timed("just now")),
                 "the preview's older wound has its cause, with the name and the times in the game's colors, and the quality as the game labels it", cause + " / " + string.Join(" / ", SettingsWindow.LastPreview));
+        }
+
+        /// <summary>
+        /// A weapon whose def isn't loaded, as where a mod removed it, shows its saved label; with none saved, no weapon,
+        /// rather than its quality alone, "with (good)". The settings preview's example, its rifle pointed at a def that
+        /// doesn't exist, names the weapon its language file gives.
+        /// </summary>
+        private void MissingWeaponChecks()
+        {
+            const string missing = "OWTest_NoSuchGun";
+            WoundCause Shot(string attacker, string label) => new WoundCause
+            {
+                evidence = Evidence.Observed, attacker = attacker, attackerNamed = true, weaponDef = missing, weaponLabel = label, quality = (int)QualityCategory.Good,
+            };
+            // Without the color a mod such as Quality Colors gives the label, as the text it is compared with.
+            string good = Strip(QualityCategory.Good.GetLabel());
+            string saved = Strip(CauseText.Description(Shot("Vex", "old rifle"), null));
+            string none = Strip(CauseText.Description(Shot("Vex", null), null));
+            string nobody = Strip(CauseText.Description(Shot(null, null), null));
+            Check(saved == "Vex, with old rifle (" + good + ")" && none == "Vex" && nobody == "not recorded",
+                "a weapon no longer loaded shows its saved label, and with none saved, no weapon, not its quality alone",
+                saved + " / " + none + " / " + nobody);
+
+            WoundCause sample = (WoundCause)AccessTools.Field(typeof(SettingsWindow), "SampleCause").GetValue(null);
+            string weaponDef = sample.weaponDef;
+            string line;
+            try
+            {
+                sample.weaponDef = missing;
+                sample.cachedLanguage = null;
+                line = Strip((string)AccessTools.Method(typeof(SettingsWindow), "SampleCauseLine").Invoke(null, null));
+            }
+            finally
+            {
+                sample.weaponDef = weaponDef;
+                sample.cachedLanguage = null;
+            }
+            string fallback = "OldWounds.Settings.SampleWeapon".Translate().RawText;
+            Check(!fallback.NullOrEmpty() && line.EndsWith(", with " + fallback + " (" + good + ")", StringComparison.Ordinal),
+                "with the assault rifle removed, the preview's example still names a weapon, the one its language file gives", line);
+        }
+
+        /// <summary>
+        /// Names that hold a text's later placeholder, as a player could type: each shows as it is, as the game's own
+        /// formatting would show it, not with that argument put inside it.
+        /// </summary>
+        private void PlaceholderNameChecks()
+        {
+            string operation = Strip(CauseText.Description(new WoundCause
+            {
+                evidence = Evidence.Contextual, context = WoundContext.Operation, operation = "remove part", doctor = "{OPERATION}", doctorNamed = true,
+            }, null));
+            string attack = Strip(CauseText.Description(new WoundCause
+            {
+                evidence = Evidence.Observed, attacker = "{DETAILS}", attackerNamed = true, attackerDetails = "farmer, {WEAPON} Union",
+                weaponDef = "OWTest_NoSuchGun", weaponLabel = "{NAME} gun",
+            }, null));
+            Check(operation == "operation by {OPERATION}: remove part" && attack == "{DETAILS} (farmer, {WEAPON} Union), with {NAME} gun",
+                "a doctor named {OPERATION}, an attacker named {DETAILS} and a faction named {WEAPON} Union show their names as they are",
+                operation + " / " + attack);
+        }
+
+        /// <summary>
+        /// What a translation can ask of an argument, as of the game's own: a count's "{COUNT_multiple ? times : time}" and
+        /// a cause's "{CAUSE_indefinite}", resolved as the game resolves them, but with nothing after a colon capitalized,
+        /// and the language's finishing touches on the whole line, as English makes "a operation" "an operation". A name
+        /// holding such a token still shows as it is. Each text is a keyed string added for the check, then removed.
+        /// </summary>
+        private void SubSymbolChecks()
+        {
+            LoadedLanguage language = LanguageDatabase.activeLanguage;
+            System.Reflection.MethodInfo fill = AccessTools.Method(typeof(CauseText), "Fill");
+            const string key = "OldWounds.OWTestSubSymbol";
+            string Run(string template, params NamedArgument[] args)
+            {
+                language.keyedReplacements[key] = new LoadedLanguage.KeyedReplacement { key = key, value = template };
+                try
+                {
+                    return (string)fill.Invoke(null, new object[] { key, args });
+                }
+                finally
+                {
+                    language.keyedReplacements.Remove(key);
+                }
+            }
+            int errors = ErrorCount();
+            string many = Run("{COUNT} {COUNT_multiple ? times : time}", 3.Named("COUNT"));
+            string once = Run("{COUNT} {COUNT_multiple ? times : time}", 1.Named("COUNT"));
+            string article = Run("{CAUSE_indefinite}, then {CAUSE}", "operation by Mara: install arm".Named("CAUSE"));
+            string named = Run("{CAUSE} ({COUNT})", "{COUNT_multiple ? x : y}".Named("CAUSE"), 2.Named("COUNT"));
+            Check(many == "3 times" && once == "1 time" && article == "an operation by Mara: install arm, then operation by Mara: install arm"
+                && named == "{COUNT_multiple ? x : y} (2)" && ErrorCount() == errors,
+                "a translation's {COUNT_multiple ? ...} and {CAUSE_indefinite} resolve as the game's own, nothing after a colon capitalized, and a name holding one shows as it is",
+                many + " / " + once + " / " + article + " / " + named);
+        }
+
+        /// <summary>
+        /// A weapon quality the game can't label, as one a removed mod added: the game's own label throws for it. Yan's
+        /// cut, given such a cause, still shows it, the weapon without a quality, and nothing is logged.
+        /// </summary>
+        private void UnknownQualityCheck(Map map)
+        {
+            Pawn yan = MakeColonist("Yan", map);
+            BodyPartRecord leg = PartNamed(yan, "Leg");
+            List<Hediff> before = yan.health.hediffSet.hediffs.ToList();
+            yan.TakeDamage(Plain(DamageDefOf.Cut, 2f, null, leg));
+            Hediff cut = yan.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
+            if (!Check(cut != null, "Yan has a cut on the leg"))
+            {
+                return;
+            }
+            OldWounds.WoundCauses.Set(cut, new WoundCause
+            {
+                evidence = Evidence.Observed, attacker = "Vex", attackerNamed = true, weaponDef = "OWTest_NoSuchGun", weaponLabel = "old rifle",
+                quality = (int)QualityCategory.Legendary + 3, tick = Find.TickManager.TicksGame,
+            });
+            int errors = ErrorCount();
+            string tip = Tip(cut, yan);
+            Check(tip.Contains("Cause: Vex, with old rifle") && !tip.Contains("old rifle (") && ErrorCount() == errors,
+                "a weapon quality the game can't label is left out, and the tooltip still shows the cause, with nothing logged", tip);
+            // Gone before the save, which then holds no cause the game couldn't have recorded.
+            yan.health.RemoveHediff(cut);
+        }
+
+        private const string SwitchKey = "OldWounds.Settings.HighlightTime";
+
+        /// <summary>
+        /// The page in a window too short for it, as at a large UI scale or in a translation that takes more lines, with a
+        /// switch's label too long for the labels' column, as a translation's could be: the page scrolls, and the label
+        /// takes more of its row. The label is a keyed string put in for the check, then put back.
+        /// </summary>
+        private void OpenShortPage()
+        {
+            Dictionary<string, LoadedLanguage.KeyedReplacement> keyed = LanguageDatabase.activeLanguage.keyedReplacements;
+            keyed.TryGetValue(SwitchKey, out savedSwitchLabel);
+            keyed[SwitchKey] = new LoadedLanguage.KeyedReplacement { key = SwitchKey, value = "Highlight the time since in the color for times" };
+            SettingsWindow.Scroll = Vector2.zero;
+            shortPage = new ShortSettingsWindow();
+            Find.WindowStack.Add(shortPage);
+        }
+
+        private void ShortPageChecks()
+        {
+            Vector2 size = SettingsWindow.LastSize;
+            Rect reset = SettingsWindow.LastControls.TryGetValue("reset", out Rect r) ? r : default;
+            Rect window = shortPage.windowRect;
+            Rect shown = SettingsWindow.LastResetOnScreen;
+            Check(Find.WindowStack.IsOpen(shortPage) && SettingsWindow.LastScrolls && SettingsWindow.LastHeight > size.y
+                && reset.yMax <= SettingsWindow.LastHeight && reset.xMax <= size.x - GenUI.ScrollBarWidth && shown.y >= window.yMax,
+                "in a window too short for it, the page scrolls, its reset button below the window until scrolled to",
+                "contents " + SettingsWindow.LastHeight + " high in " + size + "; reset " + reset + ", on screen " + shown + "; window " + window);
+            Check(shortPage.labelWidth > LabelColumn - 24f && shortPage.labelRoom >= shortPage.labelWidth,
+                "a switch's label too long for the labels' column takes more of its row, on one line",
+                "label " + shortPage.labelWidth + " wide, room for " + shortPage.labelRoom);
+            // As far down as it goes, as the player would scroll it.
+            SettingsWindow.Scroll = new Vector2(0f, SettingsWindow.LastHeight - size.y);
+        }
+
+        private void ScrolledPageChecks()
+        {
+            try
+            {
+                Rect window = shortPage.windowRect;
+                Rect shown = SettingsWindow.LastResetOnScreen;
+                Check(shown.y >= window.y && shown.yMax <= window.yMax && shown.x >= window.x && shown.xMax <= window.xMax,
+                    "scrolled to the bottom, the reset button shows in the window",
+                    "on screen " + shown + "; window " + window);
+            }
+            finally
+            {
+                shortPage.Close(doCloseSound: false);
+                SettingsWindow.Scroll = Vector2.zero;
+                Dictionary<string, LoadedLanguage.KeyedReplacement> keyed = LanguageDatabase.activeLanguage.keyedReplacements;
+                if (savedSwitchLabel != null)
+                {
+                    keyed[SwitchKey] = savedSwitchLabel;
+                }
+                else
+                {
+                    keyed.Remove(SwitchKey);
+                }
+            }
+        }
+
+        // The labels' column, as the page lays it out, which the switches keep where their labels fit.
+        private const float LabelColumn = 200f;
+
+        /// <summary>A window too short for the settings page; it measures the long switch label as drawn.</summary>
+        private sealed class ShortSettingsWindow : Window
+        {
+            internal float labelWidth = -1f;
+            internal float labelRoom = -1f;
+
+            public override Vector2 InitialSize => new Vector2(520f, 340f);
+
+            public override void DoWindowContents(Rect inRect)
+            {
+                LoadedModManager.GetMod<OldWoundsMod>().DoSettingsWindowContents(inRect);
+                if (SettingsWindow.LastControls.TryGetValue("highlightTime", out Rect check))
+                {
+                    Text.Font = GameFont.Small;
+                    labelWidth = Text.CalcSize(SwitchKey.Translate()).x;
+                    labelRoom = check.width - 24f;
+                }
+            }
         }
 
         private sealed class PageClick
@@ -2850,7 +3326,7 @@ namespace OWTest
         private static string Fields(WoundCause c) => c == null ? "none" : string.Join("|", new object[]
         {
             c.evidence, c.context, c.tick, c.absTick, c.hasLongitude, c.longitude.ToString("R"), c.age, c.place, c.tile, c.attacker, c.attackerNamed,
-            c.attackerDetails, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.damageDef, c.damageLabel, c.operation, c.doctor, c.doctorNamed, c.failed,
+            c.attackerDetails, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.bodyWeaponHediff, c.bodyWeaponGroup, c.damageDef, c.damageLabel, c.operation, c.doctor, c.doctorNamed, c.failed,
             c.terrainDef, c.terrainLabel, c.merges,
         }) + (c.last != null ? "|last:" + Fields(c.last) : "");
 

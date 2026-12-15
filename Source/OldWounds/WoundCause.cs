@@ -75,24 +75,31 @@ namespace OldWounds
         internal string tile;
 
         // Who: the attacker's name or label, what it was and its faction then. `attackerNamed`: the attacker is a
-        // pawn's name, "Vex", not what it was, "a warg". `unseen`: the player couldn't see it, and nothing else about it
-        // is kept.
+        // pawn's name, "Vex", not what it was, "a warg", or the number the game gives a colony's animal, "Warg 3".
+        // `unseen`: the player couldn't see it, and nothing else about it is kept.
         internal string attacker;
         internal bool attackerNamed;
         internal string attackerDetails;
         internal bool unseen;
 
-        // With what: a weapon def and its quality (-1 where it has none), or what a natural attack used.
+        // With what: a weapon def and its quality (-1 where it has none), or what a natural attack used. `bodyWeapon` is
+        // the label of the attacker's own weapon as it was then: an implant's, as a power claw, whose def is
+        // `bodyWeaponHediff`; a tool's, as teeth, which the game itself keeps only as text; or, with no tool, a body
+        // part group's, whose def is `bodyWeaponGroup`. Where its def is still loaded, the def's label is shown, in the
+        // game's language now.
         internal string weaponDef;
         internal string weaponLabel;
         internal int quality = -1;
         internal string bodyWeapon;
+        internal string bodyWeaponHediff;
+        internal string bodyWeaponGroup;
         internal string damageDef;
         internal string damageLabel;
 
         // An operation: as the bill named it, who did it, and whether it failed. For an emergence, the operation it
         // happened during. `doctorNamed`, as `attackerNamed`: the doctor is a pawn's name, "Mara", not what it was, "a
-        // paramedic", as a mech no one has named. True when not saved: before it was, every doctor was taken for a name.
+        // paramedic", or the number the game gives a colony's mech, "Paramedic 1". True when not saved: before it was,
+        // every doctor was taken for a name.
         internal string operation;
         internal string doctor;
         internal bool doctorNamed = true;
@@ -181,14 +188,16 @@ namespace OldWounds
         /// new injury (<see cref="AddMerge"/>), each may hold several events, and the order the game copies them in, the
         /// pawn's list, which another mod could reorder, says nothing of which came first. So by time: the earlier
         /// wound's cause is the first, with one from before the mod or made with the pawn before anything recorded; all
-        /// the other's recorded events are its merges; and the latest of all their events is shown. Returns the cause
-        /// the merged wound keeps, one of the two.
+        /// the other's recorded events are its merges; and the latest of all their events is shown. Of one from before
+        /// the mod and one made with the pawn, the one made with the pawn: it is recorded only as the pawn is made with
+        /// the mod there, so a wound with no cause came later. Returns the cause the merged wound keeps, one of the two.
         /// </summary>
         internal static WoundCause CombineCopies(WoundCause kept, WoundCause copy)
         {
             WoundCause first = kept;
             WoundCause other = copy;
-            if (copy.OwnRecorded ? kept.OwnRecorded && copy.tick < kept.tick : kept.OwnRecorded)
+            if (copy.OwnRecorded ? kept.OwnRecorded && copy.tick < kept.tick
+                : kept.OwnRecorded || copy.evidence == Evidence.PreExisting && kept.evidence != Evidence.PreExisting)
             {
                 first = copy;
                 other = kept;
@@ -224,6 +233,8 @@ namespace OldWounds
         {
             int version = CurrentVersion;
             Scribe_Values.Look(ref version, "v");
+            // The default here is Observed, not the field's Unrecorded: the most common kind is left out of the save, and
+            // every save since the first relies on that. Changing it needs a new version.
             Scribe_Values.Look(ref evidence, "evidence");
             Scribe_Values.Look(ref context, "context");
             Scribe_Values.Look(ref tick, "tick", -1);
@@ -241,6 +252,8 @@ namespace OldWounds
             Scribe_Values.Look(ref weaponLabel, "weaponLabel");
             Scribe_Values.Look(ref quality, "quality", -1);
             Scribe_Values.Look(ref bodyWeapon, "bodyWeapon");
+            Scribe_Values.Look(ref bodyWeaponHediff, "bodyWeaponHediff");
+            Scribe_Values.Look(ref bodyWeaponGroup, "bodyWeaponGroup");
             Scribe_Values.Look(ref damageDef, "damageDef");
             Scribe_Values.Look(ref damageLabel, "damageLabel");
             Scribe_Values.Look(ref operation, "operation");
