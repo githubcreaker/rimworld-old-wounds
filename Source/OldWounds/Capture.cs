@@ -23,7 +23,15 @@ namespace OldWounds
         /// Odyssey's porcupine quills, which don't heal on their own and usually take surgery to remove. Not implants,
         /// prosthetics, psylinks, diseases, drugs or pregnancies.
         /// </summary>
-        internal static bool Eligible(Hediff hediff) => hediff is Hediff_Injury || hediff is Hediff_MissingPart || hediff is Hediff_PorcupineQuill;
+        internal static bool Eligible(Hediff hediff) => hediff != null && EligibleClass(hediff.GetType());
+
+        /// <summary>
+        /// Whether conditions of this class get a cause, as <see cref="Eligible"/> decides it for one: the game makes each
+        /// condition of a def as its <see cref="HediffDef.hediffClass"/>. The in-game tests read every def's handling
+        /// through it, so the two can't differ.
+        /// </summary>
+        internal static bool EligibleClass(Type hediffClass) => hediffClass != null && (typeof(Hediff_Injury).IsAssignableFrom(hediffClass)
+            || typeof(Hediff_MissingPart).IsAssignableFrom(hediffClass) || typeof(Hediff_PorcupineQuill).IsAssignableFrom(hediffClass));
 
         /// <summary>Per condition def, whether one of its conditions can ever be hidden.</summary>
         private static readonly Dictionary<HediffDef, bool> canBeHidden = new Dictionary<HediffDef, bool>();

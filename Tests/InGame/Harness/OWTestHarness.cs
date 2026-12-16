@@ -359,6 +359,8 @@ namespace OWTest
 
         private void MainChecks()
         {
+            // How Old Wounds handles each condition the game and its expansions define, against the reviewed list.
+            CoverageChecks();
             Map map = Find.CurrentMap;
             Faction enemy = Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false);
             Check(enemy != null, "the world has an enemy faction for the attackers");
@@ -4469,6 +4471,124 @@ namespace OWTest
             string path = Path.Combine(GenCommandLine.TryGetCommandLineArg("owtestshots", out string folder) ? folder : GenFilePaths.SaveDataFolderPath, name);
             ScreenCapture.CaptureScreenshot(path);
             Log.Message(P + "screenshot: " + path);
+        }
+
+        // ----- main: how Old Wounds handles each condition def the game loaded
+
+        // Core and the expansions, whose conditions are in the reviewed list.
+        private static readonly string[] OfficialPackages =
+        {
+            "ludeon.rimworld", "ludeon.rimworld.royalty", "ludeon.rimworld.ideology", "ludeon.rimworld.biotech", "ludeon.rimworld.anomaly",
+            "ludeon.rimworld.odyssey",
+        };
+
+        // The mods every run loads besides those: with any other, a difference is logged, not failed, as that mod may
+        // change an official def.
+        private static readonly string[] TestPackages = { "brrainz.harmony", "githubcreaker.oldwounds", "owtest.harness" };
+
+        // Each condition def the game loaded, one per line, as the reviewed list has them but for its last column, needs;
+        // run.sh keeps it in its results as <config>-coverage.tsv.
+        private static string CoverageFile => Path.Combine(GenFilePaths.SaveDataFolderPath, "owtest-coverage.tsv");
+
+        /// <summary>
+        /// How Old Wounds handles a condition def, from the def alone, by capture's own rules: "recorded", a wound that
+        /// gets a cause; "recorded, can be hidden", one that gets a hidden marker instead if it is hidden when added;
+        /// "sentence", another condition, which shows the game's sentence where an addition gave it one; "nothing",
+        /// another condition that can be hidden, which shows no sentence.
+        /// </summary>
+        private static string Handling(HediffDef def)
+        {
+            bool hidden = OldWounds.Capture.CanBeHidden(def);
+            if (OldWounds.Capture.EligibleClass(def.hediffClass))
+            {
+                return hidden ? "recorded, can be hidden" : "recorded";
+            }
+            return hidden ? "nothing" : "sentence";
+        }
+
+        /// <summary>
+        /// The reviewed list, built into the harness from coverage.tsv beside it: package, <c>defName</c>, class,
+        /// handling, "wound" where the game shows the condition as a wound, else "-", and needs: "-", or the packages the
+        /// def is loaded with only, any one of them, separated by |, as the <c>MayRequire</c> or <c>MayRequireAnyOf</c>
+        /// in its XML gives. Lines starting with # are comments.
+        /// </summary>
+        private static List<string> ReviewedCoverage()
+        {
+            using (Stream stream = typeof(OWTestComponent).Assembly.GetManifestResourceStream("coverage.tsv"))
+            {
+                if (stream == null)
+                {
+                    return new List<string>();
+                }
+                using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
+                {
+                    return reader.ReadToEnd().Split('\n').Select(l => l.TrimEnd('\r'))
+                        .Where(l => l.Length > 0 && !l.StartsWith("#", StringComparison.Ordinal)).ToList();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Every condition def Core and the loaded expansions define, with how Old Wounds handles it, against the reviewed
+        /// list, so that a game update that adds or removes a condition, or changes one's class or whether it can be
+        /// hidden, fails until the list is reviewed again. Another mod's conditions are counted, not checked, so that
+        /// adding a mod doesn't fail the run; one the game shows as a wound but that gets no cause is named for review.
+        /// Defs only: no pawn and nothing of the save.
+        /// </summary>
+        private void CoverageChecks()
+        {
+            List<string> running = LoadedModManager.RunningModsListForReading.Select(m => m.PackageId.ToLowerInvariant()).ToList();
+            HashSet<string> loaded = new HashSet<string>(running.Where(id => OfficialPackages.Contains(id)));
+            List<string> otherMods = running.Where(id => !OfficialPackages.Contains(id) && !TestPackages.Contains(id)).ToList();
+            List<string[]> rows = DefDatabase<HediffDef>.AllDefsListForReading
+                .Select(d => new[]
+                {
+                    d.modContentPack?.PackageId?.ToLowerInvariant() ?? "-", d.defName, d.hediffClass?.FullName ?? "-", Handling(d),
+                    d.displayWound ? "wound" : "-",
+                })
+                .OrderBy(r => r[0], StringComparer.Ordinal).ThenBy(r => r[1], StringComparer.Ordinal).ToList();
+            File.WriteAllLines(CoverageFile, rows.Select(r => string.Join("\t", r)));
+
+            Dictionary<string, string> now = rows.Where(r => loaded.Contains(r[0])).ToDictionary(r => r[0] + "\t" + r[1], r => string.Join("\t", r));
+            Dictionary<string, string> reviewed = new Dictionary<string, string>();
+            int malformed = 0;
+            foreach (string line in ReviewedCoverage())
+            {
+                string[] fields = line.Split('\t');
+                if (fields.Length != 6)
+                {
+                    malformed++;
+                }
+                else if (loaded.Contains(fields[0]) && (fields[5] == "-" || fields[5].Split('|').Any(loaded.Contains)))
+                {
+                    reviewed[fields[0] + "\t" + fields[1]] = string.Join("\t", fields.Take(5));
+                }
+            }
+            List<string> differences = now.Where(n => !reviewed.ContainsKey(n.Key)).Select(n => "new: " + n.Value)
+                .Concat(reviewed.Where(r => !now.ContainsKey(r.Key)).Select(r => "gone: " + r.Value))
+                .Concat(now.Where(n => reviewed.TryGetValue(n.Key, out string was) && was != n.Value).Select(n => "changed: " + reviewed[n.Key] + " -> " + n.Value))
+                .ToList();
+            string what = "each of the " + now.Count + " conditions " + string.Join(", ", OfficialPackages.Where(loaded.Contains))
+                + " define is in the reviewed list, handled as it says";
+            string detail = reviewed.Count == 0 ? "no reviewed list"
+                : differences.Count + " difference(s)" + (malformed > 0 ? ", " + malformed + " line(s) without six fields" : "") + ": "
+                    + string.Join(" / ", differences.Take(20));
+            if (otherMods.Count == 0)
+            {
+                Check(reviewed.Count > 0 && malformed == 0 && differences.Count == 0, what, detail);
+            }
+            else if (differences.Count > 0)
+            {
+                Log.Message(P + "NOTE coverage, with " + string.Join(", ", otherMods) + " loaded: " + detail);
+            }
+
+            List<string[]> others = rows.Where(r => !OfficialPackages.Contains(r[0])).ToList();
+            Log.Message(P + "coverage: " + others.Count + " condition(s) from other mods"
+                + (others.Count > 0 ? ": " + string.Join(", ", others.GroupBy(r => r[3]).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Count() + " " + g.Key)) : ""));
+            foreach (string[] r in others.Where(r => r[4] == "wound" && !r[3].StartsWith("recorded", StringComparison.Ordinal)))
+            {
+                Log.Message(P + "NOTE coverage: " + r[1] + " (" + r[0] + ", " + r[2] + ") is shown as a wound, but gets no cause; review it");
+            }
         }
 
         // ----- preview: a scene for the Workshop's preview image, made with run.sh --preview

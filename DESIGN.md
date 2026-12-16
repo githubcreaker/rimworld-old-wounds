@@ -360,6 +360,16 @@ over the surgical inspection that made it emerge.
 | `VacuumBurn`, explicitly, though it can't scar | Any hediff while it is not `Visible` (section 4.6) |
 | Odyssey's `Hediff_PorcupineQuill`, which doesn't heal on its own and usually takes surgery to remove | Other conditions: no cause. One with vanilla's sentence is shown as a wound from before the mod (4.5) |
 
+The in-game tests keep this table honest: each condition Core and the
+expansions define is listed, with how Old Wounds handles it, read from the
+def by the mod's own rules, in a reviewed list,
+`Tests/InGame/Harness/coverage.tsv`. Of the 324 conditions Core and the five
+expansions define in 1.7, the 28 that get a cause include every one the game
+shows as a wound; 269 others show vanilla's sentence where they have one,
+and 27 that can be hidden show nothing (4.6). A game update that adds a
+condition, or changes one's class or whether it can be hidden, fails the
+tests until the list is reviewed.
+
 ### 4.5 Display
 
 1. **Tooltip.** A `Hediff.GetTooltip` postfix adds what vanilla doesn't
@@ -734,6 +744,10 @@ With Anomaly (Anomaly alone and all expansions):
   Then a successful inspection, a failed one, an infected surgeon operating,
   and an emergence.
 - An attack by an unseen entity: "an unseen attacker", no identity.
+
+In every configuration, each condition Core and the loaded expansions
+define is checked against the reviewed list of how Old Wounds handles it
+(4.4, "What gets a cause").
 
 Each other expansion alone exercises its own injury sources: Royalty
 (a psylink gained, its level set directly; the ritual that grants one is

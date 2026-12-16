@@ -62,6 +62,11 @@
     </ProjectReference>
   </ItemGroup>
 
+  <!-- The reviewed list of the conditions Core and the expansions define, which main's coverage check compares with. -->
+  <ItemGroup>
+    <EmbeddedResource Include="coverage.tsv" LogicalName="coverage.tsv" />
+  </ItemGroup>
+
   <Target Name="CheckHarnessReferences" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(_RimWorldDir)Assembly-CSharp.dll')" Text="RimWorld 1.7's Assembly-CSharp.dll was not found in '$(_RimWorldDir)'. Pass the folder that holds it: dotnet build -p:RimWorldManagedDir=&quot;/path/to/folder&quot;" />
   </Target>

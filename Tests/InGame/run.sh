@@ -748,6 +748,13 @@ for config in "${configs[@]}"; do
     game_status=$?
     set -e
     cp "$LOG_DIR/Player.log" "$log_copy" 2>/dev/null || : >"$log_copy"
+    # main's coverage report: each condition def the game loaded, with how Old Wounds handles it.
+    if [ "$scenario" = main ]; then
+      rm -f "$RESULTS/$config-coverage.tsv"
+      if [ -f "$SAVEDATA/owtest-coverage.tsv" ]; then
+        mv "$SAVEDATA/owtest-coverage.tsv" "$RESULTS/$config-coverage.tsv"
+      fi
+    fi
 
     LC_ALL=C grep -a -E '\[OWTEST\] (PASS|FAIL|SKIP) ' "$log_copy" | sed -E 's/^.*\[OWTEST\] /  /' || true
     # Error records, each starting with a line like "2026-12-11 02:15:14.231 ERROR [Verse] ...". Errors the engine logs
