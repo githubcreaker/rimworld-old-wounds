@@ -13,6 +13,7 @@
 [Mm]etalhorrors?
 [Nn]ulled
 [Pp]sylinks?
+[Pp]reset('s)?
 [Qq]uadrums?
 [Rr]enderer('s)?
 [Ss]carless
@@ -41,6 +42,7 @@ Medi
 Mia('s)?
 Nia
 Noa('s)?
+Oda('s)?
 Ola('s)?
 Pardeike
 Pia

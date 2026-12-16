@@ -333,6 +333,41 @@ namespace OldWounds
             private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
         }
 
+        /// <summary>
+        /// Character Editor's presets, which it also clones pawns, imports them and changes their race through: loading
+        /// one adds the pawn's wounds again from the preset's text, which holds none of Old Wounds' records, so they are
+        /// recorded as wounds the pawn was made with. Patched only where Character Editor is loaded; a wound added in its
+        /// editor one at a time is recorded as any other.
+        /// </summary>
+        [HarmonyPatch]
+        private static class CharacterEditor_SetHediffsFromSeparatedString
+        {
+            private const string Target = "CharacterEditor.HealthTool:SetHediffsFromSeparatedString";
+
+            private static bool Prepare() =>
+                ModLister.GetActiveModWithIdentifier("void.charactereditor", ignorePostfix: true) != null && AccessTools.Method(Target) != null;
+
+            private static System.Reflection.MethodBase TargetMethod() => AccessTools.Method(Target);
+
+            private static void Prefix(object[] __args, out int __state)
+            {
+                __state = 0;
+                try
+                {
+                    if (__args.Length > 0 && __args[0] is Pawn pawn)
+                    {
+                        __state = Capture.BeginRebuild(pawn);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("preset", e);
+                }
+            }
+
+            private static void Finalizer(int __state) => Capture.EndRebuild(__state);
+        }
+
         private static int Exposure(WoundContext context, Pawn pawn)
         {
             try

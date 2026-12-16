@@ -263,12 +263,38 @@ namespace OldWounds
             return false;
         }
 
+        /// <summary>
+        /// The pawns whose wounds another mod is adding again from a copy that holds none of Old Wounds' records, as
+        /// Character Editor does as it loads a preset, which it also clones and imports pawns through: each wound comes
+        /// back now, with no damage, and its time and cause are as unknown as those of a wound a pawn is made with.
+        /// </summary>
+        [ThreadStatic] private static List<Pawn> rebuilding;
+
+        /// <summary>Marks the pawn's wounds as being added again, until <see cref="EndRebuild"/> with the token given.</summary>
+        internal static int BeginRebuild(Pawn pawn)
+        {
+            (rebuilding ??= new List<Pawn>()).Add(pawn);
+            return rebuilding.Count;
+        }
+
+        /// <summary>Ends the mark this token is for and any made after it; a token of 0 or less ends nothing.</summary>
+        internal static void EndRebuild(int token)
+        {
+            if (token > 0 && rebuilding != null && rebuilding.Count >= token)
+            {
+                rebuilding.RemoveRange(token - 1, rebuilding.Count - token + 1);
+            }
+        }
+
+        private static bool Rebuilding(Pawn pawn) => rebuilding != null && rebuilding.Count > 0 && rebuilding.Contains(pawn);
+
         /// <summary>The cause of a wound being added now.</summary>
         internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report)
         {
             WoundCause cause = new WoundCause();
-            // Made with the pawn: an old wound, whose time and place are unknown.
-            if (Current.ProgramState != ProgramState.Playing || PawnGenerator.IsBeingGenerated(pawn))
+            // Made with the pawn, or added again to it from a copy that holds no record: an old wound, whose time and
+            // place are unknown.
+            if (Current.ProgramState != ProgramState.Playing || PawnGenerator.IsBeingGenerated(pawn) || Rebuilding(pawn))
             {
                 cause.evidence = Evidence.PreExisting;
                 return cause;

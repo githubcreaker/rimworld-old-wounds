@@ -447,6 +447,14 @@ namespace OWTest
             {
                 MedicalSystemChecks(map, mara, zed, vex, rifle, install);
             }
+            if (ModLister.GetActiveModWithIdentifier(CharacterEditorId, ignorePostfix: true) == null)
+            {
+                Log.Message(P + "SKIP the Character Editor checks: run.sh --with-mod <its folder> loads it");
+            }
+            else
+            {
+                CharacterEditorChecks(map, zed, vex, rifle);
+            }
 
             // Removing it again: the shoulder is missing with the operation as its cause.
             Operate(bob, mara, DefDatabase<RecipeDef>.GetNamed("RemoveBodyPart"), shoulder, null);
@@ -785,6 +793,94 @@ namespace OWTest
             Check(underHand.Count == hand.parts.Count && underHand.All(h => Cause(h) == null),
                 "the missing fingers under it, which the health tab doesn't list, record nothing, the replaced one included", Parts(ike, hand));
         }
+
+        // Character Editor, whose presets hold a pawn's wounds as text, with none of Old Wounds' records. It loads one to
+        // clone a pawn, to import one saved in another game, and to change a pawn's race.
+        private const string CharacterEditorId = "void.charactereditor";
+
+        /// <summary>
+        /// With Character Editor loaded: Oda's missing leg, Vex's with the rifle, and her cut, Zed's, are recorded with
+        /// their time. The clone of her that the editor makes as it saves and loads a preset has them again, as older
+        /// wounds from before it was first seen, with no time; Oda keeps hers. A wound the editor adds to the clone one at
+        /// a time is recorded at its time, as any other.
+        /// </summary>
+        private void CharacterEditorChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle)
+        {
+            System.Reflection.MethodInfo rebuild = AccessTools.Method("CharacterEditor.HealthTool:SetHediffsFromSeparatedString");
+            HarmonyLib.Patches info = rebuild != null ? Harmony.GetPatchInfo(rebuild) : null;
+            Check(info != null && info.Owners.Contains("githubcreaker.OldWounds"),
+                "Old Wounds patches Character Editor's HealthTool.SetHediffsFromSeparatedString, which its presets add a pawn's wounds again through");
+            Pawn oda = MakeColonist("Oda", map);
+            BodyPartRecord leg = PartNamed(oda, "Leg");
+            BodyPartRecord arm = PartNamed(oda, "Arm");
+            ShootOff(oda, leg, vex, rifle);
+            DamageInfo cut = new DamageInfo(DamageDefOf.Cut, 3f, 0f, -1f, zed, arm);
+            cut.SetAllowDamagePropagation(false);
+            oda.TakeDamage(cut);
+            List<Hediff> hers = oda.health.hediffSet.hediffs.Where(h => OldWounds.Capture.Eligible(h) && Cause(h)?.Evidence == Evidence.Observed).ToList();
+            if (!Check(hers.Count == 2 && hers.Any(h => h is Hediff_MissingPart && h.Part == leg && Cause(h).Attacker == "Vex")
+                && hers.Any(h => h is Hediff_Injury && h.Part == arm && Cause(h).Attacker == "Zed"),
+                "Vex shoots Oda's leg off and Zed cuts her arm, each recorded", Parts(oda, oda.RaceProps.body.corePart))) return;
+
+            Pawn clone = null;
+            try
+            {
+                Type preset = AccessTools.TypeByName("CharacterEditor.PresetPawn");
+                object copy = Activator.CreateInstance(preset, nonPublic: true);
+                AccessTools.Method(preset, "SavePawn").Invoke(copy, new object[] { oda, -1 });
+                AccessTools.Method(preset, "GeneratePawn").Invoke(copy, new object[] { true, true });
+                clone = AccessTools.Field(preset, "pawn").GetValue(copy) as Pawn;
+            }
+            catch (Exception e)
+            {
+                Check(false, "Character Editor clones Oda through a preset", e.ToString());
+                return;
+            }
+            Hediff_MissingPart cloneLeg = clone != null ? MissingPart(clone, leg) : null;
+            Hediff cloneCut = clone?.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part == arm);
+            // The wounds the health tab lists, not the missing parts under the missing leg, which never get a cause.
+            List<Hediff_MissingPart> shown = clone?.health.hediffSet.GetMissingPartsCommonAncestors() ?? new List<Hediff_MissingPart>();
+            List<Hediff> wounds = clone?.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible).ToList() ?? new List<Hediff>();
+            List<Hediff> listed = wounds.Where(h => !(h is Hediff_MissingPart) || shown.Contains(h)).ToList();
+            string legTip = cloneLeg != null ? Tip(cloneLeg, clone) : "";
+            string cutTip = cloneCut != null ? Tip(cloneCut, clone) : "";
+            string older = "Cause: unknown, from before " + clone?.LabelShort + " was first seen";
+            Check(clone != null && clone != oda && clone.LabelShort == "Oda" && cloneLeg != null && cloneCut != null
+                && listed.Count == 2 && listed.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting && c.Tick < 0)
+                && wounds.Except(listed).All(h => Cause(h) == null)
+                && legTip.Contains(older) && cutTip.Contains(older) && CountOf(legTip, "Cause:") == 1 && CountOf(cutTip, "Cause:") == 1
+                && !Dated(legTip) && !Dated(cutTip) && !legTip.Contains("Vex") && !cutTip.Contains("Zed"),
+                "Character Editor's clone of Oda has her missing leg and cut again, each from before the clone was first seen, with no time",
+                (clone != null ? Parts(clone, clone.RaceProps.body.corePart) : "no clone") + "\n" + legTip + "\n" + cutTip);
+            Hediff_MissingPart ownLeg = MissingPart(oda, leg);
+            string ownTip = ownLeg != null ? Tip(ownLeg, oda) : "";
+            Check(ownLeg != null && Cause(ownLeg) is WoundCause own && own.Evidence == Evidence.Observed && own.Attacker == "Vex"
+                && ownTip.Contains("Cause: Vex (") && HasTimeSince(ownTip),
+                "Oda keeps her missing leg's cause, Vex's, with its time", ownTip);
+            if (clone == null)
+            {
+                return;
+            }
+
+            BodyPartRecord torso = PartNamed(clone, "Torso");
+            AccessTools.Method("CharacterEditor.HealthTool:AddHediff2").Invoke(null,
+                new object[] { clone, false, HediffDefOf.Cut, 2f, torso, false, -1, -1, -1, null });
+            Hediff added = clone.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part == torso);
+            string addedTip = added != null ? Tip(added, clone) : "";
+            Check(added != null && Cause(added) is WoundCause now && now.Evidence != Evidence.PreExisting && now.Tick == Find.TickManager.TicksGame
+                && Dated(addedTip),
+                "a cut the editor adds to the clone's torso, one at a time, is recorded at its time", Describe(added) + "\n" + addedTip);
+            // Kept, as the editor keeps its clones: the game may have given the clone relatives as it made it, whose
+            // relations name it, so it is saved with them.
+            Log.Message(P + "the clone, " + clone.ThingID + ", has " + (clone.relations?.RelatedPawns.Count() ?? 0) + " related pawns");
+            Find.WorldPawns.PassToWorld(clone, PawnDiscardDecideMode.KeepForever);
+        }
+
+        /// <summary>
+        /// Whether a tooltip says when: the date with how long ago in brackets after it, or how long ago alone, as "Just
+        /// now", for a pawn on no tile, as a clone is before the editor places it.
+        /// </summary>
+        private static bool Dated(string tip) => HasTimeSince(tip) || Regex.IsMatch(tip ?? "", @"(?i)\bjust now\b|\bago\b");
 
         /// <summary>A shot of more than twice the part's health, which the game doesn't reduce to spare it.</summary>
         private static Hediff_MissingPart ShootOff(Pawn pawn, BodyPartRecord part, Pawn by, ThingDef weapon)

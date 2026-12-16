@@ -310,6 +310,7 @@ over the surgical inspection that made it emerge.
 | Damage with an instigator | `DamageInfo` | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn | `PawnGenerator.IsBeingGenerated(pawn)`; also `AgeInjuryUtility`'s peg leg | pre-existing, date unknown |
+| Pawn loaded from a Character Editor preset | A mark on the pawn while the preset gives it its wounds again, which happens when the editor clones a pawn, imports one saved in another game or changes a pawn's race. The preset keeps each wound's kind, part and severity, none of Old Wounds' records. Patched only where Character Editor is loaded; a wound added in its editor one at a time is recorded as any other. | pre-existing, date unknown |
 | Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. A frame applies only to damage with no attacker and no weapon, neither a thing nor a hediff such as an implanted claw, as each giver deals, and to the parts it destroys, which carry that damage: a hit another mod deals there names its attacker, and a wound added with no damage isn't the exposure's. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
 | Rituals (phase 2) | `JobDriver_Blind.Blind` and `JobDriver_Scarify.Scarify`, which run inside a toil: the doer comes from the executing job driver. If the job can't be matched, the performer is unknown. | contextual |
 | Found wounded (phase 2) | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
@@ -585,7 +586,15 @@ vanilla's fields at draw time:
   attacker, and the shot that takes the bionic hand off, which the health
   tab then lists, records the shooter and the weapon, kept through a load.
   That shot had no cause until capture asked the tab's own list of missing
-  parts (4.4; Appendix B).
+  parts (4.4; Appendix B). Character Editor (`void.charactereditor`), which
+  edits pawns and saves them as presets, to clone one or load it in another
+  game: `core` and `all` pass as without it, and `main` checks its own case.
+  The clone it makes of a pawn has her wounds again, but the preset keeps no
+  record of them, so each reads as a wound the clone arrived with, from
+  before it was first seen, with no date; the pawn keeps hers, and a wound
+  added in the editor is recorded at its time. Until capture took a
+  preset's wounds as such, each read "not recorded", dated the moment the
+  preset was loaded (4.4, context table; Appendix B).
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the
@@ -781,7 +790,7 @@ now comes before the weapon in hand.
 | "Negligible" cost is unmeasured | **Accepted**, and since measured: section 4.8. |
 | Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labeled as inferred. |
 | Run all 32 DLC configurations | **Replaced:** Core, all, and each expansion alone. |
-| Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. As of 2026-12-15, from their Workshop pages: Combat Extended has no release for 1.7, only unofficial ports with many problems reported, where a failure couldn't be told from one of Old Wounds'; Multiplayer has none either, only 1.5 and 1.6; no Workshop page was found for Surgery Improved. Character Editor has a version for 1.7, and can be tested once subscribed. Medical System Expansion 2 has since been tested (4.8). |
+| Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. As of 2026-12-15, from their Workshop pages: Combat Extended has no release for 1.7, only unofficial ports with many problems reported, where a failure couldn't be told from one of Old Wounds'; Multiplayer has none either, only 1.5 and 1.6; Surgery Improved has none yet. Medical System Expansion 2 and Character Editor have since been tested (4.8). |
 
 ## Appendix B: implementation review
 
@@ -857,4 +866,5 @@ reproduced these in the game. Each was checked against the build since.
 | An event in several pieces that merge into two wounds is noted as shared once per piece, so duplication subtracts it more than once, down to a negative count (a later review) | **Fixed** (4.4): every piece of an event notes one ID, the event's. Tested on Ari with four pieces, and after a save and reload, duplicating her again. |
 | Where an event's pieces merge into different wounds apart, so its wounds take different IDs for it, unifying them leaves the other IDs in the shared lists, and duplication can subtract the event twice (a later review) | **Fixed** (4.4): every wound on the pawn with one of the other IDs takes the chosen one. Tested with three burns apart, given three pieces that merge into one, two, then all three, tried in three orders. |
 | The weapons tests accept a latest merge from the wrong attacker, and bound merges by every shot fired, missed bursts included, so a piece counted twice can pass when a later shot lands (a later review) | **Fixed**: the latest merge must be the shot's too; with no flame, each wound's count of merges is watched tick by tick, never rising in the tick the wound was made nor by more than one in a tick, and burst by burst, by no more than that burst's shots. |
+| With Character Editor, the wounds of a pawn it clones, or loads from a preset, read "not recorded", dated the moment the preset was loaded: the preset keeps none of Old Wounds' records, and capture took each wound as a new one (a later review, testing with it) | **Fixed** (4.4, context table): while a preset gives a pawn its wounds again, capture records each as one the pawn arrived with, from before it was first seen, with no date. A wound added in the editor one at a time is recorded as any other. Tested on Oda, cloned with Character Editor; the check failed before the fix. |
 | With Medical System Expansion 2, a bionic hand shot off, which the health tab lists, has no cause: capture skipped a missing part at or under an added part, as the game alone never lists one, and that mod lists the parts of a prosthesis (found testing with it) | **Fixed** (4.4): capture skips a missing part only where the health tab's own list of missing parts, made again at the end of each addition, leaves it out, so it follows a mod that changes the list; in the game alone the two agree. Tested on Ike, with Medical System Expansion 2; the check failed before the fix. |
