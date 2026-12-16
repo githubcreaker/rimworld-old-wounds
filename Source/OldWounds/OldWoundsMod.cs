@@ -35,6 +35,14 @@ namespace OldWounds
             FailedPatches = Patches.Apply(new Harmony(HarmonyId), Patches.Classes);
             try
             {
+                Patches.NoteUses();
+            }
+            catch (System.Exception e)
+            {
+                WoundCauses.ReportOnce("summary", e);
+            }
+            try
+            {
                 Whereabouts.RegisterBuiltIn();
             }
             catch (System.Exception e)

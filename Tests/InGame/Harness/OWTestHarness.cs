@@ -836,8 +836,28 @@ namespace OWTest
         /// </summary>
         private void CharacterEditorChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle)
         {
-            System.Reflection.MethodInfo rebuild = AccessTools.Method("CharacterEditor.HealthTool:SetHediffsFromSeparatedString");
-            HarmonyLib.Patches info = rebuild != null ? Harmony.GetPatchInfo(rebuild) : null;
+            const string tool = "CharacterEditor.HealthTool";
+            const string preset = "CharacterEditor.PresetPawn";
+            System.Reflection.MethodInfo rebuild = EditorMethod(tool, "SetHediffsFromSeparatedString", true, typeof(void), typeof(Pawn), typeof(string));
+            System.Reflection.MethodInfo restoreOne = EditorMethod(tool, "AddHediffByName", true, typeof(void), typeof(Pawn), typeof(string), typeof(float),
+                typeof(string), typeof(int), typeof(bool), typeof(int), typeof(int), typeof(int), typeof(string));
+            System.Reflection.MethodInfo addOne = EditorMethod(tool, "AddHediff2", true, typeof(void), typeof(Pawn), typeof(bool), typeof(HediffDef), typeof(float),
+                typeof(BodyPartRecord), typeof(bool), typeof(int), typeof(int), typeof(int), typeof(Pawn));
+            System.Reflection.MethodInfo save = EditorMethod(preset, "SavePawn", false, typeof(string), typeof(Pawn), typeof(int));
+            System.Reflection.MethodInfo generate = EditorMethod(preset, "GeneratePawn", false, typeof(void), typeof(bool), typeof(bool));
+            List<string> lacking = new (System.Reflection.MethodInfo method, string what)[]
+            {
+                (rebuild, "static void HealthTool.SetHediffsFromSeparatedString(Pawn, string)"),
+                (restoreOne, "static void HealthTool.AddHediffByName(Pawn, string, float, string, int, bool, int, int, int, string)"),
+                (addOne, "static void HealthTool.AddHediff2(Pawn, bool, HediffDef, float, BodyPartRecord, bool, int, int, int, Pawn)"),
+                (save, "string PresetPawn.SavePawn(Pawn, int)"), (generate, "void PresetPawn.GeneratePawn(bool, bool)"),
+            }.Where(m => m.method == null).Select(m => m.what).ToList();
+            if (!Check(lacking.Count == 0, "Character Editor has each method the tests use, by its exact signature",
+                "none, or more than one, of: " + string.Join("; ", lacking)))
+            {
+                return;
+            }
+            HarmonyLib.Patches info = Harmony.GetPatchInfo(rebuild);
             Check(info != null && info.Owners.Contains("githubcreaker.OldWounds"),
                 "Old Wounds patches Character Editor's HealthTool.SetHediffsFromSeparatedString, which its presets add a pawn's wounds again through");
             Pawn oda = MakeColonist("Oda", map);
@@ -855,7 +875,6 @@ namespace OWTest
             // Zed's cut on the clone's neck, as the preset's first wound comes back, before the others.
             BodyPartRecord neck = PartNamed(oda, "Neck");
             Harmony harmony = new Harmony("owtest.restore");
-            System.Reflection.MethodInfo restoreOne = AccessTools.Method("CharacterEditor.HealthTool:AddHediffByName");
             strikeBy = zed;
             strikePart = neck;
             strikeAt = -1;
@@ -863,11 +882,10 @@ namespace OWTest
             try
             {
                 harmony.Patch(restoreOne, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(StrikeDuringRestore))));
-                Type preset = AccessTools.TypeByName("CharacterEditor.PresetPawn");
-                object copy = Activator.CreateInstance(preset, nonPublic: true);
-                AccessTools.Method(preset, "SavePawn").Invoke(copy, new object[] { oda, -1 });
-                AccessTools.Method(preset, "GeneratePawn").Invoke(copy, new object[] { true, true });
-                clone = AccessTools.Field(preset, "pawn").GetValue(copy) as Pawn;
+                object copy = Activator.CreateInstance(save.DeclaringType, nonPublic: true);
+                save.Invoke(copy, new object[] { oda, -1 });
+                generate.Invoke(copy, new object[] { true, true });
+                clone = AccessTools.Field(save.DeclaringType, "pawn").GetValue(copy) as Pawn;
             }
             catch (Exception e)
             {
@@ -876,10 +894,7 @@ namespace OWTest
             }
             finally
             {
-                if (restoreOne != null)
-                {
-                    harmony.Unpatch(restoreOne, HarmonyPatchType.Postfix, harmony.Id);
-                }
+                harmony.Unpatch(restoreOne, HarmonyPatchType.Postfix, harmony.Id);
                 strikeBy = null;
             }
             Hediff_MissingPart cloneLeg = clone != null ? MissingPart(clone, leg) : null;
@@ -917,8 +932,7 @@ namespace OWTest
             }
 
             BodyPartRecord torso = PartNamed(clone, "Torso");
-            AccessTools.Method("CharacterEditor.HealthTool:AddHediff2").Invoke(null,
-                new object[] { clone, false, HediffDefOf.Cut, 2f, torso, false, -1, -1, -1, null });
+            addOne.Invoke(null, new object[] { clone, false, HediffDefOf.Cut, 2f, torso, false, -1, -1, -1, null });
             Hediff added = clone.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part == torso);
             string addedTip = added != null ? Tip(added, clone) : "";
             Check(added != null && Cause(added) is WoundCause now && now.Evidence != Evidence.PreExisting && now.Tick == Find.TickManager.TicksGame
@@ -941,6 +955,22 @@ namespace OWTest
         /// The test patch on Character Editor's restore of one wound: cuts the pawn once, after the first, as another mod's
         /// damage could, and notes how many wounds the pawn had back then.
         /// </summary>
+        /// <summary>
+        /// A method of Character Editor's by its exact signature: declared by that type, static or not, giving that and
+        /// taking exactly those, and not generic; null with none or more than one. An overload a later version adds is
+        /// passed over, as Old Wounds passes it over.
+        /// </summary>
+        private static System.Reflection.MethodInfo EditorMethod(string type, string name, bool isStatic, Type returns, params Type[] parameters)
+        {
+            System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.DeclaredOnly | System.Reflection.BindingFlags.Public
+                | System.Reflection.BindingFlags.NonPublic | (isStatic ? System.Reflection.BindingFlags.Static : System.Reflection.BindingFlags.Instance);
+            List<System.Reflection.MethodInfo> found = (AccessTools.TypeByName(type)?.GetMethods(flags) ?? new System.Reflection.MethodInfo[0])
+                .Where(m => m.Name == name && !m.ContainsGenericParameters && m.ReturnType == returns
+                    && m.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameters))
+                .ToList();
+            return found.Count == 1 ? found[0] : null;
+        }
+
         private static void StrikeDuringRestore(object[] __args)
         {
             if (strikeBy == null || __args.Length == 0 || !(__args[0] is Pawn pawn))
@@ -3246,7 +3276,8 @@ namespace OWTest
             const string own = "githubcreaker.OldWounds";
             const string without = "nothing, as only the tests look for it.";
             Type[] takes = { typeof(Pawn), typeof(string) };
-            int Warned(string text) => Log.Messages.Count(m => m.type == LogMessageType.Warning && m.text.Contains(text));
+            // Counting repeats, as the game's log folds a message the same as the one before it into that one.
+            int Warned(string text) => Log.Messages.Where(m => m.type == LogMessageType.Warning && m.text.Contains(text)).Sum(m => m.repeats);
             System.Reflection.MethodInfo Look(string package, string type, out string thrown)
             {
                 thrown = null;
@@ -3301,6 +3332,16 @@ namespace OWTest
         {
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
             internal static int Count() => 1;
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            internal static int Bare() => 1;
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            internal static int Owned() => 1;
+        }
+
+        private static void OwnedPostfix()
+        {
         }
 
         /// <summary>A patch class whose target can't be found: it throws, as a lookup in another mod's changed code could.</summary>
@@ -3324,9 +3365,11 @@ namespace OWTest
         /// The developer summary. The game put it in the log once as it started, in developer mode, as the tests run it:
         /// Old Wounds' version, the same in About.xml and the DLL; the methods it patched, the game's and Character
         /// Editor's where that is loaded, with none failed; the other mods it uses, Character Editor and Vanilla Expanded
-        /// Framework where loaded, and none otherwise; and the finders of a pawn's place, Old Wounds' own for outposts where
-        /// the framework is loaded. Without developer mode, nothing is said. Then the patches going in class by class, as
-        /// Old Wounds puts in its own: a class that fails is reported once, and the one after it still goes in.
+        /// Framework where loaded, and none otherwise; and the mods whose finders of a pawn's place are registered, in the
+        /// order they are asked: Old Wounds' own for outposts where the framework is loaded, the one the harness registers as
+        /// the game starts, as another mod would, after it, and any other mod's, as one built on the guide's example. Without
+        /// developer mode, nothing is said. Then the patches going in class by class, as Old Wounds puts in its own: a class
+        /// that fails is reported once, and the one after it still goes in.
         /// </summary>
         private void DiagnosticsChecks()
         {
@@ -3349,11 +3392,29 @@ namespace OWTest
             {
                 uses.Add(framework.Name + ": a wound dealt at one of its outposts gets the outpost's name, tile and date");
             }
+
+            // The finders registered as the game started, as nothing registers one before these checks: Old Wounds' own
+            // where the framework is loaded, the harness's, after it, and any other loaded mod's, each named by the mod its
+            // code is in.
+            List<Func<Pawn, WorldObject>> finders = new List<Func<Pawn, WorldObject>>(
+                (List<Func<Pawn, WorldObject>>)AccessTools.Field(typeof(OldWounds.Whereabouts), "finders").GetValue(null));
+            System.Reflection.Assembly own = typeof(OldWounds.Whereabouts).Assembly;
+            int ownAt = finders.FindIndex(f => f.Method.DeclaringType?.Assembly == own);
+            int harnessAt = finders.FindIndex(f => f.Method == ((Func<Pawn, WorldObject>)StartupFinder.NoOne).Method);
+            Check(finders.Count(f => f.Method.DeclaringType?.Assembly == own) == (framework != null ? 1 : 0)
+                && finders.Count(f => f.Method.DeclaringType == typeof(StartupFinder)) == 1 && harnessAt > ownAt,
+                "Old Wounds registered its own finder for outposts " + (framework != null ? "once, as the framework is loaded" : "not at all, without the framework")
+                + ", and the harness's, registered as the game started, comes after it",
+                string.Join(", ", finders.Select(f => f.Method.DeclaringType?.FullName + "." + f.Method.Name)));
+            string harnessName = ModLister.GetActiveModWithIdentifier("owtest.harness", ignorePostfix: true)?.Name;
+            List<string> from = finders.Select(f => f.Method.DeclaringType?.Assembly).Select(a => a == own ? self.Name
+                : a == typeof(StartupFinder).Assembly ? harnessName
+                : LoadedModManager.RunningModsListForReading.FirstOrDefault(m => m.assemblies.loadedAssemblies.Contains(a))?.Name).ToList();
             string header = "[Old Wounds] " + version + ", as started";
             string expected = "[Old Wounds] " + version + SummaryMark
                 + "\n  Patched " + patched.Count + " method(s): " + string.Join(", ", patched)
                 + "\n  Other mods: " + (uses.Count > 0 ? string.Join("; ", uses) : "none that Old Wounds uses is loaded")
-                + "\n  Finders of a pawn's place: " + (framework != null ? "1, from " + self.Name : "0");
+                + "\n  Finders of a pawn's place: " + from.Count + (from.Count > 0 ? ", from " + string.Join(", ", from) : "");
             // The game's log folds a message the same as the one before it into that one's count of repeats.
             List<LogMessage> logged = Log.Messages.Where(m => m.type == LogMessageType.Message && m.text.StartsWith(header, StringComparison.Ordinal)).ToList();
             List<string> said = logged.Select(m => m.text).ToList();
@@ -3392,6 +3453,32 @@ namespace OWTest
                     && reports[0].Contains(PatchThrowText),
                     "patch classes go in one by one: one that fails is reported once and named, and the next still goes in",
                     (thrown ?? "failed: " + string.Join(", ", failed ?? new List<string>())) + "; count " + count + "; reports:\n" + string.Join("\n", reports));
+
+                // A mod counts as used only where Old Wounds' own patch is on its method: not on one with no patch, as
+                // after a patch that failed, nor on one with another mod's patch alone. Old Wounds stands for the mod.
+                const string what = "only the tests' own methods";
+                string line = self.Name + ": " + what;
+                System.Reflection.MethodInfo bare = AccessTools.Method(typeof(PatchedTool), nameof(PatchedTool.Bare));
+                System.Reflection.MethodInfo others = AccessTools.Method(typeof(PatchedTool), nameof(PatchedTool.Count));
+                System.Reflection.MethodInfo owned = AccessTools.Method(typeof(PatchedTool), nameof(PatchedTool.Owned));
+                bool forBare = OldWounds.Optional.UsedIfPatched("githubcreaker.OldWounds", bare, what);
+                bool forOthers = OldWounds.Optional.UsedIfPatched("githubcreaker.OldWounds", others, what);
+                bool notedEarly = OldWounds.Optional.Uses.Contains(line);
+                Harmony asOldWounds = new Harmony(OldWounds.OldWoundsMod.HarmonyId);
+                bool forOwned;
+                try
+                {
+                    asOldWounds.Patch(owned, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(OwnedPostfix))));
+                    forOwned = OldWounds.Optional.UsedIfPatched("githubcreaker.OldWounds", owned, what);
+                }
+                finally
+                {
+                    // That method alone: Old Wounds' other patches stay.
+                    asOldWounds.Unpatch(owned, HarmonyPatchType.Postfix, asOldWounds.Id);
+                }
+                Check(!forBare && !forOthers && !notedEarly && forOwned && OldWounds.Optional.Uses.Count(u => u == line) == 1,
+                    "a mod is noted as used only where Old Wounds' own patch is on its method, not with none or with another mod's alone",
+                    "no patch: " + forBare + ", another mod's: " + forOthers + ", noted before: " + notedEarly + ", Old Wounds': " + forOwned);
             }
             finally
             {
@@ -5353,7 +5440,8 @@ namespace OWTest
             c.terrainDef, c.terrainLabel, c.merges, c.sharedMerges == null ? "-" : string.Join(",", c.sharedMerges),
         }) + (c.last != null ? "|last:" + Fields(c.last) : "");
 
-        private static int ErrorCount() => Log.Messages.Count(m => m.type == LogMessageType.Error);
+        // Counting repeats, as the game's log folds a message the same as the one before it into that one.
+        private static int ErrorCount() => Log.Messages.Where(m => m.type == LogMessageType.Error).Sum(m => m.repeats);
 
         private bool Check(bool ok, string what, string detail = null)
         {
@@ -5380,6 +5468,24 @@ namespace OWTest
             step = 10;
             frames = 0;
         }
+    }
+
+    /// <summary>
+    /// A finder of a pawn's place the harness registers as the game starts, from a static constructor, as another mod
+    /// would, for the developer summary's checks: it knows no pawn. Registered only in a test run.
+    /// </summary>
+    [StaticConstructorOnStartup]
+    public static class StartupFinder
+    {
+        static StartupFinder()
+        {
+            if (GenCommandLine.TryGetCommandLineArg("owtest", out string _))
+            {
+                OldWounds.Whereabouts.Register(NoOne);
+            }
+        }
+
+        internal static WorldObject NoOne(Pawn pawn) => null;
     }
 
     /// <summary>

@@ -25,6 +25,21 @@ namespace OldWounds
         /// <summary>Notes, for the developer summary, that Old Wounds uses this loaded mod: what it does with it.</summary>
         internal static void Used(string packageId, string what) => Note(NameOf(packageId) + ": " + what);
 
+        /// <summary>
+        /// Notes this loaded mod as used, as <see cref="Used"/>, where its <paramref name="method"/> holds a patch of Old
+        /// Wounds' own; a method Old Wounds found but failed to patch, or another mod's patch on it alone, isn't use.
+        /// Whether it was noted.
+        /// </summary>
+        internal static bool UsedIfPatched(string packageId, MethodBase method, string what)
+        {
+            if (method == null || Harmony.GetPatchInfo(method)?.Owners.Contains(OldWoundsMod.HarmonyId) != true)
+            {
+                return false;
+            }
+            Used(packageId, what);
+            return true;
+        }
+
         /// <summary>The active mod with this package ID, or null.</summary>
         internal static ModMetaData Active(string packageId) => ModLister.GetActiveModWithIdentifier(packageId, ignorePostfix: true);
 

@@ -595,25 +595,25 @@ vanilla's fields at draw time:
   rest.
 - **A summary in developer mode.** As the game finishes starting, once every
   mod's static constructors have run, so that a finder another mod registers
-  from one of its own is counted, Old Wounds puts one message in the log: its
-  version, the methods it patched and any patch class that failed, the other
-  mods it uses, and the mods whose finders of a pawn's place are registered,
-  in the order they are asked. In the game alone it reads `[Old Wounds]
-  0.1.0, as started (shown in developer mode):`, then, each on a line of
-  its own, `Patched 15 method(s):` with their names, `Other mods: none that
-  Old Wounds uses is loaded` and `Finders of a pawn's place: 0`. Without
-  developer mode it says nothing. It lists Old Wounds' own patches
+  from one of its own is counted, Old Wounds puts one message in the log:
+  its version, the methods it patched and any patch class that failed, the
+  other mods it uses, and the mods whose finders of a pawn's place are
+  registered, in the order they are asked. In the game alone it reads `[Old
+  Wounds] 0.1.0, as started (shown in developer mode):`, then, each on a
+  line of its own, `Patched 15 method(s):` with their names, `Other mods:
+  none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
+  Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
   too, but that says nothing of what it changes: a prefix may do nothing, or
-  skip the method. A mod Old Wounds can use is treated in one of three
-  ways. One not loaded is passed over without a word. One loaded and used
-  is named in the summary, with what Old Wounds does with it. One loaded but
-  without the class or method Old Wounds looks up, as after an update of it,
-  is warned of once, naming what goes without it, and named in the summary
-  as not used. A finder that throws or gives a world object it can't use is
-  passed over for the next (4.4): the wound keeps its cause, without the
-  place where no finder gives one. Recording a cause depends on none of
-  them.
+  skip the method. A mod Old Wounds can use is treated in one of three ways.
+  One not loaded is passed over without a word. One loaded and used, which
+  for a patch means Old Wounds' own is on its method, is named in the
+  summary, with what Old Wounds does with it. One loaded but without the
+  class or method Old Wounds looks up, as after an update of it, is warned
+  of once, naming what goes without it, and named in the summary as not
+  used. A finder that throws or gives a world object it can't use is passed
+  over for the next (4.4): the wound keeps its cause, without the place
+  where no finder gives one. Recording a cause depends on none of them.
 - **Tested with other mods** (`run.sh --with-mod`, the tests'
   [README](Tests/InGame/README.md)). Quality Colors (Continued): `main`
   checks that the tooltip keeps its color for a weapon's quality. Vanilla
@@ -985,3 +985,7 @@ reproduced these in the game. Each was checked against the build since.
 | The guide for mod authors said a cause goes when its wound is removed, but it goes only when the hediff object does: another mod holding a removed hediff still gets its cause (a later review) | **Fixed:** the guide and `TryGet`'s own comment say a cause belongs to the hediff object, and that a lookup doesn't show the wound is still on the pawn. |
 | The finders' checks, the throwing finder's among them, checked a cut's attacker and place but not when it was recorded (a later review) | **Tested:** each also checks the cut's tick, as do the new holders' checks. |
 | Nothing said in one place what Old Wounds started with, for whoever looks into a problem: its version, the patches that went in, the other mods it uses and the finders registered; and its patch classes went in with one call, so one that failed stopped those after it and the outposts' finder (a later review) | **Fixed** (4.8): in developer mode, one message as the game finishes starting gives the version, Old Wounds' own patches and any that failed, the other mods it uses or would but can't, and the mods whose finders are registered; each patch class goes in on its own, and one that fails is reported once. Tested in `main` against what each configuration loads, and with Character Editor and the outposts' mods loaded. With the patch classes under one error handler, the summary logged without developer mode, and the summary not queued at startup, for a run, those checks failed. The check that Old Wounds logs nothing about a metalhorror passes over the summary, which names the metalhorror's method it patches and tells of no pawn. |
+| The summary's check took the finders registered to be Old Wounds' own for outposts or none, so a mod registering its own, as the guide's example does, failed it, though the summary named it rightly (a later review) | **Fixed:** the check reads the finders registered and names each by its mod, in their order, and checks apart that Old Wounds' own is there only where the framework is loaded. The harness now registers a finder of its own as the game starts, from a static constructor, as another mod would, which must come after Old Wounds'. Tested with the guide's lodge example built into a mod and loaded with Character Editor and the outposts' mods: "3, from Example Lodge, Old Wounds, Old Wounds test harness", and the checks pass. |
+| The tests looked up Character Editor's methods by name alone, so an overload a later version adds, which Old Wounds passes over, would have broken them (a later review) | **Fixed:** each method the tests use, the one Old Wounds patches and the four that save and load a preset and add a wound, is looked up by its exact signature, by code of the tests' own, and a check names any that is missing. |
+| Character Editor was noted as used as soon as its method was found, before Harmony put the patch in, so a patch that failed would have been named as failed and as used at once (a later review) | **Fixed:** it is noted once the patches are in, only where Old Wounds' own patch is on its method. Tested on methods of the harness's own: one with no patch and one with another mod's patch alone aren't noted, one with Old Wounds' is. With the patch's owner unchecked for a run, that check failed. |
+| The check that a missing method is warned of once counted the log's entries, and the game's log folds a message the same as the one before it into that one, so a warning given twice in a row read as once (a later review) | **Fixed:** that check, and the count of errors, add up the repeats, as the summary's checks already did. With the warning given each time instead of once, for a run, the five checks of a missing method failed with two warnings each. |

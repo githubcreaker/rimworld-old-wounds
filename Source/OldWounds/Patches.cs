@@ -41,6 +41,12 @@ namespace OldWounds
             return failed;
         }
 
+        /// <summary>
+        /// Notes, for the developer summary, each other mod whose method Old Wounds patched, once the patches are in: one
+        /// whose method was found but couldn't be patched isn't used.
+        /// </summary>
+        internal static void NoteUses() => CharacterEditor_SetHediffsFromSeparatedString.NoteUse();
+
         /// <summary>Capture: every normal addition of a hediff passes through here (section 4.4).</summary>
         [HarmonyPatch(typeof(HediffSet), nameof(HediffSet.AddDirect))]
         private static class HediffSet_AddDirect
@@ -385,15 +391,15 @@ namespace OldWounds
                     target = Optional.Method(PackageId, "CharacterEditor.HealthTool", "SetHediffsFromSeparatedString", true,
                         typeof(void), new[] { typeof(Pawn), typeof(string) },
                         "a wound a preset gives a pawn again will read \"not recorded\", dated the moment the preset is loaded.");
-                    if (target != null)
-                    {
-                        Optional.Used(PackageId, "a wound a preset gives a pawn again reads as one the pawn arrived with");
-                    }
                 }
                 return target != null;
             }
 
             private static MethodBase TargetMethod() => target;
+
+            /// <summary>Notes Character Editor as used, for the developer summary, where Old Wounds' patch is on its method.</summary>
+            internal static void NoteUse() =>
+                Optional.UsedIfPatched(PackageId, target, "a wound a preset gives a pawn again reads as one the pawn arrived with");
 
             private static void Prefix(object[] __args, out int __state)
             {
