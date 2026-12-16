@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using RimWorld.Planet;
@@ -63,7 +64,8 @@ namespace OldWounds
         /// <summary>
         /// The finder for a class of outposts, which hold their pawns themselves: a map parent, as an outpost on the
         /// planet is, whose <c>Has(Pawn)</c> says whether it holds a pawn. Null, with what the class lacks, for a class
-        /// that isn't one, or has no such method: none, a static one, or one that takes or gives anything else.
+        /// that isn't one, or has no such method: none, a static one, a generic one, or one that takes or gives anything
+        /// else. A generic one or a static one beside it is passed over.
         /// </summary>
         internal static Func<Pawn, WorldObject> OutpostFinder(Type outpost, out string missing)
         {
@@ -72,9 +74,8 @@ namespace OldWounds
                 missing = "map parent class " + (outpost?.FullName ?? OutpostType);
                 return null;
             }
-            MethodInfo has = AccessTools.Method(outpost, "Has", new[] { typeof(Pawn) });
-            ParameterInfo[] parameters = has?.GetParameters();
-            if (has == null || has.IsStatic || has.ReturnType != typeof(bool) || parameters.Length != 1 || parameters[0].ParameterType != typeof(Pawn))
+            MethodInfo has = HasMethod(outpost);
+            if (has == null)
             {
                 missing = "method bool " + outpost.FullName + ".Has(Pawn)";
                 return null;
@@ -92,6 +93,32 @@ namespace OldWounds
                 }
                 return null;
             };
+        }
+
+        /// <summary>
+        /// The class's own <c>bool Has(Pawn)</c>, an instance method and not generic, or else the nearest of its base
+        /// classes'; null with none, or more than one in one class. Never throws: a lookup that does is taken for none.
+        /// </summary>
+        private static MethodInfo HasMethod(Type outpost)
+        {
+            try
+            {
+                for (Type type = outpost; type != null; type = type.BaseType)
+                {
+                    MethodInfo[] found = type.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                        .Where(m => m.Name == "Has" && !m.ContainsGenericParameters && m.ReturnType == typeof(bool)
+                            && m.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(Pawn) }))
+                        .ToArray();
+                    if (found.Length > 0)
+                    {
+                        return found.Length == 1 ? found[0] : null;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+            }
+            return null;
         }
 
         /// <summary>
@@ -137,7 +164,7 @@ namespace OldWounds
         /// tests the ID alone, and the game's own lookup of a layer the world doesn't have throws, as its comparison of two
         /// tiles with one ID on different layers does.
         /// </summary>
-        private static bool OnPlanet(PlanetTile tile)
+        internal static bool OnPlanet(PlanetTile tile)
         {
             if (!tile.Valid)
             {

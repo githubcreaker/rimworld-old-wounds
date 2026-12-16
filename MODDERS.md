@@ -56,7 +56,7 @@ Keep to what the player could see:
 - **Show nothing for a `Hidden` cause.** Don't fall back to the game's own fields for that wound either, such as when the game added it: they could date a condition the player wasn't shown.
 - **Say nothing about an `Unseen` attacker** beyond that it was unseen.
 
-A cause lasts as long as its wound. A wound that becomes a scar is the same hediff, and keeps it. When the game removes a wound, as when it heals, nothing keeps its cause: if your mod needs it after that, copy what it needs while the wound is there. A cause is saved inside its wound's own save node. A game saved without Old Wounds drops it.
+A cause belongs to the hediff object it was recorded for. `TryGet` gives the record of the hediff you pass, whether or not that hediff is still on a pawn: one your mod kept hold of after the game removed it may still give its cause, so a successful lookup doesn't mean the wound is still there. To know that, look in the pawn's `health.hediffSet`. A wound that becomes a scar is the same hediff, and keeps its cause. A wound the game removes, as when it heals, is gone from the health tab and from the next save, and its cause with it: if your mod needs the cause after that, copy what it needs while the wound is there. A cause is saved inside its wound's own save node. A game saved without Old Wounds drops it.
 
 For example, who or what dealt a wound:
 

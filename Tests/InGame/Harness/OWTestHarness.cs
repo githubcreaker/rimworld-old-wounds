@@ -2825,9 +2825,9 @@ namespace OWTest
         /// Finders another mod could add for a pawn the game places nowhere, as Wyn, taken off the map, that give no usable
         /// place: a world object destroyed since, one on a layer the world doesn't have, and one past its layer's last tile;
         /// and one that throws. Each is passed over for the finder after it, which gives the colony: each of Zed's cuts
-        /// records Zed, with the colony's name, tile and longitude, nothing is logged, and the throw is reported once.
-        /// Then the lookup of Vanilla Expanded Framework's outposts' finder, on outpost classes of the harness's own, and
-        /// Wyn held by a world object, which gives Wyn its tile.
+        /// records Zed, at the tick it was dealt, with the colony's name, tile and longitude, nothing is logged, and the
+        /// throw is reported once. Then the lookup of Vanilla Expanded Framework's outposts' finder, on outpost classes of
+        /// the harness's own, Wyn held by a world object, which gives Wyn its tile, and by holders that give no usable one.
         /// </summary>
         private void FinderChecks(Map map, Pawn zed)
         {
@@ -2877,9 +2877,10 @@ namespace OWTest
                 void Expect(Hediff_Injury cut, string what)
                 {
                     WoundCause c = Cause(cut);
-                    Check(c != null && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.Place == map.Parent.LabelCap
-                        && c.tile == map.Tile.ToString() && c.hasLongitude && c.longitude == Find.WorldGrid.LongLatOf(map.Tile).x,
-                        what + " is passed over: Wyn's cut records Zed, with the next finder's colony", cut != null ? Describe(cut) : "no cut");
+                    Check(c != null && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.tick == Find.TickManager.TicksGame
+                        && c.Place == map.Parent.LabelCap && c.tile == map.Tile.ToString() && c.hasLongitude
+                        && c.longitude == Find.WorldGrid.LongLatOf(map.Tile).x,
+                        what + " is passed over: Wyn's cut records Zed, at this tick, with the next finder's colony", cut != null ? Describe(cut) : "no cut");
                 }
                 if (!Check(!wyn.Tile.Valid && wyn.MapHeld == null && gone.Destroyed && probe.Spawned, "Wyn, off the map, is on no tile")) return;
                 Expect(Cut(gone, free, "Leg"), "a finder that gives a world object destroyed since");
@@ -2907,6 +2908,7 @@ namespace OWTest
 
                 OutpostLookupChecks(wyn, zed, free);
                 HeldChecks(wyn, zed, free);
+                UnusableHolderChecks(wyn, zed, free);
             }
             finally
             {
@@ -2952,11 +2954,26 @@ namespace OWTest
             public bool Has(Pawn pawn) => true;
         }
 
+        private class GenericHasOutpost : MapParent
+        {
+            public bool Has<T>(Pawn pawn) => true;
+        }
+
+        // The ordinary Has beside a generic one and a static one, which are passed over.
+        private class BesideHasOutpost : MapParent
+        {
+            public Pawn held;
+            public bool Has(Pawn pawn) => pawn != null && pawn == held;
+            public bool Has<T>(Pawn pawn) => true;
+            public static bool Has(Pawn pawn, int unused) => true;
+        }
+
         /// <summary>
         /// The lookup of Vanilla Expanded Framework's outposts' finder, which with the framework loaded runs on its class
-        /// as the game starts: on a class of the harness's own with a <c>bool Has(Pawn)</c>, the finder gives the outpost that
-        /// has Wyn, and none for Zed; on no class, or one that isn't a map parent or whose Has is missing, static, or takes
-        /// or gives anything else, there is no finder, and what is missing is named, as the warning names it.
+        /// as the game starts: on a class of the harness's own with a <c>bool Has(Pawn)</c>, alone or beside a generic and a
+        /// static one, the finder gives the outpost that has Wyn, and none for Zed; on no class, or one that isn't a map
+        /// parent or whose Has is missing, static, generic, or takes or gives anything else, there is no finder, nothing
+        /// throws, and what is missing is named, as the warning names it.
         /// </summary>
         private void OutpostLookupChecks(Pawn wyn, Pawn zed, PlanetTile free)
         {
@@ -2970,24 +2987,56 @@ namespace OWTest
                 (typeof(CountHasOutpost), "a Has that gives a number", Has(typeof(CountHasOutpost))),
                 (typeof(ThingHasOutpost), "a Has that takes any thing", Has(typeof(ThingHasOutpost))),
                 (typeof(TwoHasOutpost), "a Has that takes two arguments", Has(typeof(TwoHasOutpost))),
+                (typeof(GenericHasOutpost), "a generic Has", Has(typeof(GenericHasOutpost))),
             })
             {
-                Func<Pawn, WorldObject> none = OldWounds.Whereabouts.OutpostFinder(type, out string said);
-                Check(none == null && said == missing, "no outposts' finder is made for " + what + ", and the " + missing + " is named", said ?? "nothing named");
+                Func<Pawn, WorldObject> none = Lookup(type, out string said, out string thrown);
+                Check(none == null && said == missing && thrown == null, "no outposts' finder is made for " + what + ", and the " + missing + " is named",
+                    thrown ?? said ?? "nothing named");
             }
-            HeldOutpost outpost = (HeldOutpost)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement, new HeldOutpost());
-            outpost.held = wyn;
-            outpost.Tile = free;
-            Find.WorldObjects.Add(outpost);
-            try
+            HeldOutpost held = (HeldOutpost)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement, new HeldOutpost());
+            held.held = wyn;
+            BesideHasOutpost beside = (BesideHasOutpost)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement, new BesideHasOutpost());
+            beside.held = wyn;
+            foreach ((MapParent outpost, string what) in new (MapParent, string)[] { (held, "alone"), (beside, "beside a generic and a static one") })
             {
-                Func<Pawn, WorldObject> finder = OldWounds.Whereabouts.OutpostFinder(typeof(HeldOutpost), out string said);
-                Check(finder != null && said == null && finder(wyn) == outpost && finder(zed) == null,
-                    "the outposts' finder is made for a map parent with a bool Has(Pawn), and gives the outpost that has the pawn", said);
+                outpost.Tile = free;
+                Find.WorldObjects.Add(outpost);
+                try
+                {
+                    Func<Pawn, WorldObject> finder = Lookup(outpost.GetType(), out string said, out string thrown);
+                    WorldObject forWyn = null, forZed = null;
+                    try
+                    {
+                        forWyn = finder?.Invoke(wyn);
+                        forZed = finder?.Invoke(zed);
+                    }
+                    catch (Exception e)
+                    {
+                        thrown = e.GetType().Name + ": " + e.Message;
+                    }
+                    Check(finder != null && said == null && thrown == null && forWyn == outpost && forZed == null,
+                        "the outposts' finder is made for a map parent with a bool Has(Pawn) " + what + ", and gives the outpost that has the pawn", thrown ?? said);
+                }
+                finally
+                {
+                    outpost.Destroy();
+                }
             }
-            finally
+
+            Func<Pawn, WorldObject> Lookup(Type type, out string said, out string thrown)
             {
-                outpost.Destroy();
+                thrown = null;
+                try
+                {
+                    return OldWounds.Whereabouts.OutpostFinder(type, out said);
+                }
+                catch (Exception e)
+                {
+                    said = null;
+                    thrown = e.GetType().Name + ": " + e.Message;
+                    return null;
+                }
             }
         }
 
@@ -3044,26 +3093,201 @@ namespace OWTest
             }
         }
 
+        private const string HolderThrowText = "a test holder's own exception";
+
+        // A holder of the harness's own that throws when asked what holds it, once told to, as the game asks of a pawn's
+        // holders to find its map and tile.
+        private class ThrowingHolder : IThingHolder
+        {
+            public readonly ThingOwner<Pawn> held;
+            public bool throwing;
+
+            public ThrowingHolder() => held = new ThingOwner<Pawn>(this);
+
+            public IThingHolder ParentHolder => throwing ? throw new InvalidOperationException(HolderThrowText) : null;
+
+            public ThingOwner GetDirectlyHeldThings() => held;
+
+            public void GetChildHolders(List<IThingHolder> outChildren) => ThingOwnerUtility.AppendThingHoldersFromThings(outChildren, held);
+        }
+
         /// <summary>
-        /// The lookup of another mod's method, as of Character Editor's for its presets: with the mod loaded but without
-        /// the method, as after an update of it, none, and a warning, once, of what goes without it; with the mod not
-        /// loaded, none, and nothing said; with both, the method. Old Wounds itself stands for the loaded mod.
+        /// Wyn held by world objects of the harness's own, not in the world, on tiles the world doesn't have, as another
+        /// mod's holder could give: one on a layer the world doesn't have, and one past its layer's last tile. The game
+        /// gives Wyn that tile, which Old Wounds takes for none: Zed's cut records Zed at this tick, nothing is reported,
+        /// and the finder that gives the colony is asked, as for a pawn on no tile. Then a holder that throws when asked
+        /// what holds it: the cause of a cut being added keeps Zed and its tick, has no place, and the throw is reported.
+        /// </summary>
+        private void UnusableHolderChecks(Pawn wyn, Pawn zed, PlanetTile free)
+        {
+            System.Reflection.FieldInfo tileField = AccessTools.Field(typeof(WorldObject), "tile");
+            PlanetLayer surface = Find.WorldGrid.Surface;
+            WorldObject colony = findGood;
+            List<string> reports = new List<string>();
+            foreach ((PlanetTile bad, string what, string part) in new[]
+            {
+                (new PlanetTile(free.tileId, 9999), "on a layer the world doesn't have", "Jaw"),
+                (new PlanetTile(surface.TilesCount + 5, surface), "past its layer's last tile", "Nose"),
+            })
+            {
+                HoldingLodge stray = (HoldingLodge)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement, new HoldingLodge());
+                // Its tile set past the setter, which would compare it with its last.
+                tileField.SetValue(stray, bad);
+                reports.Clear();
+                OldWounds.WoundCauses.reportTo = (where, e) => reports.Add(where + ": " + e.GetType().Name + ": " + e.Message);
+                try
+                {
+                    if (!Check(stray.guests.TryAdd(wyn) && wyn.Tile.tileId == bad.tileId && wyn.MapHeld == null && wyn.GetCaravan() == null,
+                        "Wyn, held by a world object " + what + ", is given its tile", wyn.Tile.ToString()))
+                    {
+                        continue;
+                    }
+                    Hediff_Injury cut = Wound(wyn, zed, part);
+                    WoundCause c = Cause(cut);
+                    Check(c != null && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.tick == Find.TickManager.TicksGame && c.age >= 0
+                        && c.Place == colony.LabelCap && c.tile == colony.Tile.ToString() && c.hasLongitude
+                        && c.longitude == Find.WorldGrid.LongLatOf(colony.Tile).x && reports.Count == 0,
+                        "held by a world object " + what + ", Wyn's cut records Zed at this tick, and the tile is taken for none: the finder's colony is asked",
+                        (cut != null ? Describe(cut) : "no cut") + (reports.Count > 0 ? " / " + string.Join(" / ", reports) : ""));
+                }
+                finally
+                {
+                    OldWounds.WoundCauses.reportTo = null;
+                    stray.guests.Remove(wyn);
+                }
+            }
+
+            ThrowingHolder holder = new ThrowingHolder();
+            reports.Clear();
+            try
+            {
+                if (!Check(holder.held.TryAdd(wyn), "Wyn is held by a holder of the harness's own"))
+                {
+                    return;
+                }
+                holder.throwing = true;
+                BodyPartRecord ear = PartNamed(wyn, "Ear");
+                Hediff cut = HediffMaker.MakeHediff(HediffDefOf.Cut, wyn, ear);
+                OldWounds.WoundCauses.reportTo = (where, e) => reports.Add(where + ": " + e.GetType().Name + ": " + e.Message);
+                WoundCause c = null;
+                string thrown = null;
+                try
+                {
+                    c = OldWounds.Capture.Record(wyn, cut, Plain(DamageDefOf.Cut, 4f, zed, ear), false);
+                }
+                catch (Exception e)
+                {
+                    thrown = e.GetType().Name + ": " + e.Message;
+                }
+                Check(c != null && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.tick == Find.TickManager.TicksGame && c.age >= 0
+                    && c.Place == null && c.tile == null && !c.hasLongitude && reports.Count == 1
+                    && reports[0] == "place: InvalidOperationException: " + HolderThrowText,
+                    "where Wyn's holder throws when asked what holds it, a cut's cause keeps Zed and its tick, has no place, and the throw is reported",
+                    thrown ?? (c == null ? "no cause" : "attacker=" + c.Attacker + " tick=" + c.tick + " place=" + c.Place + " tile=" + c.tile)
+                        + " / " + string.Join(" / ", reports));
+            }
+            finally
+            {
+                OldWounds.WoundCauses.reportTo = null;
+                holder.throwing = false;
+                holder.held.Remove(wyn);
+            }
+        }
+
+        // Methods as an update of Character Editor could leave its own: the lookup takes only a static void Set(Pawn, string).
+        private static class ExactTool
+        {
+            internal static void Set(Pawn p, string s) { }
+        }
+
+        private static class OverloadTool
+        {
+            internal static void Set(Pawn p, string s) { }
+            internal static void Set(Pawn p, int n) { }
+        }
+
+        private static class BareTool
+        {
+            internal static void Set() { }
+            internal static void Set(Pawn p, string s) { }
+        }
+
+        private static class ReversedTool
+        {
+            internal static void Set(string s, Pawn p) { }
+        }
+
+        private static class GenericTool
+        {
+            internal static void Set<T>(Pawn p, string s) { }
+        }
+
+        private class InstanceTool
+        {
+            internal void Set(Pawn p, string s) { }
+        }
+
+        private static class GivingTool
+        {
+            internal static bool Set(Pawn p, string s) => true;
+        }
+
+        /// <summary>
+        /// The lookup of another mod's method by its exact signature, as of Character Editor's for its presets, on classes
+        /// of the harness's own: with the mod loaded, the method is found alone or beside an overload, taking other
+        /// parameters or none; for no class, or a method with its parameters reversed, generic, an instance one or one that
+        /// gives a value, there is none, nothing throws, and a warning, once, says what goes without it. With the mod not
+        /// loaded, none, and nothing said. Old Wounds itself stands for the loaded mod.
         /// </summary>
         private void OptionalChecks()
         {
             const string own = "githubcreaker.OldWounds";
             const string without = "nothing, as only the tests look for it.";
+            Type[] takes = { typeof(Pawn), typeof(string) };
             int Warned(string text) => Log.Messages.Count(m => m.type == LogMessageType.Warning && m.text.Contains(text));
-            string warning = "[Old Wounds] Old Wounds is loaded, but has no method OldWounds.NoSuchType.NoSuchMethod: " + without;
-            int before = Warned(warning);
-            System.Reflection.MethodInfo missing = OldWounds.Optional.Method(own, "OldWounds.NoSuchType:NoSuchMethod", without);
-            OldWounds.Optional.Method(own, "OldWounds.NoSuchType:NoSuchMethod", without);
-            int warned = Warned(warning) - before;
-            Check(missing == null && warned == 1, "a method a loaded mod lacks is warned of once, with what goes without it", warned + " warning(s)");
-            System.Reflection.MethodInfo absent = OldWounds.Optional.Method("owtest.nosuchmod", "OldWounds.NoSuchType:OtherMethod", without);
-            Check(absent == null && Warned("OtherMethod") == 0, "a method of a mod not loaded isn't looked for, and nothing is said");
-            System.Reflection.MethodInfo found = OldWounds.Optional.Method(own, "OldWounds.Optional:Method", without);
-            Check(found != null && Warned("OldWounds.Optional.Method") == 0, "a loaded mod's method is found, and nothing is said");
+            System.Reflection.MethodInfo Look(string package, string type, out string thrown)
+            {
+                thrown = null;
+                try
+                {
+                    return OldWounds.Optional.Method(package, type, "Set", true, typeof(void), takes, without);
+                }
+                catch (Exception e)
+                {
+                    thrown = e.GetType().Name + ": " + e.Message;
+                    return null;
+                }
+            }
+            foreach ((Type type, string what) in new (Type, string)[]
+            {
+                (typeof(ExactTool), "alone"), (typeof(OverloadTool), "beside an overload with other parameters"),
+                (typeof(BareTool), "beside an overload with none"),
+            })
+            {
+                int before = Warned(type.FullName + ".Set");
+                System.Reflection.MethodInfo found = Look(own, type.FullName, out string thrown);
+                Check(found != null && thrown == null && found.DeclaringType == type && found.GetParameters().Select(p => p.ParameterType).SequenceEqual(takes)
+                    && Warned(type.FullName + ".Set") == before,
+                    "a loaded mod's static void Set(Pawn, string) is found " + what + ", and nothing is said", thrown ?? found?.ToString() ?? "none");
+            }
+            foreach ((string type, string what) in new (string, string)[]
+            {
+                ("OldWounds.NoSuchType", "no class"), (typeof(ReversedTool).FullName, "a method with its parameters reversed"),
+                (typeof(GenericTool).FullName, "a generic method"), (typeof(InstanceTool).FullName, "an instance method"),
+                (typeof(GivingTool).FullName, "a method that gives a value"),
+            })
+            {
+                string warning = "[Old Wounds] Old Wounds is loaded, but has no method static void " + type + ".Set(Pawn, string): " + without;
+                int before = Warned(warning);
+                System.Reflection.MethodInfo first = Look(own, type, out string thrown);
+                System.Reflection.MethodInfo second = Look(own, type, out string thrownAgain);
+                int warned = Warned(warning) - before;
+                Check(first == null && second == null && thrown == null && thrownAgain == null && warned == 1,
+                    "for " + what + ", none is found, nothing throws, and the missing method is warned of once, with what goes without it",
+                    thrown ?? thrownAgain ?? warned + " warning(s)");
+            }
+            System.Reflection.MethodInfo absent = Look("owtest.nosuchmod", typeof(ExactTool).FullName, out string notLoaded);
+            Check(absent == null && notLoaded == null && Warned("owtest.nosuchmod") == 0, "a method of a mod not loaded isn't looked for, and nothing is said");
         }
 
         /// <summary>

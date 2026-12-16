@@ -342,12 +342,19 @@ namespace OldWounds
         [HarmonyPatch]
         private static class CharacterEditor_SetHediffsFromSeparatedString
         {
-            private const string Target = "CharacterEditor.HealthTool:SetHediffsFromSeparatedString";
+            // Its method, `static void SetHediffsFromSeparatedString(this Pawn, string)`, looked up once by that exact
+            // signature, as Prepare runs again before patching: an overload or a changed signature is no match.
+            private static System.Reflection.MethodInfo target;
 
-            private static bool Prepare() => Optional.Method("void.charactereditor", Target,
-                "a wound a preset gives a pawn again will read \"not recorded\", dated the moment the preset is loaded.") != null;
+            private static bool Prepare()
+            {
+                target = target ?? Optional.Method("void.charactereditor", "CharacterEditor.HealthTool", "SetHediffsFromSeparatedString", true,
+                    typeof(void), new[] { typeof(Pawn), typeof(string) },
+                    "a wound a preset gives a pawn again will read \"not recorded\", dated the moment the preset is loaded.");
+                return target != null;
+            }
 
-            private static System.Reflection.MethodBase TargetMethod() => AccessTools.Method(Target);
+            private static System.Reflection.MethodBase TargetMethod() => target;
 
             private static void Prefix(object[] __args, out int __state)
             {

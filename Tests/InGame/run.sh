@@ -756,7 +756,8 @@ for config in "${configs[@]}"; do
       fi
     fi
 
-    LC_ALL=C grep -a -E '\[OWTEST\] (PASS|FAIL|SKIP) ' "$log_copy" | sed -E 's/^.*\[OWTEST\] /  /' || true
+    # Each check, and main's coverage notes and summary, which never fail a run.
+    LC_ALL=C grep -a -E '\[OWTEST\] ((PASS|FAIL|SKIP) |NOTE coverage|coverage: )' "$log_copy" | sed -E 's/^.*\[OWTEST\] /  /' || true
     # Error records, each starting with a line like "2026-12-11 02:15:14.231 ERROR [Verse] ...". Errors the engine logs
     # before the game logs its command line are reported but don't fail the run, as in Less Rebuff's tests.
     read -r errors early_errors < <(LC_ALL=C awk '

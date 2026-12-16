@@ -35,7 +35,11 @@ namespace OldWounds
             internal WoundCause cause;
         }
 
-        /// <summary>The cause recorded for a hediff, if any. A <see cref="Evidence.Hidden"/> one says nothing.</summary>
+        /// <summary>
+        /// The cause recorded for this hediff object, if any, whether or not it is still on a pawn: a hediff another mod
+        /// holds on to after the game removed it can still give its cause. A <see cref="Evidence.Hidden"/> one says
+        /// nothing.
+        /// </summary>
         public static bool TryGet(Hediff hediff, out WoundCause cause)
         {
             if (hediff == null)
@@ -127,7 +131,7 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// Where reports go in place of the log while the in-game tests set it, around a finder they make throw: an error
+        /// Where reports go in place of the log while the in-game tests set it, around a finder or holder they make throw: an error
         /// in the log fails their run. Null in play.
         /// </summary>
         internal static Action<string, Exception> reportTo;

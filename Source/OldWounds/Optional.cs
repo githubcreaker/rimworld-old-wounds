@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using Verse;
@@ -15,22 +17,51 @@ namespace OldWounds
         internal static ModMetaData Active(string packageId) => ModLister.GetActiveModWithIdentifier(packageId, ignorePostfix: true);
 
         /// <summary>
-        /// A method of a loaded mod's, by its "Type:Method" name, as Harmony takes it; null with that mod not loaded, or
-        /// without the method, which is warned of once, with what goes without it.
+        /// A method of a loaded mod's, declared by the type of that full name, with that name and exactly that signature:
+        /// static or not, giving <paramref name="returns"/> and taking <paramref name="parameters"/>, and not generic.
+        /// Another of the same name, an overload, is passed over. Null with that mod not loaded, or with no such method or
+        /// more than one, as after an update that changed it, which is warned of once, with what goes without it. Never
+        /// throws: a lookup that does is taken for none.
         /// </summary>
-        internal static MethodInfo Method(string packageId, string target, string without)
+        internal static MethodInfo Method(string packageId, string type, string name, bool isStatic, Type returns, Type[] parameters, string without)
         {
             if (Active(packageId) == null)
             {
                 return null;
             }
-            MethodInfo method = AccessTools.Method(target);
-            if (method == null)
+            MethodInfo method = null;
+            int matches = 0;
+            try
             {
-                Missing(packageId, "method " + target.Replace(':', '.'), without);
+                Type declaring = AccessTools.TypeByName(type);
+                BindingFlags flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
+                    | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
+                foreach (MethodInfo candidate in declaring?.GetMethods(flags) ?? Array.Empty<MethodInfo>())
+                {
+                    if (candidate.Name == name && !candidate.ContainsGenericParameters && candidate.ReturnType == returns
+                        && candidate.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameters))
+                    {
+                        method = candidate;
+                        matches++;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                matches = 0;
+            }
+            if (matches != 1)
+            {
+                Missing(packageId, "method " + (isStatic ? "static " : "") + TypeName(returns) + " " + type + "." + name
+                    + "(" + string.Join(", ", parameters.Select(TypeName)) + ")", without);
+                return null;
             }
             return method;
         }
+
+        /// <summary>A type's name in a warning, as C# writes the common ones.</summary>
+        private static string TypeName(Type type) =>
+            type == typeof(void) ? "void" : type == typeof(string) ? "string" : type == typeof(bool) ? "bool" : type == typeof(int) ? "int" : type.Name;
 
         /// <summary>The warning, once, that a loaded mod has no <paramref name="what"/>, so <paramref name="without"/>.</summary>
         internal static void Missing(string packageId, string what, string without)

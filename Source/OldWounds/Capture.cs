@@ -384,7 +384,31 @@ namespace OldWounds
             cause.tick = Find.TickManager.TicksGame;
             cause.absTick = GenTicks.TicksAbs;
             cause.age = pawn.ageTracker?.AgeBiologicalYears ?? -1;
+            // A place that can't be found, as where another mod's holder throws when asked, leaves the wound without one,
+            // reported once: the rest of its cause, and its time, are kept.
+            try
+            {
+                StampPlace(cause, pawn);
+            }
+            catch (Exception e)
+            {
+                cause.place = null;
+                cause.tile = null;
+                cause.longitude = 0f;
+                cause.hasLongitude = false;
+                WoundCauses.ReportOnce("place", e);
+            }
+        }
+
+        private static void StampPlace(WoundCause cause, Pawn pawn)
+        {
+            // The game's tile for the pawn, taken for none where the world hasn't it, as another mod's holder could give:
+            // on a layer the world doesn't have, whose lookup throws, or past its layer's tiles (Whereabouts.OnPlanet).
             PlanetTile tile = Find.World != null ? pawn.Tile : PlanetTile.Invalid;
+            if (!Whereabouts.OnPlanet(tile))
+            {
+                tile = PlanetTile.Invalid;
+            }
             // The pawn's own place, never the map the player happens to be looking at.
             Map map = pawn.MapHeld;
             if (map?.Parent != null)
