@@ -977,8 +977,8 @@ namespace OWTest
         }
 
         /// <summary>
-        /// With an outpost mod loaded: Zed cuts Sol's arm at the colony, then she goes by caravan to a camp, Cedar Ford, a
-        /// few tiles off, where the game places her nowhere. A cut Zed deals her leg there records the camp's name, its
+        /// With an outpost mod loaded: Zed cuts Sol's arm at the colony, then she goes by caravan to a camp, Cedar Ford, on
+        /// a free tile a few tiles off, or the first in the world with none near, where the game places her nowhere. A cut Zed deals her leg there records the camp's name, its
         /// tile and the date there, and the cut from the colony keeps the colony. She stays at the camp, and load compares
         /// her wounds too.
         /// </summary>
