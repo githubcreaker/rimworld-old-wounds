@@ -801,8 +801,9 @@ namespace OWTest
         /// <summary>
         /// With Character Editor loaded: Oda's missing leg, Vex's with the rifle, and her cut, Zed's, are recorded with
         /// their time. The clone of her that the editor makes as it saves and loads a preset has them again, as older
-        /// wounds from before it was first seen, with no time; Oda keeps hers. A wound the editor adds to the clone one at
-        /// a time is recorded at its time, as any other.
+        /// wounds from before it was first seen, with no time; Oda keeps hers. A cut Zed deals the clone in the middle of
+        /// that, as another mod's damage could, is Zed's, and a wound the editor adds to the clone one at a time is
+        /// recorded at its time, as any other. The clone is kept among the world's pawns, whose wounds load compares too.
         /// </summary>
         private void CharacterEditorChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle)
         {
@@ -822,9 +823,17 @@ namespace OWTest
                 && hers.Any(h => h is Hediff_Injury && h.Part == arm && Cause(h).Attacker == "Zed"),
                 "Vex shoots Oda's leg off and Zed cuts her arm, each recorded", Parts(oda, oda.RaceProps.body.corePart))) return;
 
+            // Zed's cut on the clone's neck, as the preset's first wound comes back, before the others.
+            BodyPartRecord neck = PartNamed(oda, "Neck");
+            Harmony harmony = new Harmony("owtest.restore");
+            System.Reflection.MethodInfo restoreOne = AccessTools.Method("CharacterEditor.HealthTool:AddHediffByName");
+            strikeBy = zed;
+            strikePart = neck;
+            strikeAt = -1;
             Pawn clone = null;
             try
             {
+                harmony.Patch(restoreOne, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(StrikeDuringRestore))));
                 Type preset = AccessTools.TypeByName("CharacterEditor.PresetPawn");
                 object copy = Activator.CreateInstance(preset, nonPublic: true);
                 AccessTools.Method(preset, "SavePawn").Invoke(copy, new object[] { oda, -1 });
@@ -836,22 +845,38 @@ namespace OWTest
                 Check(false, "Character Editor clones Oda through a preset", e.ToString());
                 return;
             }
+            finally
+            {
+                if (restoreOne != null)
+                {
+                    harmony.Unpatch(restoreOne, HarmonyPatchType.Postfix, harmony.Id);
+                }
+                strikeBy = null;
+            }
             Hediff_MissingPart cloneLeg = clone != null ? MissingPart(clone, leg) : null;
             Hediff cloneCut = clone?.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part == arm);
             // The wounds the health tab lists, not the missing parts under the missing leg, which never get a cause.
             List<Hediff_MissingPart> shown = clone?.health.hediffSet.GetMissingPartsCommonAncestors() ?? new List<Hediff_MissingPart>();
             List<Hediff> wounds = clone?.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible).ToList() ?? new List<Hediff>();
-            List<Hediff> listed = wounds.Where(h => !(h is Hediff_MissingPart) || shown.Contains(h)).ToList();
+            Hediff strike = wounds.FirstOrDefault(h => h is Hediff_Injury && h.Part == neck);
+            List<Hediff> restored = wounds.Where(h => h != strike).ToList();
+            List<Hediff> listed = restored.Where(h => !(h is Hediff_MissingPart) || shown.Contains(h)).ToList();
             string legTip = cloneLeg != null ? Tip(cloneLeg, clone) : "";
             string cutTip = cloneCut != null ? Tip(cloneCut, clone) : "";
             string older = "Cause: unknown, from before " + clone?.LabelShort + " was first seen";
             Check(clone != null && clone != oda && clone.LabelShort == "Oda" && cloneLeg != null && cloneCut != null
                 && listed.Count == 2 && listed.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting && c.Tick < 0)
-                && wounds.Except(listed).All(h => Cause(h) == null)
+                && restored.Except(listed).All(h => Cause(h) == null)
                 && legTip.Contains(older) && cutTip.Contains(older) && CountOf(legTip, "Cause:") == 1 && CountOf(cutTip, "Cause:") == 1
                 && !Dated(legTip) && !Dated(cutTip) && !legTip.Contains("Vex") && !cutTip.Contains("Zed"),
                 "Character Editor's clone of Oda has her missing leg and cut again, each from before the clone was first seen, with no time",
                 (clone != null ? Parts(clone, clone.RaceProps.body.corePart) : "no clone") + "\n" + legTip + "\n" + cutTip);
+            string strikeTip = strike != null ? Tip(strike, clone) : "";
+            Check(strike != null && strikeAt > 0 && strikeAt < restored.Count && Cause(strike) is WoundCause hit && hit.Evidence == Evidence.Observed
+                && hit.Attacker == "Zed" && hit.Tick == Find.TickManager.TicksGame && CountOf(strikeTip, "Cause:") == 1 && strikeTip.Contains("Cause: Zed (")
+                && Dated(strikeTip),
+                "Zed's cut on the clone's neck, dealt as the preset's first wound came back, is recorded as Zed's, at its time",
+                "struck with " + strikeAt + " of the " + restored.Count + " wounds back; " + Describe(strike) + "\n" + strikeTip);
             Hediff_MissingPart ownLeg = MissingPart(oda, leg);
             string ownTip = ownLeg != null ? Tip(ownLeg, oda) : "";
             Check(ownLeg != null && Cause(ownLeg) is WoundCause own && own.Evidence == Evidence.Observed && own.Attacker == "Vex"
@@ -872,8 +897,31 @@ namespace OWTest
                 "a cut the editor adds to the clone's torso, one at a time, is recorded at its time", Describe(added) + "\n" + addedTip);
             // Kept, as the editor keeps its clones: the game may have given the clone relatives as it made it, whose
             // relations name it, so it is saved with them.
-            Log.Message(P + "the clone, " + clone.ThingID + ", has " + (clone.relations?.RelatedPawns.Count() ?? 0) + " related pawns");
             Find.WorldPawns.PassToWorld(clone, PawnDiscardDecideMode.KeepForever);
+            List<string> compared = Signatures(map);
+            List<Hediff> missed = clone.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible)
+                .Where(h => !compared.Any(l => l.StartsWith("Oda|" + h.def.defName + "|" + (h.Part?.Label ?? "body") + "|" + h.loadID + "|"))).ToList();
+            Check(missed.Count == 0, "the clone's wounds, kept among the world's pawns, are among those load compares", string.Join("; ", missed.Select(Describe)));
+        }
+
+        private static Pawn strikeBy;
+        private static BodyPartRecord strikePart;
+        private static int strikeAt;
+
+        /// <summary>
+        /// The test patch on Character Editor's restore of one wound: cuts the pawn once, after the first, as another mod's
+        /// damage could, and notes how many wounds the pawn had back then.
+        /// </summary>
+        private static void StrikeDuringRestore(object[] __args)
+        {
+            if (strikeBy == null || __args.Length == 0 || !(__args[0] is Pawn pawn))
+            {
+                return;
+            }
+            Pawn by = strikeBy;
+            strikeBy = null;
+            strikeAt = pawn.health.hediffSet.hediffs.Count(OldWounds.Capture.Eligible);
+            pawn.TakeDamage(Plain(DamageDefOf.Cut, 2f, by, strikePart));
         }
 
         /// <summary>
@@ -4407,10 +4455,12 @@ namespace OWTest
         private static List<string> Signatures(Map map)
         {
             List<string> lines = new List<string>();
-            // The dead too, in their corpses, which the map's pawns leave out.
+            // The dead too, in their corpses, which the map's pawns leave out, and those kept among the world's pawns, as
+            // Character Editor's clone.
             IEnumerable<Pawn> dead = map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>().Select(c => c.InnerPawn)
                 .Where(p => (p?.Name as NameTriple)?.Last == LastName);
-            foreach (Pawn pawn in TestPawns(map).Concat(dead))
+            IEnumerable<Pawn> world = Find.WorldPawns.AllPawnsAliveOrDead.Where(p => (p.Name as NameTriple)?.Last == LastName);
+            foreach (Pawn pawn in TestPawns(map).Concat(dead).Concat(world).Distinct())
             {
                 foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible))
                 {

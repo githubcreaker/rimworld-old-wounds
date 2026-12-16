@@ -266,7 +266,8 @@ namespace OldWounds
         /// <summary>
         /// The pawns whose wounds another mod is adding again from a copy that holds none of Old Wounds' records, as
         /// Character Editor does as it loads a preset, which it also clones and imports pawns through: each wound comes
-        /// back now, with no damage, and its time and cause are as unknown as those of a wound a pawn is made with.
+        /// back now, with no damage, and its time and cause are as unknown as those of a wound a pawn is made with. Damage
+        /// dealt meanwhile, as by another mod, is new, and recorded as any other.
         /// </summary>
         [ThreadStatic] private static List<Pawn> rebuilding;
 
@@ -292,9 +293,9 @@ namespace OldWounds
         internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report)
         {
             WoundCause cause = new WoundCause();
-            // Made with the pawn, or added again to it from a copy that holds no record: an old wound, whose time and
-            // place are unknown.
-            if (Current.ProgramState != ProgramState.Playing || PawnGenerator.IsBeingGenerated(pawn) || Rebuilding(pawn))
+            // Made with the pawn, or added again to it, with no damage, from a copy that holds no record: an old wound,
+            // whose time and place are unknown.
+            if (Current.ProgramState != ProgramState.Playing || PawnGenerator.IsBeingGenerated(pawn) || !dinfo.HasValue && Rebuilding(pawn))
             {
                 cause.evidence = Evidence.PreExisting;
                 return cause;
