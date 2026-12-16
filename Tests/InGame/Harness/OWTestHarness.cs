@@ -689,9 +689,11 @@ namespace OWTest
             MetalhorrorCaseChecks(map, mara);
             ExpansionChecks(map, mara, zed);
 
-            // A wound with no place on the planet, another mod's finders for one, and a duplicated pawn's wounds.
+            // A wound with no place on the planet, another mod's finders for one, the lookup of another mod's method, and a
+            // duplicated pawn's wounds.
             NoPlaceCheck(map, zed);
             FinderChecks(map, zed);
+            OptionalChecks();
             DuplicateChecks(map, zed);
             DuplicateMergeChecks(map, zed);
             DuplicateHiddenCheck(map, zed);
@@ -2791,13 +2793,9 @@ namespace OWTest
         private static Pawn findFor;
         private static WorldObject findBad;
         private static WorldObject findGood;
+        private static bool findThrows;
+        private const string FinderThrowText = "a test finder's own exception";
 
-        /// <summary>
-        /// Finders another mod could add for a pawn the game places nowhere, as Wyn, taken off the map, that give no usable
-        /// place: a world object destroyed since, one on a layer the world doesn't have, and one past its layer's last tile.
-        /// Each is passed over for the finder after it, which gives the colony: each of Zed's cuts records Zed, with the
-        /// colony's name, tile and longitude, and nothing is logged.
-        /// </summary>
         // A passable tile on the surface with no world object, for one the tests add: 2 to 6 tiles from the colony, as
         // the game's own search finds one, or else the first in the world. The colony's tile changes from run to run,
         // and some have none near: in one run of all, none of the tiles 2 to 6 away was both passable and free.
@@ -2820,11 +2818,19 @@ namespace OWTest
             return PlanetTile.Invalid;
         }
 
+        /// <summary>
+        /// Finders another mod could add for a pawn the game places nowhere, as Wyn, taken off the map, that give no usable
+        /// place: a world object destroyed since, one on a layer the world doesn't have, and one past its layer's last tile;
+        /// and one that throws. Each is passed over for the finder after it, which gives the colony: each of Zed's cuts
+        /// records Zed, with the colony's name, tile and longitude, nothing is logged, and the throw is reported once.
+        /// Then the lookup of Vanilla Expanded Framework's outposts' finder, on outpost classes of the harness's own.
+        /// </summary>
         private void FinderChecks(Map map, Pawn zed)
         {
             if (!findersAdded)
             {
                 OldWounds.Whereabouts.Register(p => p != null && p == findFor ? findBad : null);
+                OldWounds.Whereabouts.Register(p => p != null && p == findFor && findThrows ? throw new InvalidOperationException(FinderThrowText) : (WorldObject)null);
                 OldWounds.Whereabouts.Register(p => p != null && p == findFor ? findGood : null);
                 findersAdded = true;
             }
@@ -2868,12 +2874,33 @@ namespace OWTest
                     WoundCause c = Cause(cut);
                     Check(c != null && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.Place == map.Parent.LabelCap
                         && c.tile == map.Tile.ToString() && c.hasLongitude && c.longitude == Find.WorldGrid.LongLatOf(map.Tile).x,
-                        "a finder that gives " + what + " is passed over: Wyn's cut records Zed, with the next finder's colony", cut != null ? Describe(cut) : "no cut");
+                        what + " is passed over: Wyn's cut records Zed, with the next finder's colony", cut != null ? Describe(cut) : "no cut");
                 }
                 if (!Check(!wyn.Tile.Valid && wyn.MapHeld == null && gone.Destroyed && probe.Spawned, "Wyn, off the map, is on no tile")) return;
-                Expect(Cut(gone, free, "Leg"), "a world object destroyed since");
-                Expect(Cut(probe, new PlanetTile(free.tileId, 9999), "Arm"), "a world object on a layer the world doesn't have");
-                Expect(Cut(probe, new PlanetTile(surface.TilesCount + 5, surface), "Neck"), "a world object past its layer's last tile");
+                Expect(Cut(gone, free, "Leg"), "a finder that gives a world object destroyed since");
+                Expect(Cut(probe, new PlanetTile(free.tileId, 9999), "Arm"), "a finder that gives a world object on a layer the world doesn't have");
+                Expect(Cut(probe, new PlanetTile(surface.TilesCount + 5, surface), "Neck"), "a finder that gives a world object past its layer's last tile");
+
+                // One that throws, with its report taken here, as an error in the log would fail the run.
+                List<string> reports = new List<string>();
+                Hediff_Injury thrown;
+                findThrows = true;
+                OldWounds.WoundCauses.reportTo = (where, e) => reports.Add(where + ": " + e.GetType().Name + ": " + e.Message);
+                try
+                {
+                    thrown = Cut(null, free, "Shoulder");
+                }
+                finally
+                {
+                    OldWounds.WoundCauses.reportTo = null;
+                    findThrows = false;
+                }
+                Expect(thrown, "a finder that throws");
+                Check(reports.Count == 1 && reports[0].StartsWith("whereabouts from OWTest.", StringComparison.Ordinal)
+                    && reports[0].EndsWith(": InvalidOperationException: " + FinderThrowText, StringComparison.Ordinal),
+                    "a finder's exception is reported, naming the finder, and nothing else is", string.Join(" / ", reports));
+
+                OutpostLookupChecks(wyn, zed, free);
             }
             finally
             {
@@ -2882,6 +2909,102 @@ namespace OWTest
                 probe.Destroy();
                 GenSpawn.Spawn(wyn, cell, map);
             }
+        }
+
+        // Outpost classes as an update of Vanilla Expanded Framework could leave its own: the finder is made only for a map
+        // parent with a `bool Has(Pawn)` of its own, as the framework's outposts have.
+        private class HeldOutpost : MapParent
+        {
+            public Pawn held;
+            public bool Has(Pawn pawn) => pawn != null && pawn == held;
+        }
+
+        private class NoHasOutpost : MapParent { }
+
+        private class StaticHasOutpost : MapParent
+        {
+            public static bool Has(Pawn pawn) => true;
+        }
+
+        private class CountHasOutpost : MapParent
+        {
+            public int Has(Pawn pawn) => 1;
+        }
+
+        private class ThingHasOutpost : MapParent
+        {
+            public bool Has(Thing thing) => true;
+        }
+
+        private class TwoHasOutpost : MapParent
+        {
+            public bool Has(Pawn pawn, bool alive) => alive;
+        }
+
+        private class LooseOutpost : WorldObject
+        {
+            public bool Has(Pawn pawn) => true;
+        }
+
+        /// <summary>
+        /// The lookup of Vanilla Expanded Framework's outposts' finder, which with the framework loaded runs on its class
+        /// as the game starts: on a class of the harness's own with a `bool Has(Pawn)`, the finder gives the outpost that
+        /// has Wyn, and none for Zed; on no class, or one that isn't a map parent or whose Has is missing, static, or takes
+        /// or gives anything else, there is no finder, and what is missing is named, as the warning names it.
+        /// </summary>
+        private void OutpostLookupChecks(Pawn wyn, Pawn zed, PlanetTile free)
+        {
+            string Has(Type type) => "method bool " + type.FullName + ".Has(Pawn)";
+            foreach ((Type type, string what, string missing) in new (Type, string, string)[]
+            {
+                (null, "no class", "map parent class Outposts.Outpost"),
+                (typeof(LooseOutpost), "a world object that isn't a map parent", "map parent class " + typeof(LooseOutpost).FullName),
+                (typeof(NoHasOutpost), "a class with no Has", Has(typeof(NoHasOutpost))),
+                (typeof(StaticHasOutpost), "a static Has", Has(typeof(StaticHasOutpost))),
+                (typeof(CountHasOutpost), "a Has that gives a number", Has(typeof(CountHasOutpost))),
+                (typeof(ThingHasOutpost), "a Has that takes any thing", Has(typeof(ThingHasOutpost))),
+                (typeof(TwoHasOutpost), "a Has that takes two arguments", Has(typeof(TwoHasOutpost))),
+            })
+            {
+                Func<Pawn, WorldObject> none = OldWounds.Whereabouts.OutpostFinder(type, out string said);
+                Check(none == null && said == missing, "no outposts' finder is made for " + what + ", and the " + missing + " is named", said ?? "nothing named");
+            }
+            HeldOutpost outpost = (HeldOutpost)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement, new HeldOutpost());
+            outpost.held = wyn;
+            outpost.Tile = free;
+            Find.WorldObjects.Add(outpost);
+            try
+            {
+                Func<Pawn, WorldObject> finder = OldWounds.Whereabouts.OutpostFinder(typeof(HeldOutpost), out string said);
+                Check(finder != null && said == null && finder(wyn) == outpost && finder(zed) == null,
+                    "the outposts' finder is made for a map parent with a bool Has(Pawn), and gives the outpost that has the pawn", said);
+            }
+            finally
+            {
+                outpost.Destroy();
+            }
+        }
+
+        /// <summary>
+        /// The lookup of another mod's method, as of Character Editor's for its presets: with the mod loaded but without
+        /// the method, as after an update of it, none, and a warning, once, of what goes without it; with the mod not
+        /// loaded, none, and nothing said; with both, the method. Old Wounds itself stands for the loaded mod.
+        /// </summary>
+        private void OptionalChecks()
+        {
+            const string own = "githubcreaker.OldWounds";
+            const string without = "nothing, as only the tests look for it.";
+            int Warned(string text) => Log.Messages.Count(m => m.type == LogMessageType.Warning && m.text.Contains(text));
+            string warning = "[Old Wounds] Old Wounds is loaded, but has no method OldWounds.NoSuchType.NoSuchMethod: " + without;
+            int before = Warned(warning);
+            System.Reflection.MethodInfo missing = OldWounds.Optional.Method(own, "OldWounds.NoSuchType:NoSuchMethod", without);
+            OldWounds.Optional.Method(own, "OldWounds.NoSuchType:NoSuchMethod", without);
+            int warned = Warned(warning) - before;
+            Check(missing == null && warned == 1, "a method a loaded mod lacks is warned of once, with what goes without it", warned + " warning(s)");
+            System.Reflection.MethodInfo absent = OldWounds.Optional.Method("owtest.nosuchmod", "OldWounds.NoSuchType:OtherMethod", without);
+            Check(absent == null && Warned("OtherMethod") == 0, "a method of a mod not loaded isn't looked for, and nothing is said");
+            System.Reflection.MethodInfo found = OldWounds.Optional.Method(own, "OldWounds.Optional:Method", without);
+            Check(found != null && Warned("OldWounds.Optional.Method") == 0, "a loaded mod's method is found, and nothing is said");
         }
 
         /// <summary>

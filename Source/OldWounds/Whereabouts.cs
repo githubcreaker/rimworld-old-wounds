@@ -42,26 +42,44 @@ namespace OldWounds
         /// The finders for the mods loaded, from the mod's constructor, which the game calls with every mod's assemblies
         /// loaded. Each is looked up once, by its type's full name and its method's exact signature, and only from the
         /// mod that has it: an outpost has a pawn when it holds it, which a method of the same name elsewhere needn't mean.
+        /// With that mod loaded but without them, as after an update of it, a warning says so once.
         /// </summary>
         internal static void RegisterBuiltIn()
         {
-            if (ModLister.GetActiveModWithIdentifier(FrameworkId, ignorePostfix: true) == null)
+            if (Optional.Active(FrameworkId) == null)
             {
                 return;
             }
-            Type outpost = AccessTools.TypeByName(OutpostType);
-            if (outpost == null || !typeof(WorldObject).IsAssignableFrom(outpost))
+            Func<Pawn, WorldObject> finder = OutpostFinder(AccessTools.TypeByName(OutpostType), out string missing);
+            if (finder == null)
             {
+                Optional.Missing(FrameworkId, missing, "a wound dealt at an outpost will have no place or date.");
                 return;
+            }
+            Register(finder);
+        }
+
+        /// <summary>
+        /// The finder for a class of outposts, which hold their pawns themselves: a map parent, as an outpost on the
+        /// planet is, whose <c>Has(Pawn)</c> says whether it holds a pawn. Null, with what the class lacks, for a class
+        /// that isn't one, or has no such method: none, a static one, or one that takes or gives anything else.
+        /// </summary>
+        internal static Func<Pawn, WorldObject> OutpostFinder(Type outpost, out string missing)
+        {
+            if (outpost == null || !typeof(MapParent).IsAssignableFrom(outpost))
+            {
+                missing = "map parent class " + (outpost?.FullName ?? OutpostType);
+                return null;
             }
             MethodInfo has = AccessTools.Method(outpost, "Has", new[] { typeof(Pawn) });
-            if (has == null || has.IsStatic || has.ReturnType != typeof(bool))
+            ParameterInfo[] parameters = has?.GetParameters();
+            if (has == null || has.IsStatic || has.ReturnType != typeof(bool) || parameters.Length != 1 || parameters[0].ParameterType != typeof(Pawn))
             {
-                Log.Warning("[Old Wounds] Vanilla Expanded Framework's outposts have no " + OutpostType
-                    + ".Has(Pawn): a wound dealt at an outpost will have no place or date.");
-                return;
+                missing = "method bool " + outpost.FullName + ".Has(Pawn)";
+                return null;
             }
-            Register(pawn =>
+            missing = null;
+            return pawn =>
             {
                 object[] args = { pawn };
                 foreach (MapParent parent in Find.WorldObjects.MapParents)
@@ -72,7 +90,7 @@ namespace OldWounds
                     }
                 }
                 return null;
-            });
+            };
         }
 
         /// <summary>

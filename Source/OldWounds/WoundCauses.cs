@@ -126,8 +126,19 @@ namespace OldWounds
             }
         }
 
+        /// <summary>
+        /// Where reports go in place of the log while the in-game tests set it, around a finder they make throw: an error
+        /// in the log fails their run. Null in play.
+        /// </summary>
+        internal static Action<string, Exception> reportTo;
+
         internal static void ReportOnce(string where, Exception e)
         {
+            if (reportTo != null)
+            {
+                reportTo(where, e);
+                return;
+            }
             Log.ErrorOnce("[Old Wounds] " + where + ": " + e, ("OldWounds." + where).GetHashCode());
         }
     }
