@@ -295,10 +295,15 @@ creates the mod, only with the framework loaded, with no patch and no
 dependency. A wound dealt there gets the outpost's name and tile, and so its
 date. Another mod can add a finder for its own world objects with
 `OldWounds.Whereabouts.Register`, given a pawn and giving the object it is
-at, or null. A finder runs only for a wound dealt to a pawn placed nowhere,
-the first to name an object on a valid tile wins, and one that throws is
-logged once and the next one asked, so that none can stop a wound being
-recorded. With none that knows, the wound has no place and no date (4.3).
+at, or null. A finder runs only for a wound dealt to a pawn placed nowhere.
+The first to name an object in the world, not destroyed, on a tile the
+world has wins; any other is passed over for the next. A valid tile ID
+isn't enough, as it can name a layer the world doesn't have, or run past
+its layer's tiles, and the game's lookups then throw. The tile's longitude
+is read under the same error handling, and a finder that throws is logged
+once and the next one asked, so that no finder, whatever it gives, can
+stop a wound being recorded. With none that knows, the wound has no place
+and no date (4.3).
 
 **Storage:** a postfix on `Hediff.ExposeData` writes one versioned child node,
 `oldWounds`, inside the hediff's own save node. All 27 vanilla hediff classes
@@ -618,9 +623,10 @@ vanilla's fields at draw time:
   `core` passes with it and Medical System Expansion 2, with nothing in the
   log. It logs an error for any mod that asks a part's def for its maximum
   health, the same for every part of a kind. Old Wounds never does; the
-  tests did, to shoot a part off, and now read a part's full health from
-  the game's own reading of its health, which has the framework's change
-  (Appendix B). Vanilla Outposts Expanded (`vanillaexpanded.outposts`), on
+  tests did, to shoot a part off, and now estimate a part's full health
+  from the game's own reading of its health, which has the framework's
+  change. The game rounds that reading, so the estimate can be half a point
+  under, which the shot's margin covers (Appendix B). Vanilla Outposts Expanded (`vanillaexpanded.outposts`), on
   Vanilla Expanded Framework, whose outposts keep a colony's pawns away from
   its maps: `core` and `all` pass as without it, and `main` checks its own
   case: a wound dealt to a pawn at an outpost records the outpost's name and
@@ -900,6 +906,12 @@ reproduced these in the game. Each was checked against the build since.
 | With Character Editor, the wounds of a pawn it clones, or loads from a preset, read "not recorded", dated the moment the preset was loaded: the preset keeps none of Old Wounds' records, and capture took each wound as a new one (a later review, testing with it) | **Fixed** (4.4, context table): while a preset gives a pawn its wounds again, capture records each as one the pawn arrived with, from before it was first seen, with no date. A wound added in the editor one at a time is recorded as any other. Tested on Oda, cloned with Character Editor; the check failed before the fix. |
 | Damage dealt to a pawn while a Character Editor preset gives it its wounds back, as by another mod, reads as a wound from before the pawn was first seen (a later review) | **Fixed** (4.4, context table): only a wound given back with no damage is taken as one the pawn arrived with. Tested on Oda's clone, with a cut dealt as the preset's first wound came back, before the others; the check failed before the fix. |
 | The reload comparison leaves out the test pawns kept among the world's pawns, as Character Editor's clone, so a lost cause there would pass (a later review) | **Fixed**: it compares their wounds too, and a check finds the clone's among them; that check failed before the fix. |
-| With Elite Bionics Framework, every run of `main` logs an error from it, which fails the run: the tests asked a part's def for its maximum health to shoot a part off, which that mod reports, as it can't tell one part from another (found testing with it) | **Fixed:** the tests take a part's full health as its health left plus the injuries on it, the game's own reading, which has the framework's change. Old Wounds itself never asked. Tested with the framework and Medical System Expansion 2, whose bionic hand it gives more health; with the tests before the fix, the framework alone failed the run on the error. |
+| With Elite Bionics Framework, every run of `main` logs an error from it, which fails the run: the tests asked a part's def for its maximum health to shoot a part off, which that mod reports, as it can't tell one part from another (found testing with it) | **Fixed:** the tests estimate a part's full health as its health left plus the injuries on it, from the game's own reading, which has the framework's change. Old Wounds itself never asked. Tested with the framework and Medical System Expansion 2, whose bionic hand it gives more health; with the tests before the fix, the framework alone failed the run on the error. |
 | With Vanilla Outposts Expanded, a wound dealt to a pawn at an outpost has no place and no date: the game places such a pawn on no map, in no caravan and on no tile (found testing with it) | **Fixed** (4.4): a finder for Vanilla Expanded Framework's outposts names the outpost, and the wound records its name and tile, and so its date; other mods can add finders for their own world objects. Tested on Sol, at an encampment; the check failed before the fix. |
+| A finder another mod adds can give a world object destroyed since, whose name the wound then records, or one on a tile the world doesn't have, a valid ID on a layer it doesn't have or past its layer's tiles, which loses the wound's whole cause to the game's exception: a tile's validity tests its ID alone (a later review) | **Fixed** (4.4): only an object in the world, not destroyed, on a tile the world has counts, and any other is passed over for the next finder; the longitude is read under the finders' error handling. Tested on Wyn, off the map, with a test finder giving each of the three before one giving the colony; the checks failed before the fix. |
+| The check that no test wound is dated after the clock leaves out the pawns at an outpost, which the reload comparison counts (a later review) | **Fixed:** both take one set of every test pawn, wherever the game holds it. Tested with Sol's wound at the camp dated far ahead of the clock, which the check then reports, at the save and after the load. |
+| The tests' estimate of a part's full health can be half a point under its maximum, as the game rounds a part's health, while their comment said it never was (a later review) | **Fixed:** the comment, and 4.8, call it an estimate. Twice it past the health left is still well past what the game needs to destroy the part. |
+| The outpost checks are skipped when no outpost def is found, so a framework update that renamed its outposts' class would pass unnoticed (a later review) | **Fixed:** with Vanilla Outposts Expanded loaded, finding no outpost def fails a check. Tested with the class name changed for a run. |
+| Now and then, in `all`, the settings page's clicks on its first row miss: the game draws each message on screen over every window for 13 seconds, newest at the top, and the messages `main`'s checks leave, a dozen at most, stack down the screen's left side to the page's first row (found in the test runs) | **Fixed:** the tests clear the messages as the page opens and before each click, as one can come with the game paused under the page, and a click that misses names the window under the mouse. Tested with seven messages posted as the page opens, which made the same clicks miss before the fix. |
+| Now and then the finders' checks, and with Vanilla Outposts Expanded the outpost's, find no tile for the world objects they add: they took a passable, free tile 2 to 6 tiles from the colony, whose tile changes from run to run, and some have none (found in the test runs) | **Fixed:** with none near, they take the first passable, free tile in the world. Tested with the near search turned off for a run. |
 | With Medical System Expansion 2, a bionic hand shot off, which the health tab lists, has no cause: capture skipped a missing part at or under an added part, as the game alone never lists one, and that mod lists the parts of a prosthesis (found testing with it) | **Fixed** (4.4): capture skips a missing part only where the health tab's own list of missing parts, made again at the end of each addition, leaves it out, so it follows a mod that changes the list; in the game alone the two agree. Tested on Ike, with Medical System Expansion 2; the check failed before the fix. |

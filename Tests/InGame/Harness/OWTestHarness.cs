@@ -88,6 +88,8 @@ namespace OWTest
         private int clickIndex;
         private int clickPhase;
         private Vector2 clickAt;
+        private Vector2 clickUi;
+        private string pressedOver;
         private string shots;
         private Pawn previewPawn;
 
@@ -135,6 +137,10 @@ namespace OWTest
                                 }
                                 // Then the settings page, over the next frames.
                                 GenCommandLine.TryGetCommandLineArg("owtestshots", out shots);
+                                // The messages main's checks left on screen go first: the game draws each over every
+                                // window for 13 seconds, so the dozen it keeps reach the page's top rows, and the
+                                // clicks meant for those went to them.
+                                ClearMessages(log: true);
                                 dialog = new Dialog_ModSettings(LoadedModManager.GetMod<OldWoundsMod>());
                                 Find.WindowStack.Add(dialog);
                                 frames = 0;
@@ -455,14 +461,21 @@ namespace OWTest
             {
                 CharacterEditorChecks(map, zed, vex, rifle);
             }
-            if (OutpostDef() == null)
+            if (OutpostDef() != null)
             {
-                Log.Message(P + "SKIP the outpost checks: run.sh --with-mod <Vanilla Expanded Framework's folder>"
-                    + " --with-mod <Vanilla Outposts Expanded's> loads them");
+                OutpostChecks(map, zed);
+            }
+            else if (ModLister.GetActiveModWithIdentifier(OutpostsId, ignorePostfix: true) != null)
+            {
+                // Loaded, so a framework that renamed its outposts' class, or a mod that dropped its outposts, fails here.
+                Check(false, "with Vanilla Outposts Expanded loaded, an outpost def of Vanilla Expanded Framework's " + OutpostClass + " is found",
+                    "framework " + (ModLister.GetActiveModWithIdentifier(FrameworkId, ignorePostfix: true) != null ? "loaded" : "not loaded")
+                    + ", class " + (AccessTools.TypeByName(OutpostClass) != null ? "found" : "not found"));
             }
             else
             {
-                OutpostChecks(map, zed);
+                Log.Message(P + "SKIP the outpost checks: run.sh --with-mod <Vanilla Expanded Framework's folder>"
+                    + " --with-mod <Vanilla Outposts Expanded's> loads them");
             }
 
             // Removing it again: the shoulder is missing with the operation as its cause.
@@ -676,8 +689,9 @@ namespace OWTest
             MetalhorrorCaseChecks(map, mara);
             ExpansionChecks(map, mara, zed);
 
-            // A wound with no place on the planet, and a duplicated pawn's wounds.
+            // A wound with no place on the planet, another mod's finders for one, and a duplicated pawn's wounds.
             NoPlaceCheck(map, zed);
+            FinderChecks(map, zed);
             DuplicateChecks(map, zed);
             DuplicateMergeChecks(map, zed);
             DuplicateHiddenCheck(map, zed);
@@ -936,6 +950,7 @@ namespace OWTest
         // Vanilla Expanded Framework's outposts, on which Vanilla Outposts Expanded and other mods build theirs. An outpost
         // keeps its pawns itself: on no map, in no caravan and off the world's pawns, where the game places them nowhere.
         private const string FrameworkId = "OskarPotocki.VanillaFactionsExpanded.Core";
+        private const string OutpostsId = "vanillaexpanded.outposts";
         private const string OutpostClass = "Outposts.Outpost";
         private const string CampName = "Cedar Ford";
 
@@ -979,8 +994,8 @@ namespace OWTest
             Check(armCut != null && Cause(armCut)?.Attacker == "Zed" && Cause(armCut).Place == home,
                 "Zed's cut on Sol's arm at the colony records the colony", Describe(armCut));
 
-            if (!Check(TileFinder.TryFindPassableTileWithTraversalDistance(map.Tile, 2, 6, out PlanetTile tile, t => !Find.WorldObjects.AnyWorldObjectAt(t)),
-                "a free tile for the camp a few tiles from the colony")) return;
+            PlanetTile tile = FreeTile(map);
+            if (!Check(tile.Valid, "a free tile for the camp")) return;
             sol.DeSpawn();
             Caravan caravan = CaravanMaker.MakeCaravan(new[] { sol }, Faction.OfPlayer, tile, addToWorldPawnsIfNotAlready: true);
             WorldObject camp = WorldObjectMaker.MakeWorldObject(OutpostDef());
@@ -1014,10 +1029,12 @@ namespace OWTest
         private static bool Dated(string tip) => HasTimeSince(tip) || Regex.IsMatch(tip ?? "", @"(?i)\bjust now\b|\bago\b");
 
         /// <summary>
-        /// The part's health left plus twice its full health, damage the game doesn't reduce to spare it. Its full health
-        /// is the health left plus the injuries on it: the game's own maximum for this part, with a mod's change to it, as
-        /// Elite Bionics Framework's, which reports any mod asking the part's def for its maximum, the same for every part
-        /// of a kind. Never less than that maximum, as an injury that destroys no part leaves it at least 1.
+        /// The part's health left plus twice an estimate of its full health, damage the game doesn't reduce to spare it. The
+        /// estimate is the health left plus the injuries on it, from the game's own reading of a part's health, which has a
+        /// mod's change to the maximum, as Elite Bionics Framework's; that mod reports any mod asking the part's def for its
+        /// maximum, the same for every part of a kind. The game rounds the health left, so the estimate can be up to half a
+        /// point under the maximum, and is over it where an injury that destroys no part leaves the part at 1. Either way,
+        /// twice it past the health left is well past the game's bar to destroy the part, at most 0.7 of the maximum.
         /// </summary>
         private static float PastHealth(Pawn pawn, BodyPartRecord part)
         {
@@ -2278,7 +2295,7 @@ namespace OWTest
         {
             // The game saves its own <c>tickAdded</c>: one after the clock, as a test that put the clock back would leave, keeps a
             // wound's "On record for" line from showing until the clock catches up.
-            List<string> ahead = DatedAfterClock();
+            List<string> ahead = DatedAfterClock(map);
             Check(ahead.Count == 0, "no test wound is dated after the clock the colony is saved at", string.Join("; ", ahead));
             List<string> expected = Signatures(map);
             File.WriteAllLines(ExpectFile, expected);
@@ -2767,6 +2784,104 @@ namespace OWTest
                 clawLaterTip + "\n" + biteLaterTip);
             Check(clawLine.EndsWith(", with OWTest claw", StringComparison.Ordinal) && biteLine.EndsWith(", with OWTest teeth", StringComparison.Ordinal),
                 "a cause line naming the claw or the teeth uses the new label", clawLine + " / " + biteLine);
+        }
+
+        // Finders a test registers, as another mod could, each asked for one pawn alone and only while its check runs.
+        private static bool findersAdded;
+        private static Pawn findFor;
+        private static WorldObject findBad;
+        private static WorldObject findGood;
+
+        /// <summary>
+        /// Finders another mod could add for a pawn the game places nowhere, as Wyn, taken off the map, that give no usable
+        /// place: a world object destroyed since, one on a layer the world doesn't have, and one past its layer's last tile.
+        /// Each is passed over for the finder after it, which gives the colony: each of Zed's cuts records Zed, with the
+        /// colony's name, tile and longitude, and nothing is logged.
+        /// </summary>
+        // A passable tile on the surface with no world object, for one the tests add: 2 to 6 tiles from the colony, as
+        // the game's own search finds one, or else the first in the world. The colony's tile changes from run to run,
+        // and some have none near: in one run of all, none of the tiles 2 to 6 away was both passable and free.
+        private static PlanetTile FreeTile(Map map)
+        {
+            if (TileFinder.TryFindPassableTileWithTraversalDistance(map.Tile, 2, 6, out PlanetTile near, t => !Find.WorldObjects.AnyWorldObjectAt(t)))
+            {
+                return near;
+            }
+            PlanetLayer surface = Find.WorldGrid.Surface;
+            for (int i = 0; i < surface.TilesCount; i++)
+            {
+                PlanetTile tile = surface.PlanetTileForID(i);
+                if (!Find.World.Impassable(tile) && !Find.WorldObjects.AnyWorldObjectAt(tile))
+                {
+                    Log.Message(P + "no free tile 2 to 6 tiles from the colony, at " + map.Tile + "; the first free one in the world is " + tile);
+                    return tile;
+                }
+            }
+            return PlanetTile.Invalid;
+        }
+
+        private void FinderChecks(Map map, Pawn zed)
+        {
+            if (!findersAdded)
+            {
+                OldWounds.Whereabouts.Register(p => p != null && p == findFor ? findBad : null);
+                OldWounds.Whereabouts.Register(p => p != null && p == findFor ? findGood : null);
+                findersAdded = true;
+            }
+            PlanetTile free = FreeTile(map);
+            if (!Check(free.Valid, "a free tile for the finders' world objects")) return;
+            WorldObject gone = WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement);
+            gone.Tile = free;
+            Find.WorldObjects.Add(gone);
+            gone.Destroy();
+            WorldObject probe = WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement);
+            probe.Tile = free;
+            Find.WorldObjects.Add(probe);
+            // Its tile set past the setter, which looks the tile up and would throw.
+            System.Reflection.FieldInfo tileField = AccessTools.Field(typeof(WorldObject), "tile");
+            PlanetLayer surface = Find.WorldGrid.Surface;
+            Pawn wyn = MakeColonist("Wyn", map);
+            IntVec3 cell = wyn.Position;
+            wyn.DeSpawn();
+            findFor = wyn;
+            findGood = map.Parent;
+            try
+            {
+                Hediff_Injury Cut(WorldObject bad, PlanetTile tile, string part)
+                {
+                    findBad = bad;
+                    if (bad == probe)
+                    {
+                        tileField.SetValue(probe, tile);
+                    }
+                    try
+                    {
+                        return Wound(wyn, zed, part);
+                    }
+                    finally
+                    {
+                        tileField.SetValue(probe, free);
+                    }
+                }
+                void Expect(Hediff_Injury cut, string what)
+                {
+                    WoundCause c = Cause(cut);
+                    Check(c != null && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.Place == map.Parent.LabelCap
+                        && c.tile == map.Tile.ToString() && c.hasLongitude && c.longitude == Find.WorldGrid.LongLatOf(map.Tile).x,
+                        "a finder that gives " + what + " is passed over: Wyn's cut records Zed, with the next finder's colony", cut != null ? Describe(cut) : "no cut");
+                }
+                if (!Check(!wyn.Tile.Valid && wyn.MapHeld == null && gone.Destroyed && probe.Spawned, "Wyn, off the map, is on no tile")) return;
+                Expect(Cut(gone, free, "Leg"), "a world object destroyed since");
+                Expect(Cut(probe, new PlanetTile(free.tileId, 9999), "Arm"), "a world object on a layer the world doesn't have");
+                Expect(Cut(probe, new PlanetTile(surface.TilesCount + 5, surface), "Neck"), "a world object past its layer's last tile");
+            }
+            finally
+            {
+                findFor = null;
+                findBad = findGood = null;
+                probe.Destroy();
+                GenSpawn.Spawn(wyn, cell, map);
+            }
         }
 
         /// <summary>
@@ -4073,6 +4188,9 @@ namespace OWTest
                         return true;
                     }
                     Vector2 down = clickAt = MouseAt(control);
+                    clickUi = UiAt(control);
+                    // The game is paused under the page, but a message could still come, and take the click.
+                    ClearMessages(log: true);
                     mainThread.Post(_ =>
                     {
                         EngineInput.QueueMouseMove(down);
@@ -4084,6 +4202,8 @@ namespace OWTest
                 case 1:
                     if (EngineMouse.current.leftButton.isPressed)
                     {
+                        Window over = Find.WindowStack.GetWindowAt(clickUi);
+                        pressedOver = over == null ? "none" : over == dialog ? "the page" : over.GetType().Name + " " + over.windowRect;
                         Vector2 up = clickAt;
                         mainThread.Post(_ => EngineInput.QueueMouseButton(0, false, up), null);
                         clickPhase = 2;
@@ -4120,7 +4240,7 @@ namespace OWTest
                     {
                         // Where the control is now, where the click went, and the windows over it, topmost first.
                         wrong += "; the control at " + (SettingsWindow.LastControls.TryGetValue(click.control, out Rect now) ? MouseAt(now).ToString() : "none")
-                            + ", clicked at " + clickAt + ", windows " + string.Join(", ", Find.WindowStack.Windows.Reverse().Select(w => w.GetType().Name));
+                            + ", clicked at " + clickAt + ", under the mouse at the press " + pressedOver + ", windows " + string.Join(", ", Find.WindowStack.Windows.Reverse().Select(w => w.GetType().Name));
                     }
                     Check(wrong == null, "clicking " + click.what + " on the settings page does what it says", wrong);
                     if (click.shot != null && shots != null)
@@ -4146,8 +4266,22 @@ namespace OWTest
         // mouse: in the game window's pixels, from its bottom left corner.
         private Vector2 MouseAt(Rect control)
         {
-            Vector2 ui = dialog.windowRect.position + PageOffset + control.center;
+            Vector2 ui = UiAt(control);
             return new Vector2(ui.x * Prefs.UIScale, (UI.screenHeight - ui.y) * Prefs.UIScale);
+        }
+
+        // The same center, as the game's windows place themselves: in UI units, from the screen's top left.
+        private Vector2 UiAt(Rect control) => dialog.windowRect.position + PageOffset + control.center;
+
+        // The game draws each message on screen as a window over every other, the newest at the top left and the older
+        // ones below it, until it fades after 13 seconds.
+        private static void ClearMessages(bool log)
+        {
+            if (log && AccessTools.Field(typeof(Messages), "liveMessages")?.GetValue(null) is List<Message> live && live.Count > 0)
+            {
+                Log.Message(P + "cleared " + live.Count + " message(s) still on screen, over the settings page: " + string.Join(" / ", live.Select(m => m.text)));
+            }
+            Messages.Clear();
         }
 
         private static void Shot(string name)
@@ -4301,7 +4435,7 @@ namespace OWTest
             Hediff merged = cal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && Cause(h)?.Merges == 1);
             tip = merged != null ? Tip(merged, cal) : "";
             Check(tip.Contains("Made worse since: Zed ("), "Cal's merged burn still shows Zed as the latest", tip);
-            List<string> ahead = DatedAfterClock();
+            List<string> ahead = DatedAfterClock(map);
             Check(ahead.Count == 0, "no test wound is dated after the loaded clock", string.Join("; ", ahead));
             OraFallbackCheck(map);
             SharedEventReloadCheck(map);
@@ -4331,10 +4465,10 @@ namespace OWTest
         }
 
         /// <summary>The test pawns' conditions the game, or a recorded cause or merge, dates after the clock.</summary>
-        private static List<string> DatedAfterClock()
+        private static List<string> DatedAfterClock(Map map)
         {
             int now = Find.TickManager.TicksGame;
-            return PawnsFinder.AllMapsWorldAndTemporary_AliveOrDead.Where(p => (p.Name as NameTriple)?.Last == LastName)
+            return AllTestPawns(map)
                 .SelectMany(p => p.health.hediffSet.hediffs.Where(h => h.tickAdded > now || (Cause(h) is WoundCause c && (c.Tick > now || c.Last?.Tick > now)))
                     .Select(h => p.LabelShort + ": " + Describe(h) + " tickAdded=" + h.tickAdded))
                 .ToList();
@@ -4463,6 +4597,17 @@ namespace OWTest
 
         private static IEnumerable<Pawn> TestPawns(Map map) => map.mapPawns.AllPawns.Where(p => (p.Name as NameTriple)?.Last == LastName);
 
+        /// <summary>
+        /// Every test pawn, wherever the game holds it: on the map, in a corpse there, among the world's pawns, in a caravan
+        /// or anything else the game counts its pawns in, and at an outpost, which keeps its pawns itself.
+        /// </summary>
+        private static List<Pawn> AllTestPawns(Map map)
+        {
+            IEnumerable<Pawn> dead = map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>().Select(c => c.InnerPawn);
+            return TestPawns(map).Concat(dead).Concat(Find.WorldPawns.AllPawnsAliveOrDead).Concat(PawnsFinder.AllMapsWorldAndTemporary_AliveOrDead)
+                .Concat(OutpostPawns()).Where(p => (p?.Name as NameTriple)?.Last == LastName).Distinct().ToList();
+        }
+
         private static Pawn TestPawn(Map map, string name) => TestPawns(map).FirstOrDefault(p => ((NameTriple)p.Name).Nick == name);
 
         private static BodyPartRecord PartNamed(Pawn pawn, string defName) => pawn.RaceProps.body.AllParts.First(p => p.def.defName == defName);
@@ -4552,13 +4697,7 @@ namespace OWTest
         private static List<string> Signatures(Map map)
         {
             List<string> lines = new List<string>();
-            // The dead too, in their corpses, which the map's pawns leave out, those kept among the world's pawns, as
-            // Character Editor's clone, and those at an outpost.
-            IEnumerable<Pawn> dead = map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>().Select(c => c.InnerPawn)
-                .Where(p => (p?.Name as NameTriple)?.Last == LastName);
-            IEnumerable<Pawn> world = Find.WorldPawns.AllPawnsAliveOrDead.Where(p => (p.Name as NameTriple)?.Last == LastName);
-            IEnumerable<Pawn> camped = OutpostPawns().Where(p => (p.Name as NameTriple)?.Last == LastName);
-            foreach (Pawn pawn in TestPawns(map).Concat(dead).Concat(world).Concat(camped).Distinct())
+            foreach (Pawn pawn in AllTestPawns(map))
             {
                 foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible))
                 {

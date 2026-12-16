@@ -12,10 +12,11 @@ namespace OldWounds
     /// its pawns itself, as Vanilla Expanded Framework's outposts do (DESIGN.md, section 4.4). A wound dealt there gets
     /// that object's name, tile and date, as one dealt on a map gets the map's.
     ///
-    /// A finder is given the pawn and gives the world object it is at, or null; the first to give one on a valid tile
-    /// wins. Old Wounds brings one for Vanilla Expanded Framework's outposts, which covers those of every mod built on
-    /// them, as Vanilla Outposts Expanded, and another mod can add its own with <see cref="Register"/>. A finder that
-    /// throws is reported once and the next one asked, so that no finder can stop a wound being recorded.
+    /// A finder is given the pawn and gives the world object it is at, or null. The first to give one that is in the world,
+    /// not destroyed and on a tile the world has wins, and any other is passed over. Old Wounds brings one for Vanilla
+    /// Expanded Framework's outposts, which covers those of every mod built on them, as Vanilla Outposts Expanded, and
+    /// another mod can add its own with <see cref="Register"/>. A finder that throws is reported once and the next one
+    /// asked, so that no finder can stop a wound being recorded.
     /// </summary>
     public static class Whereabouts
     {
@@ -75,10 +76,11 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// The world object a pawn the game places nowhere is at, by the first finder to give one on a valid tile: its tile
-        /// and its name. False with no finder, or none that knows.
+        /// The world object a pawn the game places nowhere is at, by the first finder to give a usable one: in the world,
+        /// not destroyed, on a tile the world has. Its tile, the tile's longitude, for the date there, and its name. A
+        /// finder that gives anything else is passed over for the next. False with no finder, or none that knows.
         /// </summary>
-        internal static bool TryFind(Pawn pawn, out PlanetTile tile, out string label)
+        internal static bool TryFind(Pawn pawn, out PlanetTile tile, out float longitude, out string label)
         {
             // By index, as a finder could register another.
             for (int i = 0; i < finders.Count; i++)
@@ -87,13 +89,16 @@ namespace OldWounds
                 try
                 {
                     WorldObject found = finder(pawn);
-                    PlanetTile at = found?.Tile ?? PlanetTile.Invalid;
-                    if (at.Valid)
+                    if (found == null || found.Destroyed || !found.Spawned || !OnPlanet(found.Tile))
                     {
-                        label = found.LabelCap;
-                        tile = at;
-                        return true;
+                        continue;
                     }
+                    PlanetTile at = found.Tile;
+                    float x = Find.WorldGrid.LongLatOf(at).x;
+                    label = found.LabelCap;
+                    longitude = x;
+                    tile = at;
+                    return true;
                 }
                 catch (Exception e)
                 {
@@ -102,8 +107,32 @@ namespace OldWounds
                 }
             }
             tile = PlanetTile.Invalid;
+            longitude = 0f;
             label = null;
             return false;
+        }
+
+        /// <summary>
+        /// Whether the world has the tile: a valid ID, on a layer it has, within that layer's tiles. <c>PlanetTile.Valid</c>
+        /// tests the ID alone, and the game's own lookup of a layer the world doesn't have throws, as its comparison of two
+        /// tiles with one ID on different layers does.
+        /// </summary>
+        private static bool OnPlanet(PlanetTile tile)
+        {
+            if (!tile.Valid)
+            {
+                return false;
+            }
+            PlanetLayer layer;
+            try
+            {
+                layer = tile.Layer;
+            }
+            catch (KeyNotFoundException)
+            {
+                return false;
+            }
+            return layer != null && layer.InBounds(tile.tileId);
         }
     }
 }

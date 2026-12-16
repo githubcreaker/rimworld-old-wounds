@@ -58,5 +58,6 @@ URLs
 Vex('s)?
 Waylith
 Wes
+Wyn('s)?
 Yan('s)?
 gladius
