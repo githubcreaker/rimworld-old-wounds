@@ -1,0 +1,18 @@
+# Changelog
+
+What each version of Old Wounds changes for players. The newest version comes first, and its heading is the version in `About/About.xml`; [Tests/Release/README.md](Tests/Release/README.md) says how a release is checked against it.
+
+## 0.1.0
+
+The first release, for RimWorld 1.7. Requires Harmony.
+
+- Each wound, scar and missing body part shows how it came about in its tooltip on the health tab: who or what caused it, with which weapon and its quality, when, where and at what age. Combat, operations (and whether they failed), extreme cold and heat, burning ground and vacuum are recorded, as are a metalhorror's emergence (Anomaly) and a porcupine's quills (Odyssey).
+- A wound that later injuries merged into, as burns on one part merge, shows its first cause and how many times it was made worse since, with the latest.
+- Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see is "an unseen attacker".
+- In Options > Mod options > Old Wounds, choose how the line saying when and where reads, and which names and times it highlights.
+
+**Existing saves.** Old Wounds can be added to a game in progress. Wounds from before then show what the game still keeps, such as the battle log's sentence and how long the pawn has had the wound; Old Wounds can't recover a cause the game never recorded. Damage merged into such a wound from then on is recorded.
+
+**Removing it.** A save loads without Old Wounds with no error, but saving it then drops every cause Old Wounds recorded, and adding the mod back doesn't bring them back.
+
+**Incompatible** with Tixiv's "Who shot my leg off?", for now: both add to a wound's tooltip, which then says how long ago twice, or gives the game's sentence twice.

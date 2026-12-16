@@ -1,0 +1,146 @@
+"""Tests of how Old Wounds uses release.py: its release.toml against the mod and the harness, and its test runner,
+Tests/InGame/run.sh, against the contract RELEASE.md gives. Unlike test_release.py and test_xmlcheck.py, this file is
+this repository's own: another mod writes its own, or leaves it out.
+
+    python3 -m unittest discover -s Tests/Release
+"""
+
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release
+
+ROOT = release.repository_root()
+RUN_SH = ROOT / "Tests/InGame/run.sh"
+# The harness skips the settings page only when run.sh's --headless starts the game with nothing drawn, which a
+# release's tests never do.
+NEVER_IN_A_RELEASE = {"the settings page"}
+
+
+def settings():
+    return release.read_config(ROOT, release.config_path(ROOT))
+
+
+def run_sh_function(name):
+    """One of run.sh's functions: all of a one-line one, or a longer one to the } that closes it, at a line's start."""
+    found = re.search(
+        rf"^{name}\(\) \{{(?: [^\n]*\}}\n|\n.*?^\}}\n)",
+        RUN_SH.read_text(),
+        re.MULTILINE | re.DOTALL,
+    )
+    if found is None:
+        raise AssertionError(f"run.sh has no function {name}()")
+    return found.group(0)
+
+
+def bash(code, *args):
+    return subprocess.run(
+        ["bash", "-c", code, "bash", *args], check=False, capture_output=True, text=True
+    )
+
+
+class Settings(unittest.TestCase):
+    def test_release_toml_names_what_is_here(self):
+        config = settings()
+        assert config.build is not None and config.tests is not None
+        for path in config.files:
+            self.assertTrue((ROOT / config.folder / path).is_file(), path)
+        for path in config.copies.values():
+            self.assertTrue((ROOT / path).is_file(), path)
+        self.assertTrue((ROOT / config.build.project).is_file())
+        self.assertTrue((ROOT / config.tests.runner[-1]).is_file())
+
+    def test_every_skip_the_harness_can_log_is_listed(self):
+        logged = set()
+        for code in (ROOT / "Tests/InGame").rglob("*.cs"):
+            logged |= set(re.findall(r'"SKIP ([^:"]+):', code.read_text()))
+        tests = settings().tests
+        assert tests is not None
+        listed = set(tests.expansion_skips) | set(tests.mod_skips)
+        self.assertEqual(logged - NEVER_IN_A_RELEASE, listed)
+
+    def test_run_sh_takes_the_configurations_and_scenarios(self):
+        script = RUN_SH.read_text()
+        dlcs = re.search(r'^DLCS="([^"]*)"', script, re.MULTILINE)
+        configs = re.search(r'^ALL_CONFIGS="([^"]*)"', script, re.MULTILINE)
+        scenarios = re.search(r"^SCENARIOS=\(([^)]*)\)", script, re.MULTILINE)
+        assert dlcs and configs and scenarios
+        tests = settings().tests
+        assert tests is not None
+        self.assertEqual(
+            configs.group(1).replace("$DLCS", dlcs.group(1)).split(),
+            list(tests.configs),
+        )
+        self.assertEqual(tuple(scenarios.group(1).split()), tests.scenarios)
+        for name, expansions in tests.configs.items():
+            wanted = {"core": (), "all": tuple(dlcs.group(1).split())}.get(
+                name, (name,)
+            )
+            self.assertEqual(expansions, wanted, name)
+
+
+class Runner(unittest.TestCase):
+    """run.sh's side of the contract, its helpers run as bash runs them."""
+
+    def test_the_outcomes_header(self):
+        found = re.search(
+            r"printf '(config\\t[^']*)\\n' >\"\$OUTCOMES\"", RUN_SH.read_text()
+        )
+        assert found
+        self.assertEqual(found.group(1).replace("\\t", "\t"), release.OUTCOMES_HEADER)
+
+    def test_the_skipped_checks(self):
+        found = re.search(r"^ *(skipped=\$\(.*\))$", RUN_SH.read_text(), re.MULTILINE)
+        assert found
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / "core-main.log"
+            log.write_bytes(
+                b"x [OWTEST] PASS one\r\n"
+                b"y [OWTEST] SKIP the Royalty checks: they need Royalty\r\n"
+                b"z [OWTEST] SKIP the checks of another mod's weapons: run.sh --with-mod <x>: loads\n"
+            )
+            done = bash(
+                f'log_copy=$1; {found.group(1)}; printf "%s" "${{skipped%;}}"', str(log)
+            )
+        self.assertEqual(
+            done.stdout, "the Royalty checks;the checks of another mod's weapons"
+        )
+
+    def test_run_sh_inventories_a_folder_as_release_py_does(self):
+        function = run_sh_function("inventory")
+        files = {
+            "About/About.xml": b"<ModMetaData/>",
+            "Languages/English/Keyed/A b.xml": b"spaced",
+            "a-b/c": b"",
+            "a/b": b"1",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "mod"
+            for path, content in files.items():
+                (folder / path).parent.mkdir(parents=True, exist_ok=True)
+                (folder / path).write_bytes(content)
+            done = bash(function + 'inventory "$1"', str(folder))
+            self.assertEqual(done.stdout, release.folder_inventory(folder))
+            (folder / "link").symlink_to("a/b")
+            self.assertNotEqual(
+                bash(function + 'inventory "$1"', str(folder)).returncode, 0
+            )
+
+    def test_the_load_order_leaves_out_the_game_and_its_expansions(self):
+        code = (
+            run_sh_function("lower") + run_sh_function("other_mods") + 'other_mods "$1"'
+        )
+        given = "Ludeon.RimWorld,brrainz.harmony,ludeon.rimworld.biotech,V1024.EBFramework,GithubCreaker.OldWounds"
+        self.assertEqual(
+            bash(code, given).stdout,
+            "brrainz.harmony,v1024.ebframework,githubcreaker.oldwounds",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

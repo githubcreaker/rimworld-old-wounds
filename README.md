@@ -90,6 +90,13 @@ The in-game tests run the mod in RimWorld itself, with no expansion, with all fi
 Tests/InGame/run.sh
 ```
 
+Before a release, `Tests/Release/release.py` checks the version, the changelog, the files and the XML. It builds the DLL again to compare it with the committed one, makes the download, and runs the in-game tests on the files in that download, with Harmony alone and with other mods: see [Tests/Release/README.md](Tests/Release/README.md). Its first stage, `Tests/Release/xmlcheck.py`, checks every XML file in the repository without the game: see [Tests/Release/XML.md](Tests/Release/XML.md). `release.py` takes this mod's settings from `Tests/Release/release.toml`, so both can be copied into another mod's repository as they are: see [Tests/Release/RELEASE.md](Tests/Release/RELEASE.md).
+
+```bash
+python3 Tests/Release/xmlcheck.py
+python3 Tests/Release/release.py check
+```
+
 ## Checking the docs
 
 [rumdl](https://github.com/rvben/rumdl) checks the Markdown's formatting. [Vale](https://vale.sh) checks the spelling and wording of the Markdown docs, the mod's name and description in `About/About.xml`, the strings in `Languages` and the comments in the C# code. Install both (`brew install rumdl vale` on macOS), then run these from the repository root:

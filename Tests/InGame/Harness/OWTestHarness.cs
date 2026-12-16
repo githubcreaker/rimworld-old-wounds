@@ -122,7 +122,8 @@ namespace OWTest
                             Find.TickManager.DoSingleTick();
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
-                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions() + " mods=" + ActiveMods());
+                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions() + " mods=" + ActiveMods()
+                            + " oldwounds=" + OldWoundsDll());
                         // Errors from here on are the tests'. run.sh also counts those the game logged as it started.
                         errorsBefore = ErrorCount();
                         StartupChecks();
@@ -310,6 +311,16 @@ namespace OWTest
         /// against the list it gave the game, so a run that loaded less than it asked for doesn't pass.
         /// </summary>
         internal static string ActiveMods() => string.Join(",", ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId.ToLowerInvariant()));
+
+        /// <summary>
+        /// Where the game loaded Old Wounds' DLL from, by the assembly's name, for run.sh to check that it is the test
+        /// copy's: "none" when it isn't loaded, and each path, joined by "|", if more than one copy is.
+        /// </summary>
+        internal static string OldWoundsDll()
+        {
+            List<string> found = AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "OldWounds").Select(a => a.Location).ToList();
+            return found.Count == 0 ? "none" : string.Join("|", found);
+        }
 
         private static string Expansions()
         {

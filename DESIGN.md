@@ -793,6 +793,12 @@ planned), Ideology (blinding, scarification, biosculpter cures),
 Biotech (genes that prevent or cure scars, sterilization failures), Odyssey
 (vacuum burns, orbit and surface places).
 
+A release runs these tests on the files of its download, extracted from the
+ZIP players get, rather than on the build in the repository, first with
+Harmony alone in every configuration, then with the other mods whose checks
+matter most. Each launch checks that the game loaded Old Wounds from that
+copy. [Tests/Release/README.md](Tests/Release/README.md) describes it.
+
 ## 7. Relation to "Who shot my leg off?"
 
 Old Wounds was inspired by Tixiv's mod, and is written from scratch with

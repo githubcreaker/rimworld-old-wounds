@@ -1,0 +1,78 @@
+# Releasing Old Wounds
+
+`release.py` builds one release candidate from a named commit. It runs the in-game tests on the files of that candidate's download, so the files players get are the ones that were tested. Nothing here tags, pushes, uploads or changes your mods: publishing stays a step done by hand, at the end. It needs Python 3.11 or later and nothing to install; the in-game tests need what [Tests/InGame/README.md](../InGame/README.md) lists.
+
+The tool isn't specific to Old Wounds: [RELEASE.md](RELEASE.md) describes what it checks, its settings, what it asks of the test runner, and how to use it in another mod. Its first stage, the XML check, is described in [XML.md](XML.md). Old Wounds' settings are in [`release.toml`](release.toml), and this page gives what they mean for this mod.
+
+From the repository root:
+
+```bash
+python3 Tests/Release/release.py check
+python3 Tests/Release/release.py qualify --out ~/OldWounds-release/0.1.0
+python3 Tests/Release/release.py verify --report ~/OldWounds-release/0.1.0/release-report.json
+```
+
+The tests of the tool, of the XML check and of how this repository uses them run in a few seconds, without the game:
+
+```bash
+python3 -m unittest discover -s Tests/Release
+```
+
+## What Old Wounds' settings say
+
+- **The metadata.** The package ID is `githubcreaker.OldWounds` and the Manifest's identifier `OldWounds`. The version is in three places, which must agree: `<modVersion>` in `Old Wounds/About/About.xml`, `<version>` in `About/Manifest.xml` and `<Version>` in `Source/OldWounds/OldWounds.csproj`. About.xml declares support for 1.7, needs Harmony and loads after it, and is incompatible with "Who shot my leg off?", which shows a wound's cause too, with no `<...ByVersion>` element to change any of these for a version.
+
+- **The files.** The DLL, About.xml, Manifest.xml, the preview image, the English text and `LICENSE.txt`, which is the repository's `LICENSE`. Old Wounds isn't on the Steam Workshop yet, so `release.toml` gives no `workshop_id`, and there is no `About/PublishedFileId.txt`: the first release makes the item.
+
+- **The changelog**, [CHANGELOG.md](../../CHANGELOG.md), and the tag, `v<version>`.
+
+- **The translations.** Every `OldWounds.` key the code in `Source` names has an English text.
+
+- **The docs**, with rumdl and `.vale/lint.py`, as the [main README](../../README.md#checking-the-docs) says.
+
+- **The build**, run again by `qualify` to compare the DLL with the committed one:
+
+  ```text
+  dotnet build Source/OldWounds -c Release --disable-build-servers --no-incremental -warnaserror -nologo -p:DeployToRimWorld=false
+  ```
+
+  with the game's DLLs and Harmony's from the places the in-game tests use.
+
+## The tests
+
+The runner is [`Tests/InGame/run.sh`](../InGame/run.sh), which keeps the contract [RELEASE.md](RELEASE.md#the-test-runner) gives with `--package`, `--inventory` and `--work`. Each launch is one of four scenarios: `main` wounds test pawns and saves the colony, `load` loads it with the mod, `remove` loads it without the mod and saves it again, and `reinstall` loads that with the mod. `release.toml` lists `remove` in `without_mod`, so a `remove` launch that loaded Old Wounds fails. The groups:
+
+| Group | Configurations | Other mods |
+| --- | --- | --- |
+| `baseline` | all seven | none |
+| `ebf-mse2` | `core` | Elite Bionics Framework, Medical System Expansion 2 |
+| `character-editor` | `core`, `all` | Character Editor |
+| `outposts` | `core`, `all` | Vanilla Expanded Framework, Vanilla Outposts Expanded |
+
+That is 48 launches, about 11 minutes. A skipped check must be one the configuration explains: the Anomaly checks without Anomaly, the Character Editor checks without Character Editor. A check skipped where it should run, such as the porcupine quill checks with Odyssey, fails the group. [`test_repository.py`](test_repository.py) checks that `release.toml` lists every check the harness can skip, and that `run.sh` writes its outcomes as `release.py` reads them.
+
+`qualify` says how to publish on the Steam Workshop, and lists what is left to check by hand: the preview image and the wording of the changelog.
+
+## Releasing, by hand
+
+Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers would offer the new version as soon as its commit is there, before it can be downloaded. The Workshop item and the GitHub release come first, from the tag.
+
+1. Set the new version in `Source/OldWounds/OldWounds.csproj`, `About/About.xml` and `About/Manifest.xml`. Add its section to the changelog. Build the DLL, run `check --worktree`, then commit, without pushing.
+
+2. Run `qualify --out DIR` on that commit, with RimWorld closed.
+
+3. Tag the commit with an annotated tag, as `git tag -a v0.1.0 -m "Old Wounds 0.1.0"`, without pushing it, then run `verify --report DIR/release-report.json`.
+
+4. Copy `DIR/extracted/OldWounds` into RimWorld's `Mods` folder, in place of the copy a deploy put there. For an update, copy the committed `About/PublishedFileId.txt` into it too, or the game makes a new Workshop item. Then check that folder, here with Steam's folder for the game on macOS:
+
+   ```bash
+   python3 Tests/Release/release.py verify --report DIR/release-report.json --staging "$HOME/Library/Application Support/Steam/steamapps/common/RimWorld/Mods/OldWounds"
+   ```
+
+5. Upload that folder from the game's mod list, in developer mode.
+
+6. Push the tag alone, as `git push origin v0.1.0`, and make a GitHub release for it with the ZIP and its `.sha256` file, as `gh release create v0.1.0 DIR/OldWounds-0.1.0.zip DIR/OldWounds-0.1.0.zip.sha256 --verify-tag`.
+
+7. Push `main`.
+
+8. After the first publication, commit the `About/PublishedFileId.txt` the game wrote into the uploaded folder, give its ID as `workshop_id` in `release.toml`, and push.

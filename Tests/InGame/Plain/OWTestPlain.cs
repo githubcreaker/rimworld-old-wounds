@@ -31,6 +31,16 @@ namespace OWTest
         /// </summary>
         internal static string ActiveMods() => string.Join(",", ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId.ToLowerInvariant()));
 
+        /// <summary>
+        /// Where the game loaded Old Wounds' DLL from, by the assembly's name, for run.sh to check that it is the test
+        /// copy's: "none" when it isn't loaded, and each path, joined by "|", if more than one copy is.
+        /// </summary>
+        internal static string OldWoundsDll()
+        {
+            List<string> found = AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "OldWounds").Select(a => a.Location).ToList();
+            return found.Count == 0 ? "none" : string.Join("|", found);
+        }
+
         public OWPlainComponent(Game game)
         {
             active = GenCommandLine.TryGetCommandLineArg("owtest", out string scenario) && scenario == "remove";
@@ -52,7 +62,7 @@ namespace OWTest
                             return;
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
-                        Log.Message(P + "start scenario=remove run=" + run + " mods=" + ActiveMods());
+                        Log.Message(P + "start scenario=remove run=" + run + " mods=" + ActiveMods() + " oldwounds=" + OldWoundsDll());
                         Checks();
                         Finish(null);
                         return;

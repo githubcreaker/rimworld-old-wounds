@@ -1,0 +1,137 @@
+# Old Wounds' release settings, which release.py reads from the commit it checks.
+# RELEASE.md here describes each one; README.md here, how Old Wounds is released.
+
+[mod]
+folder = "Old Wounds"
+# The download's one top folder and the start of the ZIP's name: the folder name
+# the deploy gives the mod in Mods.
+package = "OldWounds"
+package_id = "githubcreaker.OldWounds"
+manifest_identifier = "OldWounds"
+# No Workshop item yet: the first release makes one. After it, commit the
+# About/PublishedFileId.txt the game writes and give its ID here, as
+# workshop_id = "1234567890", so that each release updates that item.
+
+# Every file the mod ships, as paths in its folder. A file added to the folder
+# fails the check until it is reviewed and listed here, so that nothing ships,
+# or is left out of the download, unseen.
+files = [
+    "1.7/Assemblies/OldWounds.dll",
+    "About/About.xml",
+    "About/Manifest.xml",
+    "About/Preview.png",
+    "Languages/English/Keyed/OldWounds.xml",
+    "LICENSE.txt",
+]
+
+# Files in the mod's folder that must be the same as one in the repository.
+[mod.copies]
+"LICENSE.txt" = "LICENSE"
+
+# What the game reads from About.xml about the game and other mods, for every
+# supported version, as reviewed. A change, also one made only for one version
+# with a <...ByVersion> element, fails the check until it is reviewed and made
+# here too.
+[mod.declarations]
+supportedVersions = ["1.7"]
+modDependencies = ["brrainz.harmony"]
+loadAfter = ["brrainz.harmony"]
+incompatibleWith = ["Tixiv.WhoShotMyLegOff"]
+
+[release]
+changelog = "CHANGELOG.md"
+tag = "v{version}"
+lint = [
+    ["rumdl", "check", "."],
+    ["{python}", ".vale/lint.py"],
+]
+# What a release needs that no tool checks, listed for whoever publishes it.
+manual_checks = [
+    "The preview image, About/Preview.png, reads well at the size the Workshop and the game's mod list show it.",
+    "The changelog's entry for this version says what changes for players, whether existing saves need attention, and any new requirement or incompatibility.",
+]
+
+[build]
+project = "Source/OldWounds/OldWounds.csproj"
+dll = "1.7/Assemblies/OldWounds.dll"
+command = [
+    "dotnet", "build", "Source/OldWounds", "-c", "Release",
+    "--disable-build-servers", "--no-incremental", "-warnaserror", "-nologo",
+    "-p:DeployToRimWorld=false",
+    "-p:RimWorldManagedDir={managed}/",
+    "-p:HarmonyAssembly={harmony}/1.7/Assemblies/0Harmony.dll",
+]
+
+[translations]
+key_prefix = "OldWounds."
+code = ["Source"]
+
+[tests]
+runner = ["bash", "Tests/InGame/run.sh"]
+# main wounds test pawns and saves the colony; load loads it with the mod;
+# remove loads it without the mod and saves it again; reinstall loads that with
+# the mod.
+scenarios = ["main", "load", "remove", "reinstall"]
+without_mod = ["remove"]
+
+# Each configuration run.sh takes, with the expansions it loads.
+[tests.configs]
+core = []
+all = ["Royalty", "Ideology", "Biotech", "Anomaly", "Odyssey"]
+Royalty = ["Royalty"]
+Ideology = ["Ideology"]
+Biotech = ["Biotech"]
+Anomaly = ["Anomaly"]
+Odyssey = ["Odyssey"]
+
+# Each check the harness can skip, by the words before the colon in its SKIP
+# line, with when the skip is expected: in a configuration without the
+# expansion, or in a run that loads none of the mods. Any other skip, or one of
+# these where it isn't expected, as the quill checks skipped with Odyssey, fails
+# the group.
+[tests.skips]
+"the Royalty checks" = { expansion = "Royalty" }
+"the Ideology checks" = { expansion = "Ideology" }
+"the Biotech source checks" = { expansion = "Biotech" }
+"the downed checks" = { expansion = "Biotech" }
+"the emergence checks" = { expansion = "Anomaly" }
+"the metalhorror case checks" = { expansion = "Anomaly" }
+"the unseen attacker checks" = { expansion = "Anomaly" }
+"the orbit checks" = { expansion = "Odyssey" }
+"the porcupine quill checks" = { expansion = "Odyssey" }
+"the Character Editor checks" = { mods = ["void.charactereditor"] }
+"the Medical System Expansion 2 checks" = { mods = ["MSE2.Core"] }
+"the Quality Colors checks" = { mods = ["dawnsglow.qualcolor"] }
+"the checks of another mod's weapons" = { mods = ["vanillaexpanded.vwe", "vanillaexpanded.vwehw"] }
+"the outpost checks" = { mods = ["vanillaexpanded.outposts"] }
+
+# The runs a release needs, with the mods from the Steam Workshop that
+# Tests/InGame/README.md has recipes for: every configuration with Harmony
+# alone, then the mods whose checks matter most to players. Each group's mods
+# must be subscribed to; a group not run leaves the release incomplete.
+[[tests.groups]]
+name = "baseline"
+configs = ["core", "all", "Royalty", "Ideology", "Biotech", "Anomaly", "Odyssey"]
+
+[[tests.groups]]
+name = "ebf-mse2"
+configs = ["core"]
+mods = [
+    { workshop_id = "1665403571", package_id = "V1024.EBFramework", name = "Elite Bionics Framework" },
+    { workshop_id = "2056706586", package_id = "MSE2.Core", name = "Medical System Expansion 2" },
+]
+
+[[tests.groups]]
+name = "character-editor"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "1874644848", package_id = "void.charactereditor", name = "Character Editor" },
+]
+
+[[tests.groups]]
+name = "outposts"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
+    { workshop_id = "2688941031", package_id = "vanillaexpanded.outposts", name = "Vanilla Outposts Expanded" },
+]

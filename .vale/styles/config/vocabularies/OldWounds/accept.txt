@@ -37,6 +37,7 @@ ILSpy
 Kai
 Lovin('s)?
 Ludeon
+MSBuild
 mech('s|s)?
 Medi
 Mia('s)?

@@ -101,7 +101,8 @@ namespace OWTest
                             return;
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
-                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " mods=" + OWPlainComponent.ActiveMods());
+                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " mods=" + OWPlainComponent.ActiveMods()
+                            + " oldwounds=" + OWPlainComponent.OldWoundsDll());
                         if (Setup)
                         {
                             MakeBattle();

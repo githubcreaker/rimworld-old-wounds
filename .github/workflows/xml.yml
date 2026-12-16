@@ -1,0 +1,12 @@
+# Checks every XML file in the repository, without the game: see Tests/Release/XML.md.
+name: XML
+on: [push, pull_request]
+jobs:
+  xml:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the XML check
+        run: python3 -m unittest discover -s Tests/Release -p test_xmlcheck.py
+      - name: Check the XML
+        run: python3 Tests/Release/xmlcheck.py --mod "Old Wounds" --version-file Source/OldWounds/OldWounds.csproj

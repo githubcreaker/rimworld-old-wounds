@@ -1,0 +1,6 @@
+# ty (type checker) settings for this repository.
+
+[analysis]
+# Tests/InGame/compose_preview.py imports Pillow, which `uv run` installs from
+# the script's own header, so ty can't find it in any environment here.
+allowed-unresolved-imports = ["PIL"]

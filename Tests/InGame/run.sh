@@ -2,6 +2,7 @@
 # Runs Old Wounds' in-game tests: builds the mod and the two test mods, installs them and Harmony in RimWorld's Mods
 # folder, and starts RimWorld once per scenario in each expansion configuration. macOS only. See Tests/InGame/README.md.
 #   Tests/InGame/run.sh [--window | --headless] [--with-mod DIR ...] [--mod-config FILE ...] [--config NAME ...]
+#   Tests/InGame/run.sh --package DIR --inventory FILE [--work DIR] [--with-mod DIR ...] [--config NAME ...]
 #   Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
 set -euo pipefail
 
@@ -15,7 +16,6 @@ TIMEOUT=${OW_TEST_TIMEOUT:-300}
 case "$RIMWORLD_DIR" in /*) ;; *) RIMWORLD_DIR="$PWD/$RIMWORLD_DIR" ;; esac
 case "$LOG_DIR" in /*) ;; *) LOG_DIR="$PWD/$LOG_DIR" ;; esac
 case "$HARMONY_DIR" in /*) ;; *) HARMONY_DIR="$PWD/$HARMONY_DIR" ;; esac
-case "$WORK" in /*) ;; *) WORK="$PWD/$WORK" ;; esac
 
 MANAGED_DIR="$RIMWORLD_DIR/RimWorld.app/Contents/MacOS"
 GAME="$MANAGED_DIR/RimWorld"
@@ -25,13 +25,6 @@ HARNESS_COPY="$MODS/OWTest_Harness"
 PLAIN_COPY="$MODS/OWTest_Plain"
 HARMONY_COPY="$MODS/OWTest_Harmony"
 COPIES=("$MOD_COPY" "$HARNESS_COPY" "$PLAIN_COPY" "$HARMONY_COPY")
-BACKUP="$WORK/log-backup"
-PARKED="$WORK/parked-mods"
-RESULTS="$WORK/results"
-SAVEDATA="$WORK/savedata"
-# Marks the save-data folder as the tests' own: a run deletes and remakes it for each configuration, and won't delete one
-# without this file, as one an OW_TEST_DIR set to a folder in use could already hold.
-SAVEDATA_MARK="$SAVEDATA/.owtest-savedata"
 HARMONY_DLL="$HARMONY_DIR/1.7/Assemblies/0Harmony.dll"
 
 # The official expansions, by their folder in the game's Data folder; their package IDs are ludeon.rimworld.<name in
@@ -56,12 +49,35 @@ die() {
   exit 2
 }
 
+# The inventory of the files in folder $1, as Tests/Release/release.py writes one: a line for each file, in path order,
+# with its SHA-256, its size in bytes and its path in the folder. Fails on anything there but files and folders, such
+# as a link.
+inventory() {
+  local f
+  [ -d "$1" ] && [ -z "$(cd "$1" && find . ! -type f ! -type d -print)" ] || return 1
+  (cd "$1" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do
+    f=${f#./}
+    printf '%s %s %s\n' "$(shasum -a 256 <"$f" | cut -d ' ' -f 1)" "$(stat -f %z "$f")" "$f"
+  done)
+}
+
+# Whether folder $1 holds the files the inventory lists, and only those; if not, says how it differs.
+matches_inventory() {
+  local found
+  found=$(inventory "$1") || { echo "$1 holds something other than files and folders, such as a link"; return 1; }
+  [ "$found" = "$(cat "$inventory_file")" ] && return 0
+  diff <(printf '%s\n' "$found") "$inventory_file" | sed -n 's/^</  found:   /p; s/^>/  listed:  /p'
+  return 1
+}
+
 usage() {
   cat <<EOF
 usage: Tests/InGame/run.sh [--window | --headless] [--shots DIR] [--with-mod DIR ...] [--mod-config FILE ...]
                           [--config NAME ...]
        Tests/InGame/run.sh --preview DIR [--window] [--mouse X,Y] [--grouped] [--with-mod DIR ...]
                           [--mod-config FILE ...] [--config NAME]
+       Tests/InGame/run.sh --package DIR --inventory FILE [--work DIR] [--with-mod DIR ...] [--mod-config FILE ...]
+                          [--config NAME ...]
        Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
   By default the game draws offscreen, with no window, so it never comes to the front or takes the keyboard or mouse.
   --window       show the game in a window, to watch it; the window comes to the front at each launch
@@ -85,6 +101,11 @@ usage: Tests/InGame/run.sh [--window | --headless] [--shots DIR] [--with-mod DIR
                  OW_PERF_COLONISTS (40), OW_PERF_RAIDERS (80) and OW_PERF_TICKS (5000)
   --config NAME  run only this configuration; give it again for more. NAME is core (no expansion), all, or one of:
                  $DLCS (that expansion alone). By default all seven run.
+  --package DIR  test the mod in DIR, a release's download as Tests/Release/release.py extracts it, instead of this
+                 checkout's Old Wounds folder. The test mods are still built here, and the DLL that builds must be the
+                 one in DIR. With --inventory FILE, the inventory release.py wrote for it: the files in DIR, and in the
+                 copy the game loads, before each launch and after the last, must be those it lists
+  --work DIR     keep the run's work folder, with its results, in DIR instead of OW_TEST_DIR or the default
 EOF
 }
 
@@ -97,6 +118,8 @@ preview=0
 mouse=
 grouped=0
 configs=()
+package=
+inventory_file=
 extra_dirs=()
 mod_configs=()
 perf_pairs=
@@ -138,6 +161,22 @@ while [ $# -gt 0 ]; do
     --grouped)
       grouped=1
       ;;
+    --package | --inventory)
+      [ -n "${2:-}" ] || { usage >&2; die "$1 needs a path"; }
+      if [ "$1" = --package ]; then
+        [ -f "$2/About/About.xml" ] || die "--package needs a mod's folder, with About/About.xml in it"
+        package=$(cd "$2" && pwd)
+      else
+        [ -f "$2" ] || die "--inventory: there's no file $2"
+        inventory_file="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+      fi
+      shift
+      ;;
+    --work)
+      [ -n "${2:-}" ] || { usage >&2; die "--work needs a folder"; }
+      WORK=$2
+      shift
+      ;;
     --config)
       case " $ALL_CONFIGS " in *" ${2:-} "*) ;; *) usage >&2; die "--config needs one of: $ALL_CONFIGS" ;; esac
       configs+=("$2")
@@ -151,6 +190,14 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+case "$WORK" in /*) ;; *) WORK="$PWD/$WORK" ;; esac
+BACKUP="$WORK/log-backup"
+PARKED="$WORK/parked-mods"
+RESULTS="$WORK/results"
+SAVEDATA="$WORK/savedata"
+# Marks the save-data folder as the tests' own: a run deletes and remakes it for each configuration, and won't delete one
+# without this file, as one a --work or OW_TEST_DIR naming a folder in use could already hold.
+SAVEDATA_MARK="$SAVEDATA/.owtest-savedata"
 if [ "$preview" = 1 ]; then
   [ "$display" != headless ] || die "--preview needs the game drawn: leave out --headless"
   [ ${#configs[@]} -le 1 ] || die "--preview takes one configuration"
@@ -199,6 +246,12 @@ if [ -n "$perf_pairs" ]; then
     fi
   done
 fi
+if [ -n "$package$inventory_file" ]; then
+  [ -n "$package" ] && [ -n "$inventory_file" ] || die "--package and --inventory go together"
+  [ "$preview" = 0 ] && [ -z "$perf_pairs" ] || die "--package is for the tests, not --preview or --perf"
+  # The copy the game loads must be this folder's files, and only those: checked here, and before each launch.
+  matches_inventory "$package" >&2 || die "$package isn't the package its inventory, $inventory_file, lists"
+fi
 if [ ${#configs[@]} -eq 0 ]; then
   read -r -a configs <<<"$ALL_CONFIGS"
 fi
@@ -239,7 +292,7 @@ done
 # The game ignores -savedatafolder=<folder> when the folder's path has a "=" in it, and would then use the player's own
 # save data.
 case "$WORK" in
-  *=*) die "the path of the tests' folder, $WORK, has a \"=\" in it, which the game can't take; set OW_TEST_DIR to another folder." ;;
+  *=*) die "the path of the tests' folder, $WORK, has a \"=\" in it, which the game can't take; give --work or set OW_TEST_DIR to another folder." ;;
 esac
 if [ -n "$shots_dir" ]; then
   mkdir -p "$shots_dir" || die "can't make the screenshots' folder, $shots_dir"
@@ -257,7 +310,7 @@ TIMEOUT_BIN=$(command -v timeout || command -v gtimeout) ||
 
 # One run at a time for this install, this log folder and this tests' folder. Each lock is a folder, which mkdir makes
 # only if it isn't there, holding the run's process ID; the run removes it as it ends.
-mkdir -p "$WORK" || die "couldn't make the tests' folder, $WORK; set OW_TEST_DIR to another folder."
+mkdir -p "$WORK" || die "couldn't make the tests' folder, $WORK; give --work or set OW_TEST_DIR to another folder."
 LOCKS=("$RIMWORLD_DIR/.owtest-lock" "$LOG_DIR/.owtest-lock" "$WORK/.owtest-lock")
 held_locks=()
 # Invoked by the EXIT trap below and by cleanup, which shellcheck doesn't see.
@@ -300,7 +353,7 @@ done
 [ ! -e "$BACKUP" ] || die "$BACKUP holds RimWorld's logs from a run that didn't finish. Copy them back to $LOG_DIR, then delete it."
 [ ! -e "$PARKED" ] || die "$PARKED holds mods moved out of $MODS by a run that didn't finish. Move them back to $MODS, then delete it."
 if { [ -e "$SAVEDATA" ] || [ -L "$SAVEDATA" ]; } && [ ! -f "$SAVEDATA_MARK" ]; then
-  die "$SAVEDATA isn't a save-data folder these tests made, which they delete for each configuration. Move it, or set OW_TEST_DIR to another folder."
+  die "$SAVEDATA isn't a save-data folder these tests made, which they delete for each configuration. Move it, or give --work or set OW_TEST_DIR to another folder."
 fi
 
 # Any other copy of the mod, of Harmony or of a --with-mod mod in Mods, such as the one the build's DeployToRimWorld
@@ -322,6 +375,13 @@ echo "Building the mod and the test mods"
 dotnet build "$ROOT/Tests/InGame/Harness" -c Release --disable-build-servers -nologo -v quiet "-p:RimWorldManagedDir=$MANAGED_DIR/" \
   "-p:HarmonyAssembly=$HARMONY_DLL"
 dotnet build "$ROOT/Tests/InGame/Plain" -c Release --disable-build-servers -nologo -v quiet "-p:RimWorldManagedDir=$MANAGED_DIR/"
+# The harness reads the mod's internals, so it must be built against the DLL the package holds.
+if [ -n "$package" ]; then
+  built=$(shasum -a 256 <"$ROOT/Old Wounds/1.7/Assemblies/OldWounds.dll" | cut -d ' ' -f 1)
+  listed=$(awk '{ path = $0; sub(/^[^ ]+ [^ ]+ /, "", path); if (path == "1.7/Assemblies/OldWounds.dll") print $1 }' "$inventory_file")
+  [ "$built" = "$listed" ] ||
+    die "the DLL built here, $built, isn't the package's (${listed:-none in its inventory}): build the package from this commit"
+fi
 
 # The entries of Mods moved aside so far, by name, each listed before it is moved.
 parked=()
@@ -395,7 +455,11 @@ copy_mod() {
 # The game loads mods from the Mods folder, so all four go there, and any --with-mod ones. They are copied before any
 # mod is moved aside, as Harmony's folder or a --with-mod one can be one of those.
 made+=("$MOD_COPY" "$HARNESS_COPY" "$PLAIN_COPY")
-rsync -a --exclude .DS_Store "$ROOT/Old Wounds/" "$MOD_COPY/"
+if [ -n "$package" ]; then
+  rsync -a "$package/" "$MOD_COPY/"
+else
+  rsync -a --exclude .DS_Store "$ROOT/Old Wounds/" "$MOD_COPY/"
+fi
 mkdir -p "$HARNESS_COPY/Assemblies" "$PLAIN_COPY/Assemblies"
 rsync -a --exclude .DS_Store "$ROOT/Tests/InGame/Harness/About/" "$HARNESS_COPY/About/"
 cp "$ROOT/Tests/InGame/Harness/bin/OWTestHarness.dll" "$HARNESS_COPY/Assemblies/"
@@ -471,6 +535,8 @@ write_mods_config() {
 
 # A comma-separated list in lower case, sorted, one comma between each.
 sorted_list() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr ',' '\n' | LC_ALL=C sort | paste -s -d , -; }
+# A list of mods without the game and its expansions, in its own order and in lower case: the order the mods load in.
+other_mods() { lower "$1" | awk -v RS=, '!/^ludeon\./ { printf "%s%s", sep, $0; sep = "," }'; }
 
 # The package IDs a launch must find active, as sorted_list gives them: the game's, its expansions' and the mods'.
 expected_active() {
@@ -657,6 +723,11 @@ perf_report() {
 failed=0
 summary=()
 ran=0
+# Each scenario's outcome, a line each, for Tests/Release/release.py: the configuration, the scenario, PASSED, FAILED or
+# NOT RUN, how many checks ran, the engine's errors before the game started, the active mods in load order as the test
+# mod logged them, and what went wrong.
+OUTCOMES="$RESULTS/outcomes.tsv"
+printf 'config\tscenario\toutcome\tchecks\tearly_errors\tmods\tskipped\tproblems\n' >"$OUTCOMES"
 for config in "${configs[@]}"; do
   dlcs=$(config_dlcs "$config")
   missing=""
@@ -669,6 +740,7 @@ for config in "${configs[@]}"; do
     echo
     echo "=== $config: not run, as these expansions aren't installed:$missing"
     summary+=("  $config: NOT RUN (not installed:$missing)")
+    printf '%s\t*\tNOT RUN\t\t\t\t\tnot installed:%s\n' "$config" "$missing" >>"$OUTCOMES"
     failed=1
     continue
   fi
@@ -697,6 +769,11 @@ for config in "${configs[@]}"; do
       *) mods="brrainz.harmony${extras:+,$extras},githubcreaker.OldWounds,owtest.harness" ;;
     esac
     write_mods_config "$dlcs" "$mods"
+    copy_problem=
+    if [ -n "$package" ] && ! copy_diff=$(matches_inventory "$MOD_COPY"); then
+      printf '%s\n' "$copy_diff"
+      copy_problem="the copy of Old Wounds in Mods isn't the package's"
+    fi
     # What the test mod must find active, in any order: the game, the expansions and the mods, as written.
     expected_mods=$(expected_active "$dlcs" "$mods")
     # main starts a quick-test colony; the others start at the main menu, where a test mod loads the saved colony.
@@ -767,13 +844,34 @@ for config in "${configs[@]}"; do
     result=$(LC_ALL=C grep -a -o -E '\[OWTEST\] RESULT .*' "$log_copy" | tail -n 1 || true)
 
     problems=()
+    if [ -n "$copy_problem" ]; then
+      problems+=("$copy_problem")
+    fi
     start_line=$(LC_ALL=C grep -a -o -E "\[OWTEST\] start scenario=$scenario run=$run_id( .*)?\$" "$log_copy" | tail -n 1 || true)
+    logged_mods=
+    if [[ $start_line =~ \ mods=([^ ]*) ]]; then
+      logged_mods=${BASH_REMATCH[1]}
+    fi
     if [ -z "$start_line" ]; then
       problems+=("the log isn't from this launch")
-    elif ! [[ $start_line =~ \ mods=([^ ]*) ]]; then
+    elif [ -z "$logged_mods" ]; then
       problems+=("the test mod didn't say which mods were active")
-    elif [ "$(sorted_list "${BASH_REMATCH[1]}")" != "$expected_mods" ]; then
-      problems+=("active mods $(sorted_list "${BASH_REMATCH[1]}"), not the $expected_mods asked for")
+    elif [ "$(sorted_list "$logged_mods")" != "$expected_mods" ]; then
+      problems+=("active mods $(sorted_list "$logged_mods"), not the $expected_mods asked for")
+    elif [ "$(other_mods "$logged_mods")" != "$(other_mods "$mods")" ]; then
+      problems+=("the mods loaded in the order $(other_mods "$logged_mods"), not $(other_mods "$mods") as asked")
+    fi
+    # The Old Wounds the game loaded: the test copy's DLL, or none in remove and the benchmark's runs without it.
+    if [ -n "$start_line" ]; then
+      case ",$(lower "$mods")," in
+        *,githubcreaker.oldwounds,*) want_dll="$MOD_COPY/1.7/Assemblies/OldWounds.dll" ;;
+        *) want_dll=none ;;
+      esac
+      if ! [[ $start_line =~ \ oldwounds=(.*)$ ]]; then
+        problems+=("the test mod didn't say where Old Wounds was loaded from")
+      elif [ "${BASH_REMATCH[1]}" != "$want_dll" ]; then
+        problems+=("Old Wounds was loaded from ${BASH_REMATCH[1]}, not $want_dll")
+      fi
     fi
     if [ "$game_status" = 124 ] || [ "$game_status" = 137 ]; then
       problems+=("the game was stopped after ${TIMEOUT}s")
@@ -802,10 +900,16 @@ for config in "${configs[@]}"; do
     fi
 
     took="$(($(date +%s) - started)) s"
+    checks=
+    if [[ $result =~ \ checks=([0-9]+) ]]; then
+      checks=${BASH_REMATCH[1]}
+    fi
     if [ ${#problems[@]} -eq 0 ]; then
       echo "PASSED $config: $scenario: ${result#\[OWTEST\] RESULT PASS }"
       outcomes="$outcomes$scenario=PASSED "
       summary+=("  $config: $scenario passed in $took")
+      reasons=
+      outcome=PASSED
     else
       failed=1
       reasons=$(printf '%s; ' "${problems[@]}")
@@ -813,13 +917,23 @@ for config in "${configs[@]}"; do
       echo "FAILED $config: $scenario: $reasons"
       outcomes="$outcomes$scenario=FAILED "
       summary+=("  $config: $scenario FAILED in $took ($reasons)")
+      outcome=FAILED
     fi
+    # The checks the harness skipped, by the words before the colon in each SKIP line, separated by semicolons.
+    skipped=$(LC_ALL=C sed -n -E 's/^.*\[OWTEST\] SKIP ([^:]*):.*$/\1/p' "$log_copy" | tr -d '\r' | tr '\t\n' ' ;')
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$config" "$scenario" "$outcome" "$checks" "$early_errors" "$logged_mods" \
+      "${skipped%;}" "$(printf '%s' "$reasons" | tr '\t\n' '  ')" >>"$OUTCOMES"
   done
 done
 
 echo
 if [ "$ran" = 0 ]; then
   summary+=("  No configuration ran.")
+  failed=1
+fi
+if [ -n "$package" ] && ! copy_diff=$(matches_inventory "$MOD_COPY"); then
+  printf '%s\n' "$copy_diff"
+  summary+=("  After the last launch, the copy of Old Wounds in Mods wasn't the package's.")
   failed=1
 fi
 echo "Summary:"
