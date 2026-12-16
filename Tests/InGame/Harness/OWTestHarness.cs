@@ -375,7 +375,7 @@ namespace OWTest
 
             // Vex shoots the arm off with a good assault rifle: more than twice the arm's health, which the game doesn't
             // reduce to spare the part.
-            float damage = bob.health.hediffSet.GetPartHealth(arm) + 2f * arm.def.GetMaxHealth(bob);
+            float damage = PastHealth(bob, arm);
             DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, vex, arm, rifle, weaponQuality: QualityCategory.Good);
             shot.SetAllowDamagePropagation(false);
             bob.TakeDamage(shot);
@@ -454,6 +454,15 @@ namespace OWTest
             else
             {
                 CharacterEditorChecks(map, zed, vex, rifle);
+            }
+            if (OutpostDef() == null)
+            {
+                Log.Message(P + "SKIP the outpost checks: run.sh --with-mod <Vanilla Expanded Framework's folder>"
+                    + " --with-mod <Vanilla Outposts Expanded's> loads them");
+            }
+            else
+            {
+                OutpostChecks(map, zed);
             }
 
             // Removing it again: the shoulder is missing with the operation as its cause.
@@ -924,16 +933,104 @@ namespace OWTest
             pawn.TakeDamage(Plain(DamageDefOf.Cut, 2f, by, strikePart));
         }
 
+        // Vanilla Expanded Framework's outposts, on which Vanilla Outposts Expanded and other mods build theirs. An outpost
+        // keeps its pawns itself: on no map, in no caravan and off the world's pawns, where the game places them nowhere.
+        private const string FrameworkId = "OskarPotocki.VanillaFactionsExpanded.Core";
+        private const string OutpostClass = "Outposts.Outpost";
+        private const string CampName = "Cedar Ford";
+
+        /// <summary>
+        /// An outpost's def, with Vanilla Expanded Framework and a mod with outposts loaded: the encampment's if there is
+        /// one, as it needs no skill and makes nothing. Null without them.
+        /// </summary>
+        private static WorldObjectDef OutpostDef()
+        {
+            Type outpost = ModLister.GetActiveModWithIdentifier(FrameworkId, ignorePostfix: true) != null ? AccessTools.TypeByName(OutpostClass) : null;
+            return outpost == null ? null : DefDatabase<WorldObjectDef>.AllDefs
+                .Where(d => d.worldObjectClass != null && outpost.IsAssignableFrom(d.worldObjectClass))
+                .OrderBy(d => d.defName != "Outpost_Encampment").ThenBy(d => d.defName, StringComparer.Ordinal)
+                .FirstOrDefault();
+        }
+
+        /// <summary>The pawns every outpost holds, none without Vanilla Expanded Framework.</summary>
+        private static List<Pawn> OutpostPawns()
+        {
+            Type outpost = ModLister.GetActiveModWithIdentifier(FrameworkId, ignorePostfix: true) != null ? AccessTools.TypeByName(OutpostClass) : null;
+            System.Reflection.PropertyInfo all = outpost != null ? AccessTools.Property(outpost, "AllPawns") : null;
+            return all == null ? new List<Pawn>() : Find.WorldObjects.AllWorldObjects.Where(outpost.IsInstanceOfType)
+                .SelectMany(o => (IEnumerable<Pawn>)all.GetValue(o)).ToList();
+        }
+
+        /// <summary>
+        /// With an outpost mod loaded: Zed cuts Sol's arm at the colony, then she goes by caravan to a camp, Cedar Ford, a
+        /// few tiles off, where the game places her nowhere. A cut Zed deals her leg there records the camp's name, its
+        /// tile and the date there, and the cut from the colony keeps the colony. She stays at the camp, and load compares
+        /// her wounds too.
+        /// </summary>
+        private void OutpostChecks(Map map, Pawn zed)
+        {
+            Type outpostClass = AccessTools.TypeByName(OutpostClass);
+            Pawn sol = MakeColonist("Sol", map);
+            BodyPartRecord arm = PartNamed(sol, "Arm");
+            BodyPartRecord leg = PartNamed(sol, "Leg");
+            string home = map.Parent.LabelCap;
+            sol.TakeDamage(Plain(DamageDefOf.Cut, 6f, zed, arm));
+            Hediff_Injury armCut = sol.health.hediffSet.hediffs.OfType<Hediff_Injury>().FirstOrDefault(h => h.Part == arm);
+            Check(armCut != null && Cause(armCut)?.Attacker == "Zed" && Cause(armCut).Place == home,
+                "Zed's cut on Sol's arm at the colony records the colony", Describe(armCut));
+
+            if (!Check(TileFinder.TryFindPassableTileWithTraversalDistance(map.Tile, 2, 6, out PlanetTile tile, t => !Find.WorldObjects.AnyWorldObjectAt(t)),
+                "a free tile for the camp a few tiles from the colony")) return;
+            sol.DeSpawn();
+            Caravan caravan = CaravanMaker.MakeCaravan(new[] { sol }, Faction.OfPlayer, tile, addToWorldPawnsIfNotAlready: true);
+            WorldObject camp = WorldObjectMaker.MakeWorldObject(OutpostDef());
+            AccessTools.Field(outpostClass, "Name").SetValue(camp, CampName);
+            camp.Tile = tile;
+            camp.SetFaction(Faction.OfPlayer);
+            Find.WorldObjects.Add(camp);
+            bool joined = (bool)AccessTools.Method(outpostClass, "AddPawn", new[] { typeof(Pawn) }).Invoke(camp, new object[] { sol });
+            if (!Check(joined && caravan.Destroyed && OutpostPawns().Contains(sol) && !sol.Spawned && sol.GetCaravan() == null
+                && !Find.WorldPawns.Contains(sol) && !sol.Tile.Valid,
+                "Sol's caravan joins " + CampName + ", where the game places her on no map, in no caravan and on no tile",
+                "joined " + joined + ", caravan gone " + caravan.Destroyed + ", tile " + sol.Tile)) return;
+
+            sol.TakeDamage(Plain(DamageDefOf.Cut, 6f, zed, leg));
+            Hediff_Injury legCut = sol.health.hediffSet.hediffs.OfType<Hediff_Injury>().FirstOrDefault(h => h.Part == leg);
+            WoundCause cause = Cause(legCut);
+            Check(cause != null && cause.Evidence == Evidence.Observed && cause.Attacker == "Zed" && cause.Tick == Find.TickManager.TicksGame
+                && cause.Place == camp.LabelCap && cause.tile == tile.ToString() && cause.hasLongitude && cause.longitude == Find.WorldGrid.LongLatOf(tile).x,
+                "Zed's cut on Sol's leg at the camp records the camp's name and tile", Describe(legCut));
+            string tip = Tip(legCut, sol);
+            string date = GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(tile));
+            Check(tip != null && tip.Contains(date) && HasTimeSince(tip) && tip.Contains(CampName),
+                "its tooltip gives the date at the camp, with how long ago, and the camp's name", tip);
+            Check(Cause(armCut)?.Place == home, "the cut from the colony still records the colony", Describe(armCut));
+        }
+
         /// <summary>
         /// Whether a tooltip says when: the date with how long ago in brackets after it, or how long ago alone, as "Just
         /// now", for a pawn on no tile, as a clone is before the editor places it.
         /// </summary>
         private static bool Dated(string tip) => HasTimeSince(tip) || Regex.IsMatch(tip ?? "", @"(?i)\bjust now\b|\bago\b");
 
+        /// <summary>
+        /// The part's health left plus twice its full health, damage the game doesn't reduce to spare it. Its full health
+        /// is the health left plus the injuries on it: the game's own maximum for this part, with a mod's change to it, as
+        /// Elite Bionics Framework's, which reports any mod asking the part's def for its maximum, the same for every part
+        /// of a kind. Never less than that maximum, as an injury that destroys no part leaves it at least 1.
+        /// </summary>
+        private static float PastHealth(Pawn pawn, BodyPartRecord part)
+        {
+            HediffSet set = pawn.health.hediffSet;
+            float left = set.GetPartHealth(part);
+            float full = left + set.hediffs.OfType<Hediff_Injury>().Where(i => i.Part == part).Sum(i => i.Severity);
+            return left + 2f * full;
+        }
+
         /// <summary>A shot of more than twice the part's health, which the game doesn't reduce to spare it.</summary>
         private static Hediff_MissingPart ShootOff(Pawn pawn, BodyPartRecord part, Pawn by, ThingDef weapon)
         {
-            float damage = pawn.health.hediffSet.GetPartHealth(part) + 2f * part.def.GetMaxHealth(pawn);
+            float damage = PastHealth(pawn, part);
             DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, by, part, weapon, weaponQuality: QualityCategory.Good);
             shot.SetAllowDamagePropagation(false);
             pawn.TakeDamage(shot);
@@ -1810,7 +1907,7 @@ namespace OWTest
                 {
                     break;
                 }
-                float damage = rook.health.hediffSet.GetPartHealth(leg) + 2f * leg.def.GetMaxHealth(rook);
+                float damage = PastHealth(rook, leg);
                 DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, zed, leg, rifle, weaponQuality: QualityCategory.Good);
                 shot.SetAllowDamagePropagation(false);
                 rook.TakeDamage(shot);
@@ -4092,7 +4189,7 @@ namespace OWTest
 
             ThingDef rifle = ThingDef.Named("Gun_AssaultRifle");
             BodyPartRecord leg = PartNamed(hana, "Leg");
-            float damage = hana.health.hediffSet.GetPartHealth(leg) + 2f * leg.def.GetMaxHealth(hana);
+            float damage = PastHealth(hana, leg);
             DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, vex, leg, rifle, weaponQuality: QualityCategory.Good);
             shot.SetAllowDamagePropagation(false);
             hana.TakeDamage(shot);
@@ -4455,12 +4552,13 @@ namespace OWTest
         private static List<string> Signatures(Map map)
         {
             List<string> lines = new List<string>();
-            // The dead too, in their corpses, which the map's pawns leave out, and those kept among the world's pawns, as
-            // Character Editor's clone.
+            // The dead too, in their corpses, which the map's pawns leave out, those kept among the world's pawns, as
+            // Character Editor's clone, and those at an outpost.
             IEnumerable<Pawn> dead = map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>().Select(c => c.InnerPawn)
                 .Where(p => (p?.Name as NameTriple)?.Last == LastName);
             IEnumerable<Pawn> world = Find.WorldPawns.AllPawnsAliveOrDead.Where(p => (p.Name as NameTriple)?.Last == LastName);
-            foreach (Pawn pawn in TestPawns(map).Concat(dead).Concat(world).Distinct())
+            IEnumerable<Pawn> camped = OutpostPawns().Where(p => (p.Name as NameTriple)?.Last == LastName);
+            foreach (Pawn pawn in TestPawns(map).Concat(dead).Concat(world).Concat(camped).Distinct())
             {
                 foreach (Hediff h in pawn.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible))
                 {

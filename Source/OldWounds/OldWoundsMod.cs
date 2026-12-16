@@ -19,6 +19,14 @@ namespace OldWounds
         {
             Settings = GetSettings<OldWoundsSettings>();
             new Harmony(HarmonyId).PatchAll(typeof(OldWoundsMod).Assembly);
+            try
+            {
+                Whereabouts.RegisterBuiltIn();
+            }
+            catch (System.Exception e)
+            {
+                WoundCauses.ReportOnce("whereabouts", e);
+            }
         }
 
         /// <summary>The mod's name in Options > Mod options, and the title of its settings window.</summary>

@@ -377,12 +377,6 @@ namespace OldWounds
             cause.absTick = GenTicks.TicksAbs;
             cause.age = pawn.ageTracker?.AgeBiologicalYears ?? -1;
             PlanetTile tile = Find.World != null ? pawn.Tile : PlanetTile.Invalid;
-            if (tile.Valid)
-            {
-                cause.tile = tile.ToString();
-                cause.longitude = Find.WorldGrid.LongLatOf(tile).x;
-                cause.hasLongitude = true;
-            }
             // The pawn's own place, never the map the player happens to be looking at.
             Map map = pawn.MapHeld;
             if (map?.Parent != null)
@@ -392,6 +386,18 @@ namespace OldWounds
             else if (pawn.GetCaravan() is Caravan caravan)
             {
                 cause.place = caravan.LabelCap;
+            }
+            // Nowhere the game knows, as at another mod's outpost: the world object a finder says it is at, if one does.
+            else if (!tile.Valid && Find.World != null && Whereabouts.TryFind(pawn, out PlanetTile at, out string label))
+            {
+                tile = at;
+                cause.place = label;
+            }
+            if (tile.Valid)
+            {
+                cause.tile = tile.ToString();
+                cause.longitude = Find.WorldGrid.LongLatOf(tile).x;
+                cause.hasLongitude = true;
             }
         }
 
