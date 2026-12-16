@@ -298,9 +298,13 @@ as after an update of it, a warning says once that a wound dealt at an
 outpost will have no place or date. A wound dealt there gets the outpost's name and tile, and so its
 date. Another mod can add a finder for its own world objects with
 `OldWounds.Whereabouts.Register`, given a pawn and giving the object it is
-at, or null. A finder runs only for a wound dealt to a pawn placed nowhere.
-The first to name an object in the world, not destroyed, on a tile the
-world has wins; any other is passed over for the next. A valid tile ID
+at, or null ([MODDERS.md](MODDERS.md)). A finder runs only for a wound
+dealt to a pawn on no map and in no caravan. The first to name an object
+in the world, not destroyed, on a tile the world has wins; any other is
+passed over for the next. Where the game gives such a pawn a tile, as that
+of a world object holding it, as transport pods in flight hold theirs, the
+wound has that tile and its date, and a finder gives only the place's
+name, from an object on that tile. A valid tile ID
 isn't enough: it can name a layer the world doesn't have, whose lookup
 throws, or run past its layer's tiles, for which the game logs an error
 and gives no center, so that the longitude reads 0. The tile's longitude
@@ -919,5 +923,6 @@ reproduced these in the game. Each was checked against the build since.
 | Now and then, in `all`, the settings page's clicks on its first row miss: the game draws each message on screen over every window for 13 seconds, newest at the top, and the messages `main`'s checks leave, a dozen at most, stack down the screen's left side to the page's first row (found in the test runs) | **Fixed:** the tests clear the messages as the page opens and before each click, as one can come with the game paused under the page, and a click that misses names the window under the mouse. Tested with seven messages posted as the page opens, which made the same clicks miss before the fix. |
 | With Vanilla Expanded Framework or Character Editor loaded, but without the class or method Old Wounds looks up there, as after an update of it, the outposts' finder or the presets' patch is left out without a word; and the finder took a `Has` that takes any thing, not only a pawn (a later review) | **Fixed** (4.4, context table): a warning says once what goes without it, and the finder takes only a map parent with a `bool Has(Pawn)` of its own. Tested on outpost classes of the harness's own, each wrong in one way, and on a method Old Wounds itself lacks; with the checks of the lookup and the warning taken out for a run, those checks failed. |
 | The tests never had a finder throw (a later review) | **Tested:** a finder that throws is passed over for the next, which gives the colony, and its exception is reported once, naming the finder. While it runs, the report goes to the harness, as an error in the log fails a run. With the finders' error handling taken out for a run, those checks failed. |
+| A pawn held by a world object, as by transport pods in flight or by another mod's object that holds its pawns as the game's own holders do, has that object's tile, so its wound had a date but no place: finders were asked only for a pawn on no tile (found writing the guide for mod authors) | **Fixed** (4.4): finders are asked for any pawn on no map and in no caravan. Where the game gives the pawn a tile, only an object on that tile counts, and the tile and date stay the game's. Tested on Wyn, held by a world object of the harness's own: with no finder for it, the cut has its tile and date and no place, as the colony's finder, on another tile, is passed over; with one, its name too. The second check failed with the lookup before the fix; without the rule for the tile, both did, each cut taking the colony's name. |
 | Now and then the finders' checks, and with Vanilla Outposts Expanded the outpost's, find no tile for the world objects they add: they took a passable, free tile 2 to 6 tiles from the colony, whose tile changes from run to run, and some have none (found in the test runs) | **Fixed:** with none near, they take the first passable, free tile in the world. Tested with the near search turned off for a run. |
 | With Medical System Expansion 2, a bionic hand shot off, which the health tab lists, has no cause: capture skipped a missing part at or under an added part, as the game alone never lists one, and that mod lists the parts of a prosthesis (found testing with it) | **Fixed** (4.4): capture skips a missing part only where the health tab's own list of missing parts, made again at the end of each addition, leaves it out, so it follows a mod that changes the list; in the game alone the two agree. Tested on Ike, with Medical System Expansion 2; the check failed before the fix. |

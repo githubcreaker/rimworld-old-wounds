@@ -10,7 +10,8 @@ namespace OldWounds
     /// <summary>
     /// Where a pawn is when the game can't say: on no map and in no caravan, at a world object of another mod's that keeps
     /// its pawns itself, as Vanilla Expanded Framework's outposts do (DESIGN.md, section 4.4). A wound dealt there gets
-    /// that object's name, tile and date, as one dealt on a map gets the map's.
+    /// that object's name, tile and date, as one dealt on a map gets the map's. Where the game gives the pawn a tile, as
+    /// that of a world object holding it, the wound has that tile and its date, and a finder can still give its name.
     ///
     /// A finder is given the pawn and gives the world object it is at, or null. The first to give one that is in the world,
     /// not destroyed and on a tile the world has wins, and any other is passed over. Old Wounds brings one for Vanilla
@@ -94,11 +95,12 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// The world object a pawn the game places nowhere is at, by the first finder to give a usable one: in the world,
-        /// not destroyed, on a tile the world has. Its tile, the tile's longitude, for the date there, and its name. A
-        /// finder that gives anything else is passed over for the next. False with no finder, or none that knows.
+        /// The world object a pawn on no map and in no caravan is at, by the first finder to give a usable one: in the
+        /// world, not destroyed, on a tile the world has, and, where the game gives the pawn a tile, as that of a world
+        /// object that holds it, on that tile. Its tile, the tile's longitude, for the date there, and its name. A finder
+        /// that gives anything else is passed over for the next. False with no finder, or none that knows.
         /// </summary>
-        internal static bool TryFind(Pawn pawn, out PlanetTile tile, out float longitude, out string label)
+        internal static bool TryFind(Pawn pawn, PlanetTile on, out PlanetTile tile, out float longitude, out string label)
         {
             // By index, as a finder could register another.
             for (int i = 0; i < finders.Count; i++)
@@ -107,7 +109,7 @@ namespace OldWounds
                 try
                 {
                     WorldObject found = finder(pawn);
-                    if (found == null || found.Destroyed || !found.Spawned || !OnPlanet(found.Tile))
+                    if (found == null || found.Destroyed || !found.Spawned || !OnPlanet(found.Tile) || (on.Valid && found.Tile != on))
                     {
                         continue;
                     }

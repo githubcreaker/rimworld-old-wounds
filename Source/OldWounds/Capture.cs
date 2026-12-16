@@ -387,14 +387,18 @@ namespace OldWounds
             {
                 cause.place = caravan.LabelCap;
             }
-            // Nowhere the game knows, as at another mod's outpost: the world object a finder says it is at, if one does,
-            // with its tile and longitude, which the finders' own lookup checks and reads.
-            else if (!tile.Valid && Find.World != null && Whereabouts.TryFind(pawn, out PlanetTile at, out float longitude, out string label))
+            // On no map and in no caravan, as at another mod's outpost: the world object a finder says it is at, if one
+            // does. On no tile either, the object's tile and longitude, which the finders' own lookup checks and reads;
+            // on the tile of a world object that holds it, as the game gives, only the name of one on that tile.
+            else if (Find.World != null && Whereabouts.TryFind(pawn, tile, out PlanetTile at, out float longitude, out string label))
             {
                 cause.place = label;
-                cause.tile = at.ToString();
-                cause.longitude = longitude;
-                cause.hasLongitude = true;
+                if (!tile.Valid)
+                {
+                    cause.tile = at.ToString();
+                    cause.longitude = longitude;
+                    cause.hasLongitude = true;
+                }
             }
             if (tile.Valid)
             {

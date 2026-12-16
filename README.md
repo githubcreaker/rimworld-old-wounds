@@ -54,6 +54,10 @@ It's safe to add to a game in progress: wounds from then on get their causes. It
 
 Don't use it together with Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) yet: both add to a wound's tooltip, which then says how long ago twice, or gives the game's sentence twice. Making the two work together is planned.
 
+## For mod authors
+
+Another mod can read the cause Old Wounds recorded for a wound, and tell it where a pawn is when the game can't say, as at a world object that keeps its pawns in a list of its own. [MODDERS.md](MODDERS.md) describes both, with an example of each, and how to support Old Wounds without requiring it.
+
 ## Building
 
 RimWorld 1.7 runs on the Waylith engine and .NET 10. With the .NET 10 SDK or later, RimWorld from Steam and Harmony from the Steam Workshop in their default places on macOS, from the repository root:

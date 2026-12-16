@@ -2794,6 +2794,7 @@ namespace OWTest
         private static WorldObject findBad;
         private static WorldObject findGood;
         private static bool findThrows;
+        private static HoldingLodge lodgeNow;
         private const string FinderThrowText = "a test finder's own exception";
 
         // A passable tile on the surface with no world object, for one the tests add: 2 to 6 tiles from the colony, as
@@ -2823,7 +2824,8 @@ namespace OWTest
         /// place: a world object destroyed since, one on a layer the world doesn't have, and one past its layer's last tile;
         /// and one that throws. Each is passed over for the finder after it, which gives the colony: each of Zed's cuts
         /// records Zed, with the colony's name, tile and longitude, nothing is logged, and the throw is reported once.
-        /// Then the lookup of Vanilla Expanded Framework's outposts' finder, on outpost classes of the harness's own.
+        /// Then the lookup of Vanilla Expanded Framework's outposts' finder, on outpost classes of the harness's own, and
+        /// Wyn held by a world object, which gives Wyn its tile.
         /// </summary>
         private void FinderChecks(Map map, Pawn zed)
         {
@@ -2832,6 +2834,7 @@ namespace OWTest
                 OldWounds.Whereabouts.Register(p => p != null && p == findFor ? findBad : null);
                 OldWounds.Whereabouts.Register(p => p != null && p == findFor && findThrows ? throw new InvalidOperationException(FinderThrowText) : (WorldObject)null);
                 OldWounds.Whereabouts.Register(p => p != null && p == findFor ? findGood : null);
+                OldWounds.Whereabouts.Register(p => p != null && lodgeNow != null && lodgeNow.guests.Contains(p) ? lodgeNow : null);
                 findersAdded = true;
             }
             PlanetTile free = FreeTile(map);
@@ -2901,6 +2904,7 @@ namespace OWTest
                     "a finder's exception is reported, naming the finder, and nothing else is", string.Join(" / ", reports));
 
                 OutpostLookupChecks(wyn, zed, free);
+                HeldChecks(wyn, zed, free);
             }
             finally
             {
@@ -2948,7 +2952,7 @@ namespace OWTest
 
         /// <summary>
         /// The lookup of Vanilla Expanded Framework's outposts' finder, which with the framework loaded runs on its class
-        /// as the game starts: on a class of the harness's own with a `bool Has(Pawn)`, the finder gives the outpost that
+        /// as the game starts: on a class of the harness's own with a <c>bool Has(Pawn)</c>, the finder gives the outpost that
         /// has Wyn, and none for Zed; on no class, or one that isn't a map parent or whose Has is missing, static, or takes
         /// or gives anything else, there is no finder, and what is missing is named, as the warning names it.
         /// </summary>
@@ -2982,6 +2986,59 @@ namespace OWTest
             finally
             {
                 outpost.Destroy();
+            }
+        }
+
+        // A world object that holds its pawns as the game's own holders do, as transport pods in flight hold theirs, so
+        // the game gives them its tile.
+        private class HoldingLodge : WorldObject, IThingHolder
+        {
+            public readonly ThingOwner<Pawn> guests;
+
+            public HoldingLodge() => guests = new ThingOwner<Pawn>(this);
+
+            public override string Label => "Pine Lodge";
+
+            public ThingOwner GetDirectlyHeldThings() => guests;
+
+            public void GetChildHolders(List<IThingHolder> outChildren) => ThingOwnerUtility.AppendThingHoldersFromThings(outChildren, guests);
+        }
+
+        /// <summary>
+        /// Wyn held by a world object of the harness's own, Pine Lodge, on no map and in no caravan, where the game gives
+        /// Wyn the lodge's tile. The finder that gives the colony, on another tile, is passed over: with no finder for
+        /// the lodge, Zed's cut has the lodge's tile and date, and no place; with one, the lodge's name too, and still the
+        /// game's tile.
+        /// </summary>
+        private void HeldChecks(Pawn wyn, Pawn zed, PlanetTile free)
+        {
+            HoldingLodge lodge = (HoldingLodge)WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement, new HoldingLodge());
+            lodge.Tile = free;
+            Find.WorldObjects.Add(lodge);
+            try
+            {
+                if (!Check(lodge.guests.TryAdd(wyn) && wyn.Tile == free && wyn.MapHeld == null && wyn.GetCaravan() == null,
+                    "Wyn, held by a world object, is on its tile, on no map and in no caravan", wyn.Tile.ToString()))
+                {
+                    return;
+                }
+                float longitude = Find.WorldGrid.LongLatOf(free).x;
+                bool Placed(WoundCause c, string place) => c != null && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.Place == place
+                    && c.tile == free.ToString() && c.hasLongitude && c.longitude == longitude;
+                Hediff_Injury unnamed = Wound(wyn, zed, "Foot");
+                Check(Placed(Cause(unnamed), null),
+                    "held on a world object's tile, Wyn's cut has its tile and date, and no place: the finder's colony, on another tile, is passed over",
+                    unnamed != null ? Describe(unnamed) : "no cut");
+                lodgeNow = lodge;
+                Hediff_Injury named = Wound(wyn, zed, "Hand");
+                Check(Placed(Cause(named), "Pine Lodge"), "with a finder that gives the world object holding Wyn, the cut has its name too, with the game's tile and date",
+                    named != null ? Describe(named) : "no cut");
+            }
+            finally
+            {
+                lodgeNow = null;
+                lodge.guests.Remove(wyn);
+                lodge.Destroy();
             }
         }
 
