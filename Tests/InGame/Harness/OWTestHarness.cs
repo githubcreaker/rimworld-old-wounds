@@ -724,8 +724,10 @@ namespace OWTest
 
         /// <summary>
         /// With Medical System Expansion 2 loaded: Mara installs a bionic arm on Ike, which comes with its hand. Zed's cut
-        /// on the bionic hand is Zed's, and Vex's shot that takes the bionic hand off is Vex's, with the rifle. Load finds
-        /// them again, as it does every test wound.
+        /// on the bionic hand is Zed's. Vex's shot that takes a bionic finger off, the hand staying, is Vex's, with the
+        /// rifle, and the bionic finger Mara installs in its place has no cause. Vex's shot that takes the bionic hand off
+        /// is Vex's too, and the fingers under it, which the health tab doesn't list, have none. The cut went with the
+        /// hand; load finds the missing hand's cause again, as it does every test wound's.
         /// </summary>
         private void MedicalSystemChecks(Map map, Pawn mara, Pawn zed, Pawn vex, ThingDef rifle, RecipeDef install)
         {
@@ -749,18 +751,54 @@ namespace OWTest
                 && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed ("),
                 "Zed's cut on Ike's bionic hand is recorded as Zed's, and its tooltip says so once",
                 wound != null ? Describe(wound) + "\n" + tip : "no wound on the bionic hand: " + all);
-            float damage = ike.health.hediffSet.GetPartHealth(hand) + 2f * hand.def.GetMaxHealth(ike);
-            DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, vex, hand, rifle, weaponQuality: QualityCategory.Good);
-            shot.SetAllowDamagePropagation(false);
-            ike.TakeDamage(shot);
-            Hediff_MissingPart lost = MissingPart(ike, hand);
+            string byRifle = "with " + rifle.label + " (good)";
+
+            // A bionic finger shot off, the bionic hand staying: Vex's, as on a hand of flesh. Then a new one in its place.
+            BodyPartRecord finger = hand.parts.First(p => p.def.defName == "Finger");
+            Hediff_MissingPart lostFinger = ShootOff(ike, finger, vex, rifle);
+            tip = lostFinger != null ? Tip(lostFinger, ike) : "";
+            Check(lostFinger != null && ike.health.hediffSet.GetMissingPartsCommonAncestors().Contains(lostFinger)
+                && Cause(lostFinger) is WoundCause fingerCause && fingerCause.Attacker == "Vex" && fingerCause.WeaponDef == rifle.defName
+                && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Vex (") && tip.Contains(byRifle)
+                && ike.health.hediffSet.hediffs.Any(h => h is Hediff_AddedPart && h.Part == hand),
+                "Vex's shot takes a bionic finger off, the bionic hand staying; the health tab lists it, recorded as Vex's, and its tooltip"
+                + " names the good rifle under one cause line", Parts(ike, hand) + "\n" + tip);
+            RecipeDef installFinger = DefDatabase<RecipeDef>.GetNamedSilentFail("InstallBionicFinger");
+            if (Check(installFinger != null, "Medical System Expansion 2 has a bionic finger to install"))
+            {
+                Operate(ike, mara, installFinger, finger, null);
+                List<Hediff> onFinger = ike.health.hediffSet.hediffs.Where(h => h.Part == finger).ToList();
+                Check(lostFinger != null && !ike.health.hediffSet.hediffs.Contains(lostFinger) && onFinger.Any(h => h is Hediff_AddedPart)
+                    && !onFinger.Any(h => h is Hediff_MissingPart) && onFinger.All(h => Cause(h) == null),
+                    "Mara installs a bionic finger in its place: the missing finger and its cause are gone, and nothing on the finger records one",
+                    Parts(ike, hand));
+            }
+
+            Hediff_MissingPart lost = ShootOff(ike, hand, vex, rifle);
             tip = lost != null ? Tip(lost, ike) : "";
             Check(lost != null && ike.health.hediffSet.GetMissingPartsCommonAncestors().Contains(lost) && Cause(lost) is WoundCause shotCause
-                && shotCause.Attacker == "Vex" && shotCause.WeaponDef == rifle.defName && tip.Contains("Cause: Vex (")
-                && (wound == null || !ike.health.hediffSet.hediffs.Contains(wound)),
-                "Vex's shot takes the bionic hand off, which the health tab lists, recorded as Vex's with the rifle, and the cut went with the hand",
-                string.Join("; ", ike.health.hediffSet.hediffs.Select(h => h.LabelCap + " on " + (h.Part?.Label ?? "the body") + ": " + Describe(h))) + "\n" + tip);
+                && shotCause.Attacker == "Vex" && shotCause.WeaponDef == rifle.defName && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Vex (")
+                && tip.Contains(byRifle) && (wound == null || !ike.health.hediffSet.hediffs.Contains(wound)),
+                "Vex's shot takes the bionic hand off, which the health tab lists, recorded as Vex's; its tooltip names the good rifle under"
+                + " one cause line, and the cut went with the hand", Parts(ike, arm.parent) + "\n" + tip);
+            List<Hediff> underHand = ike.health.hediffSet.hediffs.Where(h => h is Hediff_MissingPart && h.Part != hand && IsUnder(h.Part, hand)).ToList();
+            Check(underHand.Count == hand.parts.Count && underHand.All(h => Cause(h) == null),
+                "the missing fingers under it, which the health tab doesn't list, record nothing, the replaced one included", Parts(ike, hand));
         }
+
+        /// <summary>A shot of more than twice the part's health, which the game doesn't reduce to spare it.</summary>
+        private static Hediff_MissingPart ShootOff(Pawn pawn, BodyPartRecord part, Pawn by, ThingDef weapon)
+        {
+            float damage = pawn.health.hediffSet.GetPartHealth(part) + 2f * part.def.GetMaxHealth(pawn);
+            DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, by, part, weapon, weaponQuality: QualityCategory.Good);
+            shot.SetAllowDamagePropagation(false);
+            pawn.TakeDamage(shot);
+            return MissingPart(pawn, part);
+        }
+
+        /// <summary>What is on the part and the parts under it, with any cause.</summary>
+        private static string Parts(Pawn pawn, BodyPartRecord part) => string.Join("; ", pawn.health.hediffSet.hediffs
+            .Where(h => h.Part != null && (h.Part == part || IsUnder(h.Part, part))).Select(h => h.LabelCap + " on " + h.Part.Label + ": " + Describe(h)));
 
         // Vanilla Weapons Expanded and its Heavy Weapons, which need Vanilla Expanded Framework: guns, flamethrowers,
         // missiles and a mortar, some of them with the framework's own projectiles.

@@ -741,8 +741,8 @@ Workshop itself, and check the package id, before publishing.
 Built 2026-12-13 as version 0.1.0 (`Old Wounds/1.7/Assemblies/OldWounds.dll`).
 Departures from the proposal above, each now described where it applies:
 
-- Child `MissingPart`s under a missing part or an added part are skipped
-  (4.4).
+- Child `MissingPart`s the health tab doesn't list are skipped: in the game
+  alone, those under a missing part or at or under an added part (4.4).
 - Merges don't pass on the incoming object's battle sentence (4.4).
 - With a live log entry, the mod adds the date, age and place, not attacker
   details; with an expired entry, it shows vanilla's sentence as the cause
