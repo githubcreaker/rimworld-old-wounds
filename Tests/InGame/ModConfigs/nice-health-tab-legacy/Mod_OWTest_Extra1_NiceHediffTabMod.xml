@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nice Health Tab's settings, for the in-game tests to start it in
+     its older design, as its option to use the legacy health tab does.
+     Tests/InGame/README.md says how to use them. -->
+<SettingsBlock>
+  <ModSettings Class="NiceHealthTab.NiceHediffTabSettings">
+    <UIVariant>Legacy</UIVariant>
+  </ModSettings>
+</SettingsBlock>

@@ -445,8 +445,8 @@ over the surgical inspection that made it emerge.
    column, as a translation's may be, takes more of its row, which has
    nothing else on it, and stays on one line.
 
-Compact Hediffs calls `Hediff.GetTooltip` per hediff, so the block shows
-there too. Nice Health Tab is unverified.
+With Compact Hediffs or Nice Health Tab, which draw the health tab their
+own way, the block shows in their tooltips too (4.8).
 
 ### 4.6 Hidden information (Anomaly)
 
@@ -565,6 +565,17 @@ vanilla's fields at draw time:
   taller, so a long stack runs off the top: with five cut scars on one head,
   at 1.5x on 1920 x 1200, the part's tooltip and the top of the first scar's
   are off the screen. Known, and left as it is (the table of fixed issues).
+  Nice Health Tab (`Andromeda.NiceHealthTab`), which draws the health tab
+  its own way, with a figure of the pawn beside the list, and can draw its
+  older design or the game's own tab instead: `core` passes as without it.
+  With the three cut scars, staged in each of the three (`run.sh
+  --mod-config` picks one), the scars' row and the figure's head each put up
+  the three scars' tooltips on the screen, each with its own cause, date and
+  time since, under its own tooltip for the part where it has one. None is
+  up twice, and none has the cause line twice. A wound the battle log
+  describes wasn't staged there; `main`, which checks that its tooltip has
+  the cause line once, the game's sentence or the mod's, passes with Nice
+  Health Tab loaded.
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the

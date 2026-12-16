@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs Old Wounds' in-game tests: builds the mod and the two test mods, installs them and Harmony in RimWorld's Mods
 # folder, and starts RimWorld once per scenario in each expansion configuration. macOS only. See Tests/InGame/README.md.
-#   Tests/InGame/run.sh [--window | --headless] [--with-mod DIR ...] [--config NAME ...]
+#   Tests/InGame/run.sh [--window | --headless] [--with-mod DIR ...] [--mod-config FILE ...] [--config NAME ...]
 #   Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
 set -euo pipefail
 
@@ -58,8 +58,10 @@ die() {
 
 usage() {
   cat <<EOF
-usage: Tests/InGame/run.sh [--window | --headless] [--shots DIR] [--with-mod DIR ...] [--config NAME ...]
-       Tests/InGame/run.sh --preview DIR [--window] [--mouse X,Y] [--grouped] [--with-mod DIR ...] [--config NAME]
+usage: Tests/InGame/run.sh [--window | --headless] [--shots DIR] [--with-mod DIR ...] [--mod-config FILE ...]
+                          [--config NAME ...]
+       Tests/InGame/run.sh --preview DIR [--window] [--mouse X,Y] [--grouped] [--with-mod DIR ...]
+                          [--mod-config FILE ...] [--config NAME]
        Tests/InGame/run.sh --perf N [--with-mod DIR ...] [--config NAME]
   By default the game draws offscreen, with no window, so it never comes to the front or takes the keyboard or mouse.
   --window       show the game in a window, to watch it; the window comes to the front at each launch
@@ -68,6 +70,10 @@ usage: Tests/InGame/run.sh [--window | --headless] [--shots DIR] [--with-mod DIR
   --with-mod DIR also load the mod in folder DIR, such as a Workshop item, in every scenario; give it again for more.
                  It is copied into Mods for the run and loads after Harmony, before Old Wounds. remove then loads
                  Harmony too, as the saved colony holds the mod's own data
+  --mod-config FILE
+                 put FILE in the game's Config folder before each launch, for a --with-mod mod's settings; give it again
+                 for more. Name it as the game names that mod's settings file, Mod_OWTest_Extra<N>_<class>.xml: N is
+                 the mod's place among the --with-mod ones, from 1, and <class> its Mod class's name
   --preview DIR  instead of the tests, stage the scene for the Workshop preview and save a screenshot of it in
                  DIR/<config>/ (core unless --config names another); with --mouse, a second one with the mouse at X,Y
                  (in the first one's pixels, from its top left), to show a tooltip
@@ -92,6 +98,7 @@ mouse=
 grouped=0
 configs=()
 extra_dirs=()
+mod_configs=()
 perf_pairs=
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -115,6 +122,12 @@ while [ $# -gt 0 ]; do
     --with-mod)
       [ -f "${2:-}/About/About.xml" ] || { usage >&2; die "--with-mod needs a mod's folder, with About/About.xml in it"; }
       extra_dirs+=("$(cd "$2" && pwd)")
+      shift
+      ;;
+    --mod-config)
+      case "$(basename "${2:-}")" in Mod_?*.xml) ;; *) usage >&2; die "--mod-config needs a mod's settings file, named Mod_<folder>_<class>.xml" ;; esac
+      [ -f "$2" ] || die "--mod-config: there's no file $2"
+      mod_configs+=("$(cd "$(dirname "$2")" && pwd)/$(basename "$2")")
       shift
       ;;
     --mouse)
@@ -410,6 +423,9 @@ fi
 write_prefs() {
   mkdir -p "$SAVEDATA/Config"
   touch "$SAVEDATA_MARK"
+  for file in ${mod_configs[@]+"${mod_configs[@]}"}; do
+    cp "$file" "$SAVEDATA/Config/" || die "couldn't copy $file into $SAVEDATA/Config"
+  done
   cat >"$SAVEDATA/Config/Prefs.xml" <<EOF
 <?xml version="1.0" encoding="utf-8"?>
 <PrefsData>

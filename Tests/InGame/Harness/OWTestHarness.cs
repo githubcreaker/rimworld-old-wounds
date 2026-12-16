@@ -249,9 +249,13 @@ namespace OWTest
                         Finish(null);
                         return;
                     case 21:
-                        if (++frames == 120 && shots != null)
+                        if (++frames == 120)
                         {
-                            Shot("preview-tooltip.png");
+                            if (shots != null)
+                            {
+                                Shot("preview-tooltip.png");
+                            }
+                            ShownTooltips();
                         }
                         if (frames == 125)
                         {
@@ -270,6 +274,29 @@ namespace OWTest
             {
                 Finish("exception: " + e);
             }
+        }
+
+        /// <summary>
+        /// The tooltips up at the mouse, as the game will draw them, logged in turn: a mod that draws the health tab its own
+        /// way, as Nice Health Tab does, could put a wound's tooltip up twice, or show Old Wounds' cause line twice in one.
+        /// </summary>
+        private void ShownTooltips()
+        {
+            var tips = (System.Collections.IDictionary)AccessTools.Field(typeof(TooltipHandler), "activeTips").GetValue(null);
+            List<string> texts = new List<string>();
+            foreach (ActiveTip tip in tips.Values)
+            {
+                texts.Add(tip.signal.textGetter != null ? tip.signal.textGetter() : tip.signal.text);
+            }
+            string cause = "Cause".Translate().RawText + ": ";
+            foreach (string text in texts)
+            {
+                Log.Message(P + "a tooltip at the mouse: " + text.Replace("\n", " / "));
+            }
+            Check(texts.Count > 0 && texts.Distinct().Count() == texts.Count
+                && texts.All(s => s.Split('\n').Count(l => l.StartsWith(cause, StringComparison.Ordinal)) <= 1),
+                "the mouse puts up tooltips (" + texts.Count + "), each once, and none has a cause line twice",
+                string.Join(" | ", texts.Select(s => s.Replace("\n", " / "))));
         }
 
         /// <summary>

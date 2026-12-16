@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nice Health Tab's settings, for the in-game tests to start it in
+     the game's own health tab, as its button that switches to it does.
+     Tests/InGame/README.md says how to use them. -->
+<SettingsBlock>
+  <ModSettings Class="NiceHealthTab.NiceHediffTabSettings">
+    <UIVariant>New</UIVariant>
+    <ShowVanilla>True</ShowVanilla>
+  </ModSettings>
+</SettingsBlock>
