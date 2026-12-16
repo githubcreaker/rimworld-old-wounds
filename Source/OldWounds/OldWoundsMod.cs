@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 using Verse;
@@ -6,7 +7,9 @@ namespace OldWounds
 {
     /// <summary>
     /// The mod's entry point. The game creates it after loading the mods' assemblies and before loading any def, and the
-    /// patches go in then, so that they see every hediff added from the first game on. See DESIGN.md.
+    /// patches go in then, so that they see every hediff added from the first game on. Each patch class goes in on its
+    /// own, and the finders after them, so that one that fails, as the patch for another mod could after an update of it,
+    /// leaves the rest in place. See DESIGN.md.
     /// </summary>
     public class OldWoundsMod : Mod
     {
@@ -15,10 +18,21 @@ namespace OldWounds
         /// <summary>How the time line reads, loaded when the game creates the mod.</summary>
         internal static OldWoundsSettings Settings { get; private set; }
 
+        /// <summary>The version in About.xml, or else the one in the DLL, for the developer summary.</summary>
+        internal static string Version { get; private set; }
+
+        /// <summary>The patch classes that failed to go in, each reported once, for the developer summary.</summary>
+        internal static IReadOnlyList<string> FailedPatches { get; private set; } = new List<string>();
+
         public OldWoundsMod(ModContentPack content) : base(content)
         {
+            Version = content?.ModMetaData?.ModVersion;
+            if (string.IsNullOrEmpty(Version))
+            {
+                Version = typeof(OldWoundsMod).Assembly.GetName().Version?.ToString(3);
+            }
             Settings = GetSettings<OldWoundsSettings>();
-            new Harmony(HarmonyId).PatchAll(typeof(OldWoundsMod).Assembly);
+            FailedPatches = Patches.Apply(new Harmony(HarmonyId), Patches.Classes);
             try
             {
                 Whereabouts.RegisterBuiltIn();

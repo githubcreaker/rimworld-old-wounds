@@ -59,7 +59,17 @@ namespace OldWounds
                 return;
             }
             Register(finder);
+            Optional.Used(FrameworkId, "a wound dealt at one of its outposts gets the outpost's name, tile and date");
         }
+
+        /// <summary>
+        /// For the developer summary: the mod each finder registered is from, in the order they are asked, by the assembly
+        /// its code is in; the assembly's own name for one no loaded mod has.
+        /// </summary>
+        internal static List<string> FinderMods() =>
+            finders.Select(finder => finder.Method.DeclaringType?.Assembly).Select(assembly =>
+                LoadedModManager.RunningModsListForReading.FirstOrDefault(mod => mod.assemblies.loadedAssemblies.Contains(assembly))?.Name
+                    ?? assembly?.GetName().Name ?? "an unknown assembly").ToList();
 
         /// <summary>
         /// The finder for a class of outposts, which hold their pawns themselves: a map parent, as an outpost on the

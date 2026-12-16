@@ -359,6 +359,8 @@ namespace OWTest
 
         private void MainChecks()
         {
+            // What Old Wounds started with, as its developer summary says; first, before any check registers a finder.
+            DiagnosticsChecks();
             // How Old Wounds handles each condition the game and its expansions define, against the reviewed list.
             CoverageChecks();
             Map map = Find.CurrentMap;
@@ -3290,6 +3292,114 @@ namespace OWTest
             Check(absent == null && notLoaded == null && Warned("owtest.nosuchmod") == 0, "a method of a mod not loaded isn't looked for, and nothing is said");
         }
 
+        private const string PatchThrowText = "a test patch's own exception";
+
+        /// <summary>What the developer summary's first line ends with, after the version.</summary>
+        private const string SummaryMark = ", as started (shown in developer mode):";
+
+        private static class PatchedTool
+        {
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            internal static int Count() => 1;
+        }
+
+        /// <summary>A patch class whose target can't be found: it throws, as a lookup in another mod's changed code could.</summary>
+        [HarmonyPatch]
+        private static class FailingPatch
+        {
+            private static System.Reflection.MethodBase TargetMethod() => throw new InvalidOperationException(PatchThrowText);
+
+            private static void Postfix()
+            {
+            }
+        }
+
+        [HarmonyPatch(typeof(PatchedTool), nameof(PatchedTool.Count))]
+        private static class WorkingPatch
+        {
+            private static void Postfix(ref int __result) => __result++;
+        }
+
+        /// <summary>
+        /// The developer summary. The game put it in the log once as it started, in developer mode, as the tests run it:
+        /// Old Wounds' version, the same in About.xml and the DLL; the methods it patched, the game's and Character
+        /// Editor's where that is loaded, with none failed; the other mods it uses, Character Editor and Vanilla Expanded
+        /// Framework where loaded, and none otherwise; and the finders of a pawn's place, Old Wounds' own for outposts where
+        /// the framework is loaded. Without developer mode, nothing is said. Then the patches going in class by class, as
+        /// Old Wounds puts in its own: a class that fails is reported once, and the one after it still goes in.
+        /// </summary>
+        private void DiagnosticsChecks()
+        {
+            ModMetaData self = ModLister.GetActiveModWithIdentifier("githubcreaker.OldWounds", ignorePostfix: true);
+            string version = self?.ModVersion ?? "";
+            string dll = typeof(OldWounds.OldWoundsMod).Assembly.GetName().Version?.ToString(3);
+            Check(version != "" && version == dll, "Old Wounds' version in About.xml is the one in its DLL", version + " in About.xml, " + dll + " in the DLL");
+
+            ModMetaData editor = ModLister.GetActiveModWithIdentifier("void.charactereditor", ignorePostfix: true);
+            ModMetaData framework = ModLister.GetActiveModWithIdentifier("OskarPotocki.VanillaFactionsExpanded.Core", ignorePostfix: true);
+            List<string> patched = Patched.Select(p => p.type.Name + "." + p.method)
+                .Concat(editor != null ? new[] { "HealthTool.SetHediffsFromSeparatedString" } : new string[0])
+                .OrderBy(name => name, StringComparer.Ordinal).ToList();
+            List<string> uses = new List<string>();
+            if (editor != null)
+            {
+                uses.Add(editor.Name + ": a wound a preset gives a pawn again reads as one the pawn arrived with");
+            }
+            if (framework != null)
+            {
+                uses.Add(framework.Name + ": a wound dealt at one of its outposts gets the outpost's name, tile and date");
+            }
+            string header = "[Old Wounds] " + version + ", as started";
+            string expected = "[Old Wounds] " + version + SummaryMark
+                + "\n  Patched " + patched.Count + " method(s): " + string.Join(", ", patched)
+                + "\n  Other mods: " + (uses.Count > 0 ? string.Join("; ", uses) : "none that Old Wounds uses is loaded")
+                + "\n  Finders of a pawn's place: " + (framework != null ? "1, from " + self.Name : "0");
+            // The game's log folds a message the same as the one before it into that one's count of repeats.
+            List<LogMessage> logged = Log.Messages.Where(m => m.type == LogMessageType.Message && m.text.StartsWith(header, StringComparison.Ordinal)).ToList();
+            List<string> said = logged.Select(m => m.text).ToList();
+            Check(logged.Sum(m => m.repeats) == 1 && said[0] == expected,
+                "as the game started, in developer mode, Old Wounds summed up once its version, patches, other mods and finders",
+                logged.Sum(m => m.repeats) + " summary(ies):\n" + string.Join("\n--\n", said) + "\nexpected:\n" + expected);
+            Check(OldWounds.Diagnostics.Summary() == expected, "the summary, put together again, is the one in the log", OldWounds.Diagnostics.Summary());
+
+            int Said() => Log.Messages.Where(m => m.text.StartsWith(header, StringComparison.Ordinal)).Sum(m => m.repeats);
+            int before = Said();
+            OldWounds.Diagnostics.Report(false);
+            int withoutDevMode = Said() - before;
+            OldWounds.Diagnostics.Report(true);
+            int withDevMode = Said() - before - withoutDevMode;
+            Check(withoutDevMode == 0 && withDevMode == 1, "the summary is put in the log in developer mode only",
+                withoutDevMode + " without developer mode, " + withDevMode + " with it");
+
+            Harmony harmony = new Harmony("owtest.isolation");
+            List<string> reports = new List<string>();
+            OldWounds.WoundCauses.reportTo = (where, e) => reports.Add(where + ": " + e);
+            try
+            {
+                List<string> failed = null;
+                string thrown = null;
+                try
+                {
+                    failed = OldWounds.Patches.Apply(harmony, new[] { typeof(FailingPatch), typeof(WorkingPatch) });
+                }
+                catch (Exception e)
+                {
+                    thrown = e.GetType().Name + ": " + e.Message;
+                }
+                int count = PatchedTool.Count();
+                Check(thrown == null && failed != null && failed.SequenceEqual(new[] { nameof(FailingPatch) }) && count == 2
+                    && reports.Count == 1 && reports[0].StartsWith("patching " + nameof(FailingPatch) + ": ", StringComparison.Ordinal)
+                    && reports[0].Contains(PatchThrowText),
+                    "patch classes go in one by one: one that fails is reported once and named, and the next still goes in",
+                    (thrown ?? "failed: " + string.Join(", ", failed ?? new List<string>())) + "; count " + count + "; reports:\n" + string.Join("\n", reports));
+            }
+            finally
+            {
+                OldWounds.WoundCauses.reportTo = null;
+                harmony.UnpatchAll(harmony.Id);
+            }
+        }
+
         /// <summary>
         /// A wound where the pawn is on no tile of the planet, as Nia, taken off the map: no place and no longitude, so no
         /// date, which would be the place's own; how long ago and the age still show.
@@ -3843,8 +3953,10 @@ namespace OWTest
             Check(nedImplant != null && !nedImplant.Visible && Cause(nedImplant) == null
                 && VisibleTips(ned).IndexOf("metalhorror", StringComparison.OrdinalIgnoreCase) < 0 && VisibleTips(ned).IndexOf("Moe", StringComparison.Ordinal) < 0,
                 "Moe, infected, passes the metalhorror to Ned unseen: no tooltip tells of it or of Moe", VisibleTips(ned));
-            Check(!Log.Messages.Any(m => m.text.StartsWith("[Old Wounds]", StringComparison.Ordinal) && m.text.IndexOf("Metalhorror", StringComparison.OrdinalIgnoreCase) >= 0),
-                "Old Wounds logs nothing about a metalhorror, even in dev mode");
+            // The developer summary names the method of the metalhorror's that Old Wounds patches, which tells of no pawn.
+            Check(!Log.Messages.Any(m => m.text.StartsWith("[Old Wounds]", StringComparison.Ordinal) && !m.text.Contains(SummaryMark)
+                    && m.text.IndexOf("Metalhorror", StringComparison.OrdinalIgnoreCase) >= 0),
+                "Old Wounds logs nothing about a metalhorror, even in dev mode, but its summary's patched method");
             if (moeImplant != null)
             {
                 moe.health.RemoveHediff(moeImplant);

@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using HarmonyLib;
 using RimWorld;
 using Verse;
@@ -11,6 +14,33 @@ namespace OldWounds
     /// </summary>
     internal static class Patches
     {
+        /// <summary>The patch classes below, each marked <c>[HarmonyPatch]</c>.</summary>
+        internal static IEnumerable<Type> Classes =>
+            typeof(Patches).GetNestedTypes(BindingFlags.NonPublic).Where(type => type.IsDefined(typeof(HarmonyPatch), false));
+
+        /// <summary>
+        /// Puts each patch class in on its own, as Harmony's <c>PatchAll</c> does, but so that one that fails is reported
+        /// once and leaves the others in place: the patch for another mod's method, failing after an update of it, costs
+        /// what it does and no more. The names of those that failed.
+        /// </summary>
+        internal static List<string> Apply(Harmony harmony, IEnumerable<Type> classes)
+        {
+            List<string> failed = new List<string>();
+            foreach (Type type in classes)
+            {
+                try
+                {
+                    harmony.CreateClassProcessor(type).Patch();
+                }
+                catch (Exception e)
+                {
+                    failed.Add(type.Name);
+                    WoundCauses.ReportOnce("patching " + type.Name, e);
+                }
+            }
+            return failed;
+        }
+
         /// <summary>Capture: every normal addition of a hediff passes through here (section 4.4).</summary>
         [HarmonyPatch(typeof(HediffSet), nameof(HediffSet.AddDirect))]
         private static class HediffSet_AddDirect
@@ -344,17 +374,26 @@ namespace OldWounds
         {
             // Its method, `static void SetHediffsFromSeparatedString(this Pawn, string)`, looked up once by that exact
             // signature, as Prepare runs again before patching: an overload or a changed signature is no match.
-            private static System.Reflection.MethodInfo target;
+            private static MethodInfo target;
+
+            private const string PackageId = "void.charactereditor";
 
             private static bool Prepare()
             {
-                target = target ?? Optional.Method("void.charactereditor", "CharacterEditor.HealthTool", "SetHediffsFromSeparatedString", true,
-                    typeof(void), new[] { typeof(Pawn), typeof(string) },
-                    "a wound a preset gives a pawn again will read \"not recorded\", dated the moment the preset is loaded.");
+                if (target == null)
+                {
+                    target = Optional.Method(PackageId, "CharacterEditor.HealthTool", "SetHediffsFromSeparatedString", true,
+                        typeof(void), new[] { typeof(Pawn), typeof(string) },
+                        "a wound a preset gives a pawn again will read \"not recorded\", dated the moment the preset is loaded.");
+                    if (target != null)
+                    {
+                        Optional.Used(PackageId, "a wound a preset gives a pawn again reads as one the pawn arrived with");
+                    }
+                }
                 return target != null;
             }
 
-            private static System.Reflection.MethodBase TargetMethod() => target;
+            private static MethodBase TargetMethod() => target;
 
             private static void Prefix(object[] __args, out int __state)
             {

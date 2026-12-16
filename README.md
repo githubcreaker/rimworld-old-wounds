@@ -58,6 +58,8 @@ Don't use it together with Tixiv's [Who shot my leg off?](https://steamcommunity
 
 Another mod can read the cause Old Wounds recorded for a wound, and tell it where a pawn is when the game can't say, as at a world object that keeps its pawns in a list of its own. [MODDERS.md](MODDERS.md) describes both, with an example of each, and how to support Old Wounds without requiring it.
 
+With developer mode on, Old Wounds puts a summary in the log as the game finishes starting: its version, the methods it patched, the other mods it uses, and the mods whose finders of a pawn's place are registered.
+
 ## Building
 
 RimWorld 1.7 runs on the Waylith engine and .NET 10. With the .NET 10 SDK or later, RimWorld from Steam and Harmony from the Steam Workshop in their default places on macOS, from the repository root:

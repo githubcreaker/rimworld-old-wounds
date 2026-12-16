@@ -106,6 +106,7 @@ A wound's place and date come from where the pawn is: the map it's on, or the ca
 
 - **Old Wounds asks for any pawn on no map and in no caravan.** A pawn your world object holds through the game's own `IThingHolder` has the object's tile from the game, as a pawn in transport pods in flight has theirs. Its wound gets that tile and its date in any case, and a finder gives it the place's name.
 - **Register once,** as your mod loads, as from its constructor. Registering the same method again, as `Register(LodgeOf)` in the example below, does nothing.
+- **To see that yours is registered,** start the game in developer mode. As it finishes starting, Old Wounds puts a summary in the log, which names the mod each registered finder is from, in the order they're asked. A finder registered from your mod's constructor or from a `[StaticConstructorOnStartup]` class is in it.
 - **Give the object only if it holds the pawn now,** not because the pawn belongs to it, is on its way there or was there once. Otherwise give null.
 - **The first usable answer wins,** in the order the finders were registered. Usable means in the world, not destroyed, and on a tile the world has, and, for a pawn the game gives a tile, on that tile. A finder that gives anything else is passed over for the next.
 - **Leave the game as it is.** A finder runs while the game records a wound: change nothing, and don't use the game's random numbers. It runs only for a pawn the game places nowhere, which is rare, but keep it cheap.

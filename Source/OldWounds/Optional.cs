@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
@@ -13,6 +14,17 @@ namespace OldWounds
     /// </summary>
     internal static class Optional
     {
+        private static readonly List<string> uses = new List<string>();
+
+        /// <summary>
+        /// For the developer summary: each loaded mod Old Wounds uses, with what it does with it, or with what it lacks
+        /// where it is loaded without what Old Wounds looks for. A mod not loaded isn't in it.
+        /// </summary>
+        internal static IReadOnlyList<string> Uses => uses;
+
+        /// <summary>Notes, for the developer summary, that Old Wounds uses this loaded mod: what it does with it.</summary>
+        internal static void Used(string packageId, string what) => Note(NameOf(packageId) + ": " + what);
+
         /// <summary>The active mod with this package ID, or null.</summary>
         internal static ModMetaData Active(string packageId) => ModLister.GetActiveModWithIdentifier(packageId, ignorePostfix: true);
 
@@ -63,11 +75,25 @@ namespace OldWounds
         private static string TypeName(Type type) =>
             type == typeof(void) ? "void" : type == typeof(string) ? "string" : type == typeof(bool) ? "bool" : type == typeof(int) ? "int" : type.Name;
 
-        /// <summary>The warning, once, that a loaded mod has no <paramref name="what"/>, so <paramref name="without"/>.</summary>
+        /// <summary>
+        /// The warning, once, that a loaded mod has no <paramref name="what"/>, so <paramref name="without"/>; noted for the
+        /// developer summary too.
+        /// </summary>
         internal static void Missing(string packageId, string what, string without)
         {
-            string name = Active(packageId)?.Name ?? packageId;
+            string name = NameOf(packageId);
             Log.WarningOnce("[Old Wounds] " + name + " is loaded, but has no " + what + ": " + without, ("OldWounds.missing." + packageId + what).GetHashCode());
+            Note(name + ": not used, as it has no " + what);
+        }
+
+        private static string NameOf(string packageId) => Active(packageId)?.Name ?? packageId;
+
+        private static void Note(string line)
+        {
+            if (!uses.Contains(line))
+            {
+                uses.Add(line);
+            }
         }
     }
 }
