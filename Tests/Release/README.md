@@ -66,7 +66,7 @@ Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers w
 4. Copy `DIR/extracted/OldWounds` into RimWorld's `Mods` folder, in place of the copy a deploy put there. For an update, copy the committed `About/PublishedFileId.txt` into it too, or the game makes a new Workshop item. Then check that folder, here with Steam's folder for the game on macOS:
 
    ```bash
-   python3 Tests/Release/release.py verify --report DIR/release-report.json --staging "$HOME/Library/Application Support/Steam/steamapps/common/RimWorld/Mods/OldWounds"
+   python3 Tests/Release/release.py verify --report DIR/release-report.json --staging "$HOME/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Mods/OldWounds"
    ```
 
 5. Upload that folder from the game's mod list, in developer mode.

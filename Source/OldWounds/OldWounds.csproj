@@ -41,6 +41,8 @@
 
   <!--
     RimWorld's install folder, where Steam puts it by default; the game's DLLs and Mods folder are found from it.
+    On macOS, 1.7.5031 and later keep the game's Data and Mods folders inside RimWorld.app, as 1.6 did; earlier 1.7
+    builds kept them beside it.
     Another Steam library (D:\SteamLibrary, say): dotnet build -p:RimWorldInstallDir="/path/to/RimWorld"
     Only the macOS default is tested. On Linux it is the first of Steam's two usual folders if that exists, else the
     second.
@@ -110,7 +112,8 @@
       dotnet build Source/OldWounds -c Release -p:DeployToRimWorld=true
     It mirrors the "Old Wounds" folder into Mods/OldWounds and deletes files there that aren't in that
     folder, so an upload holds exactly that folder's files, except .DS_Store: keep nothing else in it.
-    The Mods folder is the one in RimWorld's install folder (see RimWorldInstallDir); or pass -p:RimWorldModsDir="/path/to/Mods".
+    The Mods folder is found from RimWorld's install folder (see RimWorldInstallDir): RimWorld.app/Mods on macOS, Mods
+    elsewhere. Or pass -p:RimWorldModsDir="/path/to/Mods".
     Pass -p:RimWorldModFolderName=Name for another folder in Mods. Because the mirror deletes files, the deploy stops
     before it copies or deletes anything unless that folder is the mod's own (see below), and is a real folder holding
     no links.
@@ -121,7 +124,8 @@
     <RimWorldModFolderName Condition="'$(RimWorldModFolderName)' == ''">OldWounds</RimWorldModFolderName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(RimWorldModsDir)' == '' And '$(_RimWorldInstall)' != ''">
-    <RimWorldModsDir>$(_RimWorldInstall)Mods/</RimWorldModsDir>
+    <RimWorldModsDir Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(_RimWorldInstall)RimWorld.app/Mods/</RimWorldModsDir>
+    <RimWorldModsDir Condition="!$([MSBuild]::IsOSPlatform('OSX'))">$(_RimWorldInstall)Mods/</RimWorldModsDir>
   </PropertyGroup>
 
   <!--

@@ -54,7 +54,7 @@ It prints each problem and exits 1 if there are any.
 1. **Checks:** those of `check`.
 2. **Build**, for a mod with code: it deletes the committed DLL and runs the settings' build command. The new DLL must match the committed one byte for byte. The .NET SDK builds deterministically by default, so the same source, built against the same DLLs, gives the same bytes: a difference means the committed DLL wasn't built from this source, or was built against other DLLs. The build must change no other file. Its output is in `build.txt`.
 3. **Download:** `<package>-<version>.zip`, with its checksum in `<package>-<version>.zip.sha256`, and `inventory.txt`, which lists each file's SHA-256, size and path. The ZIP holds one folder, named as the settings' `package`, with the mod's files, stored uncompressed, in sorted order and with fixed dates, so the same files always make the same ZIP. It is then checked as a stranger's download would be: no links, absolute paths, `..`, backslashes, folders of its own, duplicates, or names that differ only in case or Unicode form, and its files must be exactly those inventoried. It is extracted to `extracted/<package>`.
-4. **Tests**, for a mod with in-game tests: the settings' test runner runs on that extracted folder, once per group of tests the settings list, as [The test runner](#the-test-runner) describes. A group with other mods takes them from the Steam Workshop folder, or from `--workshop DIR`, and you must be subscribed to them. Each group's work folder is `tests/<group>`, with `run.txt` its output. Every configuration of a group must run each scenario once, and each must pass. A launch that passed must have counted at least one check, given no problems, and loaded what it should: the configuration's expansions and no others, the group's mods, and the mod itself, except in a scenario `without_mod` names, which must not load it. Beyond those, it may load only the mod's dependencies and the mods the runner adds itself, `runner_mods`. A skipped check must be one the settings expect to skip there. Any error the engine logged before the mod's code started fails the group too. The run fails if the game, Harmony, the tools or a group's mods change while it runs, as when Steam updates one.
+4. **Tests**, for a mod with in-game tests: the settings' test runner runs on that extracted folder, once per group of tests the settings list, as [The test runner](#the-test-runner) describes. A group with other mods takes them from the Steam Workshop folder, or from `--workshop DIR`, and you must be subscribed to them. Each group's work folder is `tests/<group>`, with `run.txt` its output. A runner that exits 2 stops the tests: the groups after it aren't run, as they would fail the same way. Every configuration of a group must run each scenario once, and each must pass. A launch that passed must have counted at least one check, given no problems, and loaded what it should: the configuration's expansions and no others, the group's mods, and the mod itself, except in a scenario `without_mod` names, which must not load it. Beyond those, it may load only the mod's dependencies and the mods the runner adds itself, `runner_mods`. A skipped check must be one the settings expect to skip there. Any error the engine logged before the mod's code started fails the group too. The run fails if the game, Harmony, the tools or a group's mods change while it runs, as when Steam updates one.
 
 `--only GROUP` runs only that group, and `--no-game` stops before the tests, but neither run can be published. `RIMWORLD_DIR` and `HARMONY_DIR` give other places for the game and for Harmony; by default they are Steam's on macOS. They, `--workshop` and `--out` can be relative to the folder `release.py` runs in. `--out` must be a new or empty folder, outside the repository.
 
@@ -64,7 +64,7 @@ It prints each problem and exits 1 if there are any.
 
 `verify` checks a qualified candidate again before it is published, without building or testing: the report says it is eligible, the tag exists, is annotated and points at the report's commit, the tool that qualified it is that commit's, and the ZIP, its checksum and the inventory are those in the report. The ZIP must still pass its checks, and the commit's files, read with its settings, must be those in the inventory, as must the files of `extracted/<package>`, the folder you publish.
 
-`--staging DIR` checks the folder you are about to upload too, such as `Mods/<package>` in the game's folder: it must hold exactly the inventoried files, and, for an update, the `About/PublishedFileId.txt` that names the settings' Workshop item, or, for a first publication, none. Without it, `verify` asks you to run it again with the folder once it is in place.
+`--staging DIR` checks the folder you are about to upload too, such as `RimWorld.app/Mods/<package>` in the game's folder: it must hold exactly the inventoried files, and, for an update, the `About/PublishedFileId.txt` that names the settings' Workshop item, or, for a first publication, none. Without it, `verify` asks you to run it again with the folder once it is in place.
 
 ## The settings
 
@@ -167,7 +167,7 @@ The runner must:
 3. Confirm, in each launch, that the game loaded the mod from that copy.
 4. Keep what it makes in the `--work` folder, and leave the game's install, the player's saves and the player's mod list as they were.
 5. Write `results/outcomes.tsv` in the work folder, described below.
-6. Exit with 0 only if every launch passed.
+6. Exit with 0 only if every launch passed, and with 2 if it couldn't run the tests at all, as when the game doesn't load the mods it was given.
 
 `outcomes.tsv` is text, in UTF-8, with a tab between fields. Its first line is exactly:
 
@@ -210,10 +210,10 @@ Advance the branch last. If Manifest.xml's `<manifestUri>` points at a branch, m
 
 3. Tag the commit with an annotated tag, as `git tag -a v1.0.0 -m "My Mod 1.0.0"`, without pushing it, then run `verify --report DIR/release-report.json`.
 
-4. Copy `DIR/extracted/<package>` into RimWorld's `Mods` folder, in place of any copy of the mod already there. For an update, copy the committed `About/PublishedFileId.txt` into it too, or the game makes a new Workshop item. Then check that folder:
+4. Copy `DIR/extracted/<package>` into RimWorld's `Mods` folder, `RimWorld.app/Mods` in the game's folder from 1.7.5031, in place of any copy of the mod already there. For an update, copy the committed `About/PublishedFileId.txt` into it too, or the game makes a new Workshop item. Then check that folder:
 
    ```bash
-   python3 Tools/Release/release.py verify --report DIR/release-report.json --staging "/path/to/RimWorld/Mods/<package>"
+   python3 Tools/Release/release.py verify --report DIR/release-report.json --staging "/path/to/RimWorld/RimWorld.app/Mods/<package>"
    ```
 
 5. Upload that folder from the game's mod list, in developer mode.

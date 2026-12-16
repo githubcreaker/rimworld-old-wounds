@@ -1545,6 +1545,80 @@ class Outcomes(unittest.TestCase):
         )
 
 
+class TestGroups(unittest.TestCase):
+    """qualify's test groups, run by a runner that only says what it was given and exits as FAKE_EXIT says."""
+
+    RUNNER = """#!/usr/bin/env bash
+while [ $# -gt 0 ]; do
+  if [ "$1" = --work ]; then work=$2; fi
+  shift
+done
+mkdir -p "$work/results"
+printf 'config\\tscenario\\toutcome\\tchecks\\tearly_errors\\tmods\\tskipped\\tproblems\\n' >"$work/results/outcomes.tsv"
+exit "$FAKE_EXIT"
+"""
+    TESTS = """
+[tests]
+runner = ["bash", "Tests/run.sh"]
+scenarios = ["main"]
+[tests.configs]
+core = []
+[[tests.groups]]
+name = "first"
+configs = ["core"]
+[[tests.groups]]
+name = "second"
+configs = ["core"]
+"""
+
+    def qualify(self, status):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp).resolve() / "repo"
+            repo.mkdir()
+            tools = {f"Tools/Release/{n}": (HERE / n).read_bytes() for n in ("release.py", "xmlcheck.py")}  # fmt: skip
+            repository(
+                repo,
+                {
+                    **tools,
+                    "Tools/Release/release.toml": (
+                        MINIMAL + DECLARATIONS + self.TESTS
+                    ).encode(),
+                    "Tests/run.sh": self.RUNNER.encode(),
+                    "Example/About/About.xml": ABOUT.format(version="1.0.0").encode(),
+                    "CHANGELOG.md": b"# Changelog\n\n## 1.0.0\n\n- First.\n",
+                },
+            )
+            out = Path(temp) / "out"
+            env = dict(
+                os.environ,
+                RIMWORLD_DIR=str(Path(temp) / "no-game"),
+                FAKE_EXIT=str(status),
+            )
+            done = subprocess.run(
+                [sys.executable, "Tools/Release/release.py", "qualify", "--out", str(out)],
+                cwd=repo, env=env, capture_output=True, text=True, check=False,
+            )  # fmt: skip
+            report = json.loads((out / "release-report.json").read_text())
+        return done, report["tests"]
+
+    def test_a_runner_that_can_t_run_the_tests_stops_the_groups(self):
+        done, groups = self.qualify(2)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertEqual(groups["first"]["exit"], 2)
+        self.assertIn("first: the test runner exited with 2, as it couldn't run the tests", groups["first"]["problems"])  # fmt: skip
+        self.assertNotIn("exit", groups["second"])
+        self.assertEqual(groups["second"]["problems"], ["second: not run, as the test runner couldn't run first's tests"])  # fmt: skip
+        self.assertEqual(done.stdout.count("=== Tests: "), 1)
+
+    def test_a_runner_whose_tests_failed_goes_on_to_the_next_group(self):
+        done, groups = self.qualify(1)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertEqual((groups["first"]["exit"], groups["second"]["exit"]), (1, 1))
+        self.assertIn(
+            "second: the test runner exited with 1", groups["second"]["problems"]
+        )
+
+
 class Publishing(unittest.TestCase):
     """qualify, then verify, run as commands on a repository of a mod without code or tests, as the tool is copied
     into one."""
@@ -1784,12 +1858,29 @@ class GameEnvironment(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             game, harmony = Path(temp) / "RimWorld", Path(temp) / "Harmony"
             (harmony / "About").mkdir(parents=True)
-            game.mkdir()
-            (game / "Version.txt").write_text("")
+            (game / "RimWorld.app").mkdir(parents=True)
+            (game / "RimWorld.app/Version.txt").write_text("")
             (harmony / "About/About.xml").write_text("<ModMetaData>")
             found = release.game_environment(game, harmony, temp)
             self.assertEqual(
                 (found["game_version"], found["harmony_version"]), (None, None)
+            )
+
+    def test_the_version_from_the_app(self):
+        with tempfile.TemporaryDirectory() as temp:
+            game = Path(temp) / "steamapps/common/RimWorld"
+            (game / "RimWorld.app").mkdir(parents=True)
+            (game / "RimWorld.app/Version.txt").write_text("1.7.5041 rev1065\r\n")
+            (game / "Version.txt").write_text(
+                "1.7.5028 rev893\r\n"
+            )  # what earlier 1.7 builds left
+            (Path(temp) / "steamapps/appmanifest_294100.acf").write_text(
+                '"AppState"\n{\n\t"buildid"\t\t"27448281"\n}\n'
+            )
+            found = release.game_environment(game, Path(temp) / "Harmony", temp)
+            self.assertEqual(
+                (found["game_version"], found["steam_build"]),
+                ("1.7.5041 rev1065", "27448281"),
             )
 
     def test_a_group_s_mod_with_malformed_about_xml(self):

@@ -1270,8 +1270,13 @@ def check_source(config, source, root, need_tag):
 # ----- The build
 
 
+def app_dir(rimworld):
+    """The game's app, which holds its DLLs and, from 1.7.5031, its Data and local Mods folders and Version.txt."""
+    return Path(rimworld) / "RimWorld.app"
+
+
 def managed_dir(rimworld):
-    return Path(rimworld) / "RimWorld.app/Contents/MacOS"
+    return app_dir(rimworld) / "Contents/MacOS"
 
 
 def build_command(config, rimworld, harmony):
@@ -1516,7 +1521,7 @@ def game_environment(rimworld, harmony, root):
             r'"buildid"\s+"([0-9]+)"', manifest.read_text(errors="replace")
         )
         build = match.group(1) if match else None
-    version_file = rimworld / "Version.txt"
+    version_file = app_dir(rimworld) / "Version.txt"
     lines = (
         version_file.read_text(errors="replace").splitlines()
         if version_file.is_file()
@@ -1947,8 +1952,15 @@ def command_qualify(args):
         say("\n=== Tests: not run (--no-game)")
     else:
         env = dict(os.environ, RIMWORLD_DIR=str(rimworld), HARMONY_DIR=str(harmony))
+        # A runner that exits 2 couldn't run the tests, as when the game doesn't load the mods: those of the groups
+        # after it would fail the same way, so they aren't run.
+        stopped_in = None
         for group in groups:
             mods, found = group_mods(group, workshop)
+            if stopped_in is not None:
+                found.append(
+                    f"{group.name}: not run, as the test runner couldn't run {stopped_in}'s tests"
+                )
             entry = {
                 "configs": list(group.configs),
                 "mods": mods,
@@ -1962,6 +1974,11 @@ def command_qualify(args):
                 if entry["exit"] is None:
                     found.append(
                         f"{group.name}: the test runner, {tests.runner[0]}, wasn't found"
+                    )
+                elif entry["exit"] == 2:
+                    stopped_in = group.name
+                    found.append(
+                        f"{group.name}: the test runner exited with 2, as it couldn't run the tests"
                     )
                 elif entry["exit"] != 0:
                     found.append(

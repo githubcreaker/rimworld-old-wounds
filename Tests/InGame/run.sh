@@ -12,14 +12,19 @@ LOG_DIR=${LOG_DIR:-"$HOME/Library/Application Support/Ludeon Studios/RimWorld by
 HARMONY_DIR=${HARMONY_DIR:-"$HOME/Library/Application Support/Steam/steamapps/workshop/content/294100/2009463077"}
 WORK=${OW_TEST_DIR:-"${TMPDIR:-/tmp}/oldwounds-ingame-tests"}
 TIMEOUT=${OW_TEST_TIMEOUT:-300}
+# How long a launch may take to start the test mod before it is stopped as one that never will.
+START_TIMEOUT=${OW_TEST_START_TIMEOUT:-120}
 # Absolute: the build would read a relative path from each project's folder, and the game may not run in this one.
 case "$RIMWORLD_DIR" in /*) ;; *) RIMWORLD_DIR="$PWD/$RIMWORLD_DIR" ;; esac
 case "$LOG_DIR" in /*) ;; *) LOG_DIR="$PWD/$LOG_DIR" ;; esac
 case "$HARMONY_DIR" in /*) ;; *) HARMONY_DIR="$PWD/$HARMONY_DIR" ;; esac
 
-MANAGED_DIR="$RIMWORLD_DIR/RimWorld.app/Contents/MacOS"
+# From 1.7.5031 the game keeps its Data folder and the local Mods folder inside RimWorld.app, as 1.6 did.
+APP="$RIMWORLD_DIR/RimWorld.app"
+MANAGED_DIR="$APP/Contents/MacOS"
 GAME="$MANAGED_DIR/RimWorld"
-MODS="$RIMWORLD_DIR/Mods"
+DATA="$APP/Data"
+MODS="$APP/Mods"
 MOD_COPY="$MODS/OWTest_OldWounds"
 HARNESS_COPY="$MODS/OWTest_Harness"
 PLAIN_COPY="$MODS/OWTest_Plain"
@@ -301,10 +306,12 @@ if [ -n "$shots_dir" ]; then
 fi
 
 [ -x "$GAME" ] || die "RimWorld 1.7 was not found at $GAME; set RIMWORLD_DIR."
-[ -d "$MODS" ] || die "RimWorld's Mods folder was not found at $MODS."
+[ -d "$DATA/Core" ] || die "RimWorld's Data folder was not found at $DATA; run.sh needs RimWorld 1.7.5031 or later, which keeps it in RimWorld.app."
+[ -d "$MODS" ] || die "RimWorld's Mods folder was not found at $MODS; start the game once, which makes it."
 [ -d "$LOG_DIR" ] || die "RimWorld's log folder was not found at $LOG_DIR; set LOG_DIR."
 [ -f "$HARMONY_DIR/About/About.xml" ] || die "Harmony was not found at $HARMONY_DIR; subscribe to it on the Steam Workshop, or set HARMONY_DIR."
 [ -f "$HARMONY_DLL" ] || die "Harmony's DLL for RimWorld 1.7 was not found at $HARMONY_DLL."
+case "$START_TIMEOUT" in '' | *[!0-9]* | 0*) die "OW_TEST_START_TIMEOUT is $START_TIMEOUT, not a number of seconds" ;; esac
 TIMEOUT_BIN=$(command -v timeout || command -v gtimeout) ||
   die "timeout was not found. Recent macOS has its own; on older versions, install GNU's: brew install coreutils"
 
@@ -385,6 +392,8 @@ fi
 
 # The entries of Mods moved aside so far, by name, each listed before it is moved.
 parked=()
+# The process watching the launch under way, if any; see watch_launch.
+watcher=
 # The copies this run has made in Mods, each listed before it is made: the only ones the run deletes.
 made=()
 
@@ -396,6 +405,9 @@ logs_saved=0
 # shellcheck disable=SC2329
 cleanup() {
   local status=$? restored=1 parked_back=1 f
+  if [ -n "$watcher" ]; then
+    kill "$watcher" 2>/dev/null || true
+  fi
   for f in ${made[@]+"${made[@]}"}; do
     rm -rf "$f"
   done
@@ -452,7 +464,7 @@ copy_mod() {
     die "couldn't copy $1 to $2; a symbolic link in it may lead nowhere."
 }
 
-# The game loads mods from the Mods folder, so all four go there, and any --with-mod ones. They are copied before any
+# The game loads local mods from its Mods folder, so all four go there, and any --with-mod ones. They are copied before any
 # mod is moved aside, as Harmony's folder or a --with-mod one can be one of those.
 made+=("$MOD_COPY" "$HARNESS_COPY" "$PLAIN_COPY")
 if [ -n "$package" ]; then
@@ -537,6 +549,57 @@ write_mods_config() {
 sorted_list() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr ',' '\n' | LC_ALL=C sort | paste -s -d , -; }
 # A list of mods without the game and its expansions, in its own order and in lower case: the order the mods load in.
 other_mods() { lower "$1" | awk -v RS=, '!/^ludeon\./ { printf "%s%s", sep, $0; sep = "," }'; }
+
+# The game's own list of the mods it runs, from the last such list in log $1, in lower case and comma-separated. The
+# game logs it as it starts a new game or loads a saved one, a package ID a line; nothing until a whole list is there.
+game_mod_list() {
+  LC_ALL=C awk '
+    / with mods:/ { listing = 1; n = 0; next }
+    listing && /^  - / {
+      id = substr($0, 5); sub(/\r$/, "", id); sub(/ \(incompatible version\)$/, "", id); ids[++n] = tolower(id); next
+    }
+    listing { listing = 0; found = ""; for (i = 1; i <= n; i++) found = found (i > 1 ? "," : "") ids[i] }
+    END { if (found != "") print found }' "$1" 2>/dev/null || true
+}
+
+# Stops launch $1's game: TERM to the game and to the timeout running it, which kills it if it hasn't ended in 10 s.
+stop_launch() { pkill -TERM -f "owtestrun=$1" 2>/dev/null || true; }
+
+# Watches launch $2's log while its game runs, and stops the game early when the launch can't pass: when the game's own
+# list of the mods it runs lacks one of $3 (comma-separated, in lower case), or when the test mod hasn't started within
+# START_TIMEOUT seconds. Otherwise such a launch waits out TIMEOUT, and when the setup is wrong, as with a Mods folder
+# the game doesn't read, so does every launch after it. Before stopping the game, it writes in file $1 why, and on a
+# second line how many lines the launch's log had then, as the game logs errors as it is stopped, which aren't counted.
+watch_launch() {
+  trap - EXIT INT TERM
+  local why=$1 run_id=$2 asked=$3 log="$LOG_DIR/Player.log" waited=0 listed id missing lines=
+  while [ "$waited" -lt "$START_TIMEOUT" ]; do
+    sleep 2
+    waited=$((waited + 2))
+    # The log is this launch's once it holds the game's command line, which has the launch's ID.
+    LC_ALL=C grep -a -q -F -e "owtestrun=$run_id" "$log" 2>/dev/null || continue
+    lines=$(wc -l <"$log")
+    if LC_ALL=C grep -a -q -E "\[OWTEST\] start scenario=[^ ]* run=$run_id( |\$)" "$log" 2>/dev/null; then
+      return 0
+    fi
+    listed=$(game_mod_list "$log")
+    [ -n "$listed" ] || continue
+    missing=
+    for id in ${asked//,/ }; do
+      case ",$listed," in
+        *",$id,"*) ;;
+        *) missing="$missing${missing:+, }$id" ;;
+      esac
+    done
+    if [ -n "$missing" ]; then
+      printf 'the game loaded %s, without %s\n%s\n' "${listed//,/, }" "$missing" "$lines" >"$why"
+      stop_launch "$run_id"
+      return 0
+    fi
+  done
+  printf "the test mod didn't start within %s s\n%s\n" "$START_TIMEOUT" "$lines" >"$why"
+  stop_launch "$run_id"
+}
 
 # The package IDs a launch must find active, as sorted_list gives them: the game's, its expansions' and the mods'.
 expected_active() {
@@ -722,6 +785,8 @@ perf_report() {
 
 failed=0
 summary=()
+# Whether a launch of this run has started the test mod, which shows that the game loads the mods from MODS.
+test_mod_started=0
 ran=0
 # Each scenario's outcome, a line each, for Tests/Release/release.py: the configuration, the scenario, PASSED, FAILED or
 # NOT RUN, how many checks ran, the engine's errors before the game started, the active mods in load order as the test
@@ -732,7 +797,7 @@ for config in "${configs[@]}"; do
   dlcs=$(config_dlcs "$config")
   missing=""
   for dlc in $dlcs; do
-    [ -d "$RIMWORLD_DIR/Data/$dlc" ] || missing="$missing $dlc"
+    [ -d "$DATA/$dlc" ] || missing="$missing $dlc"
   done
   # A configuration asked for but not run fails the run, which then tests less than it says: choose those that can
   # run with --config.
@@ -819,11 +884,23 @@ for config in "${configs[@]}"; do
     if [ -n "$perf_pairs" ]; then
       measure=(/usr/bin/time -l)
     fi
+    stop_reason="$RESULTS/stopped-$config-$scenario.txt"
+    rm -f "$stop_reason"
+    watch_launch "$stop_reason" "$run_id" "$expected_mods" &
+    watcher=$!
     ${measure[@]+"${measure[@]}"} env "${game_env[@]}" "$TIMEOUT_BIN" --foreground -k 10 "$TIMEOUT" "$GAME" ${start_arg[@]+"${start_arg[@]}"} -NoCrashDialog \
       ${window_arg[@]+"${window_arg[@]}"} -savedatafolder="$SAVEDATA" -owtest="$scenario" -owtestrun="$run_id" \
       >"$RESULTS/stdout-$config-$scenario.txt" 2>&1
     game_status=$?
+    kill "$watcher" 2>/dev/null
+    wait "$watcher" 2>/dev/null
+    watcher=
     set -e
+    stopped='' stopped_at=''
+    if [ -f "$stop_reason" ]; then
+      stopped=$(sed -n 1p "$stop_reason")
+      stopped_at=$(sed -n 2p "$stop_reason" | tr -d ' ')
+    fi
     cp "$LOG_DIR/Player.log" "$log_copy" 2>/dev/null || : >"$log_copy"
     # main's coverage report: each condition def the game loaded, with how Old Wounds handles it.
     if [ "$scenario" = main ]; then
@@ -836,8 +913,10 @@ for config in "${configs[@]}"; do
     # Each check, and main's coverage notes and summary, which never fail a run.
     LC_ALL=C grep -a -E '\[OWTEST\] ((PASS|FAIL|SKIP) |NOTE coverage|coverage: )' "$log_copy" | sed -E 's/^.*\[OWTEST\] /  /' || true
     # Error records, each starting with a line like "2026-12-11 02:15:14.231 ERROR [Verse] ...". Errors the engine logs
-    # before the game logs its command line are reported but don't fail the run, as in Less Rebuff's tests.
-    read -r errors early_errors < <(LC_ALL=C awk '
+    # before the game logs its command line are reported but don't fail the run, as in Less Rebuff's tests. In a launch
+    # the script stopped, those the game logged as it was stopped are left out.
+    read -r errors early_errors < <(LC_ALL=C awk -v upto="${stopped_at:-0}" '
+      upto > 0 && NR > upto { exit }
       /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ +INFO \[Verse\] Command line arguments:/ { started = 1 }
       /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ +(ERROR|FATAL|CRITICAL) \[/ { if (started) after++; else before++ }
       END { if (!started) { after += before; before = 0 } print after + 0, before + 0 }' "$log_copy")
@@ -853,7 +932,11 @@ for config in "${configs[@]}"; do
       logged_mods=${BASH_REMATCH[1]}
     fi
     if [ -z "$start_line" ]; then
-      problems+=("the log isn't from this launch")
+      if LC_ALL=C grep -a -q -F -e "owtestrun=$run_id" "$log_copy"; then
+        problems+=("the test mod didn't start")
+      else
+        problems+=("the log isn't from this launch")
+      fi
     elif [ -z "$logged_mods" ]; then
       problems+=("the test mod didn't say which mods were active")
     elif [ "$(sorted_list "$logged_mods")" != "$expected_mods" ]; then
@@ -873,7 +956,9 @@ for config in "${configs[@]}"; do
         problems+=("Old Wounds was loaded from ${BASH_REMATCH[1]}, not $want_dll")
       fi
     fi
-    if [ "$game_status" = 124 ] || [ "$game_status" = 137 ]; then
+    if [ -n "$stopped" ]; then
+      problems+=("stopped early, as $stopped")
+    elif [ "$game_status" = 124 ] || [ "$game_status" = 137 ]; then
       problems+=("the game was stopped after ${TIMEOUT}s")
     elif [ "$game_status" != 0 ]; then
       problems+=("the game exited with status $game_status")
@@ -923,6 +1008,18 @@ for config in "${configs[@]}"; do
     skipped=$(LC_ALL=C sed -n -E 's/^.*\[OWTEST\] SKIP ([^:]*):.*$/\1/p' "$log_copy" | tr -d '\r' | tr '\t\n' ' ;')
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$config" "$scenario" "$outcome" "$checks" "$early_errors" "$logged_mods" \
       "${skipped%;}" "$(printf '%s' "$reasons" | tr '\t\n' '  ')" >>"$OUTCOMES"
+    # Until a launch has started the test mod, one that doesn't shows a setup the game can't run the tests with, as
+    # when it reads another Mods folder than MODS, and every later launch would fail the same way: stop here.
+    if [ -n "$start_line" ]; then
+      test_mod_started=1
+    elif [ "$test_mod_started" = 0 ]; then
+      echo
+      echo "Summary:"
+      printf '%s\n' "${summary[@]}"
+      echo
+      echo "Logs: $RESULTS"
+      die "the test mod didn't start in the run's first launch, so the run stopped there: later launches would fail the same way. Check that the game loads mods from $MODS, as RimWorld 1.7.5031 and later do; this launch's log is $log_copy."
+    fi
   done
 done
 

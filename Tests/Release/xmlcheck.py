@@ -813,12 +813,12 @@ class Found:
         related.update(also)
 
     def loaded(self, version, folders, files):
-        """The files the game loads from a mod's folders, by their path in the folder, the first folder's winning:
-        files gives each file's (folder, path in it) and (path, ...)."""
+        """The files the game loads from a mod's folders, by their path in the folder, the first folder's winning,
+        in the order the game reads them: files gives each file's (folder, path in it) and (path, ...)."""
         loaded = {}
         for folder in folders:
             for (where, relative), entry in sorted(
-                files.items(), key=lambda f: f[0][1]
+                files.items(), key=lambda f: read_order(f[0][1])
             ):
                 if where == folder:
                     loaded.setdefault(relative, entry)
@@ -827,13 +827,18 @@ class Found:
         return loaded
 
 
+def read_order(relative):
+    """Where a file comes in the order the game, from 1.7.5031, reads one load folder's Defs or Patches: files in
+    fewer folders first, then by each folder's name and the file's in turn, case ignored, then case counting. It reads
+    the load folders one after another, the one whose files win first."""
+    parts = relative.split("/")
+    return len(parts), [(p.upper(), p) for p in parts]
+
+
 def duplicate_defs(found, version, folders, defs):
     """Each defName given twice for one type of Def among the files the game loads from these folders."""
-    loaded = found.loaded(version, folders, defs)
     seen = {}
-    # In the order the game loads the files: by their path in their folder, case ignored.
-    for relative in sorted(loaded, key=lambda r: (r.upper(), r)):
-        path, entries = loaded[relative]
+    for path, entries in found.loaded(version, folders, defs).values():
         for tag, name, line in entries:
             if (tag, name) in seen:
                 first = seen[(tag, name)]

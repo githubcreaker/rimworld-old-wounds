@@ -52,11 +52,10 @@ KEYED = """<LanguageData>
 
 class Base(unittest.TestCase):
     def setUp(self):
+        # Removed at the end of the test, each folder, as a test with subtests calls this again for each.
         self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-
-    def tearDown(self):
-        self.temp.cleanup()
 
     def write(self, files):
         for path, text in files.items():
@@ -623,6 +622,7 @@ class LoadedAsTheGameLoadsThem(Base):
     TWICE = "<Defs>\n<ThingDef><defName>Twice</defName></ThingDef>\n</Defs>"
 
     def test_a_def_at_the_top_and_in_a_version_folder_or_common(self):
+        # The game reads the folder whose files win first, so the file at the top comes second.
         for other in ("Mod/1.7/Defs/B.xml", "Mod/Common/Defs/B.xml"):
             with self.subTest(other):
                 self.setUp()
@@ -630,7 +630,24 @@ class LoadedAsTheGameLoadsThem(Base):
                 self.assertEqual(
                     self.problems(),
                     [
-                        f"{other}:2: the ThingDef Twice is defined twice, first in Mod/Defs/A.xml:2"
+                        f"Mod/Defs/A.xml:2: the ThingDef Twice is defined twice, first in {other}:2"
+                    ],
+                )
+
+    def test_files_in_one_folder_in_the_order_the_game_reads_them(self):
+        # Files in fewer folders first, then by name, case ignored, a folder's name before what follows it.
+        for first, second in (
+            ("Mod/Defs/Z.xml", "Mod/Defs/Sub/A.xml"),
+            ("Mod/Defs/a.xml", "Mod/Defs/B.xml"),
+            ("Mod/Defs/A/Z.xml", "Mod/Defs/A-B/A.xml"),
+        ):
+            with self.subTest(first):
+                self.setUp()
+                self.mod(**{second: self.TWICE, first: self.TWICE})
+                self.assertEqual(
+                    self.problems(),
+                    [
+                        f"{second}:2: the ThingDef Twice is defined twice, first in {first}:2"
                     ],
                 )
 

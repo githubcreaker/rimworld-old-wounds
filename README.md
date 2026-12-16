@@ -70,7 +70,7 @@ dotnet build Source/OldWounds -c Release
 
 That writes `Old Wounds/1.7/Assemblies/OldWounds.dll`. Pass `-p:RimWorldInstallDir="/path/to/RimWorld"` or `-p:RimWorldManagedDir="/path/to/folder"` for the game elsewhere, and `-p:HarmonyAssembly="/path/to/0Harmony.dll"` for Harmony outside the Workshop folder of the game's Steam library. Only a Release build writes the mod's DLL; any other build goes to `Source/OldWounds/bin/`.
 
-To copy the mod into RimWorld's `Mods` folder, ready to test in the game or to upload:
+To copy the mod into RimWorld's `Mods` folder, ready to test in the game or to upload (on macOS, `RimWorld.app/Mods` in the game's folder, where RimWorld 1.7.5031 and later look for local mods):
 
 ```bash
 dotnet build Source/OldWounds -c Release -p:DeployToRimWorld=true

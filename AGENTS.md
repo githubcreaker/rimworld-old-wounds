@@ -15,7 +15,7 @@ manifest="$HOME/Developer/rimworld-decompiled/MANIFEST.md"
 steamapps="$HOME/Library/Application Support/Steam/steamapps"
 
 sed -n 's/^- Game: //p' "$manifest"
-head -n 1 "$steamapps/common/RimWorld/Version.txt" | tr -d '\r'
+head -n 1 "$steamapps/common/RimWorld/RimWorld.app/Version.txt" | tr -d '\r'
 
 sed -n 's/^- Steam build: //p' "$manifest"
 awk -F '"' '$2 == "buildid" { print $4; exit }' "$steamapps/appmanifest_294100.acf"
