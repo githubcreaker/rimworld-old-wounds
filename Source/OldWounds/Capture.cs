@@ -217,8 +217,10 @@ namespace OldWounds
             }
             // Missing parts the health tab never shows get nothing. The game adds them with no damage: the hand and
             // fingers under a missing arm, and the parts under an added part, such as the arm under a bionic arm,
-            // which goes on the shoulder.
-            if (hediff is Hediff_MissingPart && (AncestorMissing(set, hediff.Part) || set.PartOrAnyAncestorHasDirectlyAddedParts(hediff.Part)))
+            // which goes on the shoulder. The tab's own list of the missing parts it shows decides, as a mod can change
+            // it: Medical System Expansion 2 keeps the parts under a prosthesis, and shows one when it is shot off. The
+            // game makes that list again at the end of each addition, so it is up to date here.
+            if (hediff is Hediff_MissingPart && !TabShowsMissing(set, hediff.Part))
             {
                 return;
             }
@@ -244,17 +246,18 @@ namespace OldWounds
             WoundCauses.Set(hediff, cause);
         }
 
-        private static bool AncestorMissing(HediffSet set, BodyPartRecord part)
+        /// <summary>
+        /// Whether the health tab lists the part as missing: the game's <see cref="HediffSet.GetMissingPartsCommonAncestors"/>,
+        /// which leaves out the parts under a missing part and, in the game alone, those under an added part.
+        /// </summary>
+        private static bool TabShowsMissing(HediffSet set, BodyPartRecord part)
         {
-            List<Hediff> hediffs = set.hediffs;
-            for (BodyPartRecord ancestor = part?.parent; ancestor != null; ancestor = ancestor.parent)
+            List<Hediff_MissingPart> shown = set.GetMissingPartsCommonAncestors();
+            for (int i = 0; i < shown.Count; i++)
             {
-                for (int i = 0; i < hediffs.Count; i++)
+                if (shown[i].Part == part)
                 {
-                    if (hediffs[i] is Hediff_MissingPart && hediffs[i].Part == ancestor)
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
             return false;

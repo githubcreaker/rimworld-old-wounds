@@ -251,11 +251,14 @@ injury. The hidden child `MissingPart`s (hand, fingers) need none: the
 health tab shows only the top-most missing part
 (`GetMissingPartsCommonAncestors`). `Hediff_MissingPart.PostAdd` adds them
 through `AddDirect` with no `DamageInfo`, so capture skips a `MissingPart`
-whose parent part is already missing; otherwise each would log as
-unrecorded. For the same reason it skips one under an added part:
-`Hediff_AddedPart.PostAdd` marks the parts under a prosthetic as missing (a
-bionic arm goes on the shoulder, so the arm under it is "missing"), and the
-health tab never shows those.
+the health tab doesn't list; otherwise each would log as unrecorded. The
+tab doesn't list one whose parent part is already missing, nor, in the game
+alone, one at or under an added part: `Hediff_AddedPart.PostAdd` marks the
+parts under a prosthetic as missing (a bionic arm goes on the shoulder, so
+the arm under it is "missing"). Capture asks the tab's own list, made again
+at the end of each `AddDirect`, rather than repeating its rule, as a mod can
+change it: with Medical System Expansion 2, a bionic arm comes with a
+bionic hand, which can be shot off, and the tab lists the missing hand.
 
 Vanilla's battle sentence arrives later, but `AssociateWithLog` writes it to
 the surviving `MissingPart` itself, so the display reads it there. For a
@@ -575,7 +578,14 @@ vanilla's fields at draw time:
   up twice, and none has the cause line twice. A wound the battle log
   describes wasn't staged there; `main`, which checks that its tooltip has
   the cause line once, the game's sentence or the mod's, passes with Nice
-  Health Tab loaded.
+  Health Tab loaded. Medical System Expansion 2 (`MSE2.Core`), which keeps
+  the parts under a prosthesis, so that a bionic arm comes with a bionic hand
+  that can be wounded and lost on its own: `core` and `all` pass as without
+  it, and `main` checks its own case: a cut on the bionic hand records its
+  attacker, and the shot that takes the bionic hand off, which the health
+  tab then lists, records the shooter and the weapon, kept through a load.
+  That shot had no cause until capture asked the tab's own list of missing
+  parts (4.4; Appendix B).
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the
@@ -771,7 +781,7 @@ now comes before the weapon in hand.
 | "Negligible" cost is unmeasured | **Accepted**, and since measured: section 4.8. |
 | Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labeled as inferred. |
 | Run all 32 DLC configurations | **Replaced:** Core, all, and each expansion alone. |
-| Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. |
+| Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. As of 2026-12-15, from their Workshop pages: Combat Extended has no release for 1.7, only unofficial ports with many problems reported, where a failure couldn't be told from one of Old Wounds'; Multiplayer has none either, only 1.5 and 1.6; no Workshop page was found for Surgery Improved. Character Editor has a version for 1.7, and can be tested once subscribed. Medical System Expansion 2 has since been tested (4.8). |
 
 ## Appendix B: implementation review
 
@@ -847,3 +857,4 @@ reproduced these in the game. Each was checked against the build since.
 | An event in several pieces that merge into two wounds is noted as shared once per piece, so duplication subtracts it more than once, down to a negative count (a later review) | **Fixed** (4.4): every piece of an event notes one ID, the event's. Tested on Ari with four pieces, and after a save and reload, duplicating her again. |
 | Where an event's pieces merge into different wounds apart, so its wounds take different IDs for it, unifying them leaves the other IDs in the shared lists, and duplication can subtract the event twice (a later review) | **Fixed** (4.4): every wound on the pawn with one of the other IDs takes the chosen one. Tested with three burns apart, given three pieces that merge into one, two, then all three, tried in three orders. |
 | The weapons tests accept a latest merge from the wrong attacker, and bound merges by every shot fired, missed bursts included, so a piece counted twice can pass when a later shot lands (a later review) | **Fixed**: the latest merge must be the shot's too; with no flame, each wound's count of merges is watched tick by tick, never rising in the tick the wound was made nor by more than one in a tick, and burst by burst, by no more than that burst's shots. |
+| With Medical System Expansion 2, a bionic hand shot off, which the health tab lists, has no cause: capture skipped a missing part at or under an added part, as the game alone never lists one, and that mod lists the parts of a prosthesis (found testing with it) | **Fixed** (4.4): capture skips a missing part only where the health tab's own list of missing parts, made again at the end of each addition, leaves it out, so it follows a mod that changes the list; in the game alone the two agree. Tested on Ike, with Medical System Expansion 2; the check failed before the fix. |
