@@ -3366,8 +3366,9 @@ namespace OWTest
         /// Old Wounds' version, the same in About.xml and the DLL; the methods it patched, the game's and Character
         /// Editor's where that is loaded, with none failed; the other mods it uses, Character Editor and Vanilla Expanded
         /// Framework where loaded, and none otherwise; and the mods whose finders of a pawn's place are registered, in the
-        /// order they are asked: Old Wounds' own for outposts where the framework is loaded, the one the harness registers as
-        /// the game starts, as another mod would, after it, and any other mod's, as one built on the guide's example. Without
+        /// order they are asked: Old Wounds' own for outposts where the framework is loaded, the three the harness registers
+        /// as the game starts, as another mod would, after it, and any other mod's, as one built on the guide's example; one
+        /// whose code is in an assembly no mod has is named by that assembly, and one in none as from an unknown one. Without
         /// developer mode, nothing is said. Then the patches going in class by class, as Old Wounds puts in its own: a class
         /// that fails is reported once, and the one after it still goes in.
         /// </summary>
@@ -3394,22 +3395,34 @@ namespace OWTest
             }
 
             // The finders registered as the game started, as nothing registers one before these checks: Old Wounds' own
-            // where the framework is loaded, the harness's, after it, and any other loaded mod's, each named by the mod its
-            // code is in.
+            // where the framework is loaded, the harness's three, after it, and any other loaded mod's. Each is named by the
+            // mod its code is in; by its assembly where no mod has that, as the runtime's for the interpreted one; and as
+            // an unknown assembly where its code is in none, as for the one compiled at run time.
             List<Func<Pawn, WorldObject>> finders = new List<Func<Pawn, WorldObject>>(
                 (List<Func<Pawn, WorldObject>>)AccessTools.Field(typeof(OldWounds.Whereabouts), "finders").GetValue(null));
             System.Reflection.Assembly own = typeof(OldWounds.Whereabouts).Assembly;
             int ownAt = finders.FindIndex(f => f.Method.DeclaringType?.Assembly == own);
             int harnessAt = finders.FindIndex(f => f.Method == ((Func<Pawn, WorldObject>)StartupFinder.NoOne).Method);
+            int compiledAt = finders.IndexOf(StartupFinder.Compiled);
+            int interpretedAt = finders.IndexOf(StartupFinder.Interpreted);
             Check(finders.Count(f => f.Method.DeclaringType?.Assembly == own) == (framework != null ? 1 : 0)
-                && finders.Count(f => f.Method.DeclaringType == typeof(StartupFinder)) == 1 && harnessAt > ownAt,
+                && finders.Count(f => f.Method.DeclaringType == typeof(StartupFinder)) == 1 && harnessAt > ownAt
+                && compiledAt > harnessAt && interpretedAt > compiledAt,
                 "Old Wounds registered its own finder for outposts " + (framework != null ? "once, as the framework is loaded" : "not at all, without the framework")
-                + ", and the harness's, registered as the game started, comes after it",
+                + ", and the harness's three, registered as the game started, come after it",
                 string.Join(", ", finders.Select(f => f.Method.DeclaringType?.FullName + "." + f.Method.Name)));
             string harnessName = ModLister.GetActiveModWithIdentifier("owtest.harness", ignorePostfix: true)?.Name;
             List<string> from = finders.Select(f => f.Method.DeclaringType?.Assembly).Select(a => a == own ? self.Name
                 : a == typeof(StartupFinder).Assembly ? harnessName
-                : LoadedModManager.RunningModsListForReading.FirstOrDefault(m => m.assemblies.loadedAssemblies.Contains(a))?.Name).ToList();
+                : LoadedModManager.RunningModsListForReading.FirstOrDefault(m => m.assemblies.loadedAssemblies.Contains(a))?.Name
+                    ?? a?.GetName().Name ?? "an unknown assembly").ToList();
+            string runtime = typeof(System.Linq.Expressions.Expression).Assembly.GetName().Name;
+            Check(compiledAt >= 0 && interpretedAt >= 0 && StartupFinder.Compiled.Method.DeclaringType == null
+                && from[compiledAt] == "an unknown assembly" && from[interpretedAt] == runtime,
+                "a finder whose code is in no assembly, compiled at run time, is named as from an unknown assembly, and one in an"
+                + " assembly no mod has, the runtime's interpreter, by that assembly's name",
+                compiledAt + ": " + (compiledAt >= 0 ? from[compiledAt] : "-") + "; " + interpretedAt + ": " + (interpretedAt >= 0 ? from[interpretedAt] : "-")
+                + " (" + runtime + ")");
             string header = "[Old Wounds] " + version + ", as started";
             string expected = "[Old Wounds] " + version + SummaryMark
                 + "\n  Patched " + patched.Count + " method(s): " + string.Join(", ", patched)
@@ -5471,18 +5484,35 @@ namespace OWTest
     }
 
     /// <summary>
-    /// A finder of a pawn's place the harness registers as the game starts, from a static constructor, as another mod
-    /// would, for the developer summary's checks: it knows no pawn. Registered only in a test run.
+    /// The finders of a pawn's place the harness registers as the game starts, from a static constructor, as another mod
+    /// would, for the developer summary's checks, each knowing no pawn: one of its own code; one compiled at run time,
+    /// whose code is in no assembly; and one the runtime interprets, whose code is the runtime's, in an assembly no mod
+    /// has. Registered only in a test run.
     /// </summary>
     [StaticConstructorOnStartup]
     public static class StartupFinder
     {
+        internal static Func<Pawn, WorldObject> Compiled { get; private set; }
+
+        internal static Func<Pawn, WorldObject> Interpreted { get; private set; }
+
         static StartupFinder()
         {
-            if (GenCommandLine.TryGetCommandLineArg("owtest", out string _))
+            if (!GenCommandLine.TryGetCommandLineArg("owtest", out string _))
             {
-                OldWounds.Whereabouts.Register(NoOne);
+                return;
             }
+            OldWounds.Whereabouts.Register(NoOne);
+            System.Reflection.Emit.DynamicMethod method = new System.Reflection.Emit.DynamicMethod("OWTestNoOne", typeof(WorldObject), new[] { typeof(Pawn) });
+            System.Reflection.Emit.ILGenerator il = method.GetILGenerator();
+            il.Emit(System.Reflection.Emit.OpCodes.Ldnull);
+            il.Emit(System.Reflection.Emit.OpCodes.Ret);
+            Compiled = (Func<Pawn, WorldObject>)method.CreateDelegate(typeof(Func<Pawn, WorldObject>));
+            OldWounds.Whereabouts.Register(Compiled);
+            System.Linq.Expressions.ParameterExpression pawn = System.Linq.Expressions.Expression.Parameter(typeof(Pawn), "pawn");
+            Interpreted = System.Linq.Expressions.Expression.Lambda<Func<Pawn, WorldObject>>(
+                System.Linq.Expressions.Expression.Constant(null, typeof(WorldObject)), pawn).Compile(preferInterpretation: true);
+            OldWounds.Whereabouts.Register(Interpreted);
         }
 
         internal static WorldObject NoOne(Pawn pawn) => null;
