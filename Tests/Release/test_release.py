@@ -7,6 +7,7 @@ They need git, not the game, the .NET SDK or the linters.
 """
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -108,9 +109,6 @@ ABOUT = """<?xml version="1.0" encoding="utf-8" ?>
 MANIFEST = (
     "<Manifest><identifier>Example</identifier><version>{version}</version></Manifest>"
 )
-PROJECT = (
-    "<Project><PropertyGroup><Version>{version}</Version></PropertyGroup></Project>"
-)
 ENGLISH = """<LanguageData>
 \t<Example.Operation>operation: {OPERATION}</Example.Operation>
 \t<Example.OperationBy>operation by {DOCTOR}: {OPERATION}</Example.OperationBy>
@@ -120,6 +118,16 @@ ENGLISH = """<LanguageData>
 
 def config(text=CONFIG):
     return release.load_config(text)
+
+
+def evaluated_properties(version="0.1.0", **more):
+    """The version properties as MSBuild evaluates them for a project that sets only <Version>."""
+    found = dict.fromkeys(
+        ("Version", "AssemblyVersion", "FileVersion", "InformationalVersion"), ""
+    )
+    found.update(dict.fromkeys(release.GENERATED_VERSIONS, ""), Version=version)
+    found.update(more)
+    return found
 
 
 def mod(version="0.1.0", about=None, manifest=None):
@@ -295,6 +303,36 @@ class Settings(unittest.TestCase):
             with self.subTest(new):
                 self.assertIn(setting, self.failure(CONFIG.replace(old, new)))
 
+    def test_a_tag_git_can_t_take(self):
+        for tag in (
+            "v{version}/",
+            "release//v{version}",
+            "release/.v{version}",
+            "v{version}.lock",
+            "v{version}.",
+        ):
+            with self.subTest(tag):
+                self.assertIn(
+                    "release.tag",
+                    self.failure(
+                        CONFIG.replace("[release]", f'[release]\ntag = "{tag}"')
+                    ),
+                )
+        self.assertEqual(config(CONFIG.replace("[release]", '[release]\ntag = "release/v{version}"')).tag_for("1.0.0"), "release/v1.0.0")  # fmt: skip
+
+    def test_skips_and_folders_that_name_nothing(self):
+        for old, new, message in (
+            ('{ expansion = "Royalty" }', '{ expansion = "Royalt" }', "is 'Royalt', which no configuration in tests.configs loads: Biotech, Royalty"),
+            ('{ mods = ["void.charactereditor"] }', "{ mods = [] }", "must list at least one"),
+            ('code = ["Source"]', "code = []", "translations.code must list at least one"),
+            ('scenarios = ["main", "load"]', 'scenarios = ["main", "load"]\nrunner_mods = "owtest.harness"', "tests.runner_mods"),
+        ):  # fmt: skip
+            with self.subTest(new):
+                self.assertIn(message, self.failure(CONFIG.replace(old, new)))
+        settings = config(CONFIG.replace('scenarios = ["main", "load"]', 'scenarios = ["main", "load"]\nrunner_mods = ["OWTest.Harness"]'))  # fmt: skip
+        assert settings.tests is not None
+        self.assertEqual(settings.tests.runner_mods, ("owtest.harness",))
+
     def test_declarations_by_version(self):
         c = config(
             CONFIG.replace('supportedVersions = ["1.7"]', 'supportedVersions = ["1.6", "1.7"]')
@@ -343,11 +381,15 @@ class Example(unittest.TestCase):
 class Metadata(unittest.TestCase):
     """What release.toml requires; xmlcheck.py's tests have the rest."""
 
-    def problems(self, files, project=None, evaluated="0.1.0", settings=None):
-        project = project or PROJECT.format(version="0.1.0")
-        return release.metadata_problems(
-            settings or config(), files, project.encode(), evaluated
-        )
+    def problems(self, files, evaluated="0.1.0", settings=None, **more):
+        """The problems, with MSBuild evaluating the version as given, and any other property as more gives it."""
+        if isinstance(evaluated, str) and not evaluated.startswith("("):
+            evaluated = evaluated_properties(evaluated, **more)
+        return release.metadata_problems(settings or config(), files, evaluated)
+
+    def assemblies(self, files):
+        """The problems with where the DLL is, leaving out the supported versions' not being reviewed."""
+        return [p for p in self.problems(files)[1] if "Assemblies" in p]
 
     def test_the_metadata_passes(self):
         self.assertEqual(self.problems(mod()), ("0.1.0", []))
@@ -531,25 +573,88 @@ class Metadata(unittest.TestCase):
             "<li>1.7</li></supportedVersions>",
             "<li>1.7</li><li>1.8</li></supportedVersions>",
         )
-        _, problems = self.problems(mod(about=about))
-        self.assertIn(
-            "supports 1.8, but the mod has no 1.8/Assemblies folder", problems[-1]
+        # Without LoadFolders.xml the game loads 1.7/ for 1.8, the newest folder before it.
+        self.assertEqual(self.assemblies(mod(about=about)), [])
+        files = mod(
+            about=about.replace("<li>1.7</li><li>1.8</li>", "<li>1.6</li><li>1.7</li>")
         )
+        files["1.6/Defs/A.xml"] = ("100644", b"<Defs/>")
+        self.assertEqual(
+            self.assemblies(files),
+            ["About/About.xml supports 1.6, but no folder the game loads for it, of 1.6, (the top), has a DLL in Assemblies"],
+        )  # fmt: skip
 
     def test_a_version_that_would_differ_in_the_dll(self):
-        project = "<Project><PropertyGroup><Version>0.1.0</Version><AssemblyVersion>1.0.0</AssemblyVersion></PropertyGroup></Project>"
-        _, problems = self.problems(mod(), project=project)
+        # As MSBuild evaluates them, so a Directory.Build.props counts too.
+        _, problems = self.problems(
+            mod(), AssemblyVersion="1.0.0", GenerateAssemblyFileVersionAttribute="False"
+        )
         self.assertEqual(
             problems,
             [
-                "Source/Example/Example.csproj: <AssemblyVersion> would make the DLL's version differ from <Version>"
+                (
+                    "Source/Example/Example.csproj: MSBuild evaluates AssemblyVersion as 1.0.0, which would give the DLL"
+                    " another version than <Version>; set none"
+                ),
+                (
+                    "Source/Example/Example.csproj: MSBuild evaluates GenerateAssemblyFileVersionAttribute as false, so"
+                    " the DLL's version wouldn't come from <Version>"
+                ),
             ],
+        )
+
+    def test_a_version_msbuild_can_t_give(self):
+        _, problems = self.problems(mod(), evaluated="(MSBuild failed, with 1: error)")
+        self.assertEqual(
+            problems,
+            [
+                (
+                    "Source/Example/Example.csproj: MSBuild evaluates the Release build's version as (MSBuild failed, with"
+                    " 1: error), not 0.1.0"
+                )
+            ],
+        )
+
+    def test_a_dll_in_a_folder_the_game_loads(self):
+        about = ABOUT.replace(
+            "<li>1.7</li></supportedVersions>",
+            "<li>1.6</li><li>1.7</li></supportedVersions>",
+        )
+        files = mod(about=about)
+        files["LoadFolders.xml"] = ("100644", b"<loadFolders><v1.6><li>/</li><li>Common</li></v1.6><v1.7><li>1.7</li></v1.7></loadFolders>")  # fmt: skip
+        # 1.6 loads the mod's own folder and Common, neither with a DLL.
+        self.assertEqual(
+            self.assemblies(files),
+            [
+                (
+                    "About/About.xml supports 1.6, but no folder the game loads for it, of Common, (the top), has a DLL"
+                    " in Assemblies"
+                )
+            ],
+        )
+        files["Common/Assemblies/Example.dll"] = ("100644", b"MZ")
+        self.assertEqual(self.assemblies(files), [])
+        # A folder loaded only with another mod doesn't count.
+        files["LoadFolders.xml"] = ("100644", b'<loadFolders><v1.6><li>/</li><li IfModActive="other.mod">Common</li></v1.6><v1.7><li>1.7</li></v1.7></loadFolders>')  # fmt: skip
+        self.assertEqual(len(self.assemblies(files)), 1)
+
+    def test_a_dependency_s_alternatives(self):
+        about = ABOUT.replace(
+            "<displayName>Harmony</displayName>",
+            "<alternativePackageIds><li>other.Harmony</li></alternativePackageIds><displayName>Harmony</displayName>",
+        )
+        _, problems = self.problems(mod(about=about))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("brrainz.harmony or other.Harmony", problems[0])
+        settings = config(CONFIG.replace('modDependencies = ["brrainz.harmony"]', 'modDependencies = ["brrainz.harmony or other.Harmony"]'))  # fmt: skip
+        self.assertEqual(
+            self.problems(mod(about=about), settings=settings), ("0.1.0", [])
         )
 
     def test_a_mod_without_code(self):
         settings = config(MINIMAL)
         files = {"About/About.xml": ("100644", ABOUT.format(version="1.0.0").encode())}
-        version, problems = release.metadata_problems(settings, files, None, None)
+        version, problems = release.metadata_problems(settings, files, None)
         self.assertEqual(version, "1.0.0")
         self.assertNotIn("Assemblies", " ".join(problems))
         self.assertNotIn("MSBuild", " ".join(problems))
@@ -685,6 +790,18 @@ class Files(unittest.TestCase):
             ],
         )
 
+    def test_a_name_in_another_case(self):
+        files = mod()
+        files["About/publishedfileid.txt"] = ("100644", b"3100000000")
+        files["About/preview.png"] = ("100644", b"png")
+        problems = self.problems(files)
+        self.assertIn(
+            "Example/About/publishedfileid.txt must be named About/PublishedFileId.txt: on macOS the game reads it as"
+            " that, and release.py doesn't",
+            problems,
+        )
+        self.assertIn("Example/About/Preview.png and Example/About/preview.png are the same file on macOS and Windows", problems)  # fmt: skip
+
     def test_a_copy_not_the_same_as_its_original(self):
         self.assertEqual(
             self.problems(mod(), b"Other\n"),
@@ -782,6 +899,15 @@ class Lint(unittest.TestCase):
             "no-such-linter-here isn't installed, which release.toml lints with",
         )
 
+    def test_a_linter_that_can_t_be_run(self):
+        with tempfile.TemporaryDirectory() as folder:
+            problems = self.problems((folder,))
+        self.assertEqual(len(problems), 1)
+        self.assertIn(
+            "which release.toml lints with, can't be run: Permission denied",
+            problems[0],
+        )
+
 
 class Build(unittest.TestCase):
     """The build is stood in for by a command that writes the DLL, or doesn't."""
@@ -869,18 +995,34 @@ class MSBuildVersion(unittest.TestCase):
             finally:
                 os.environ["PATH"] = path
 
+    # What MSBuild prints for several properties, each given as -getProperty:Name.
+    PRINT = (
+        'printf \'{"Properties": {\'; first=1; for a in "$@"; do case $a in -getProperty:*) n=${a#-getProperty:};'
+        ' [ $first = 1 ] || printf ", "; first=0; v=""; [ "$n" = Version ] && v=${VERSION:-0.1.0};'
+        ' printf \'"%s": "%s"\' "$n" "$v";; esac; done; printf \'}}\\n\'\n'
+    )
+
+    def test_the_properties(self):
+        found, _ = self.version(self.PRINT)
+        self.assertEqual(found, evaluated_properties())
+
     def test_a_warning_on_stderr_isn_t_the_version(self):
-        version, printed = self.version(
-            "echo 0.1.0; echo 'MSBUILD : warning : the build server fell back' >&2\n"
+        found, printed = self.version(
+            self.PRINT + "echo 'MSBUILD : warning : the build server fell back' >&2\n"
         )
-        self.assertEqual(version, "0.1.0")
+        self.assertEqual(found, evaluated_properties())
         self.assertIn("MSBuild warned", printed)
 
     def test_without_the_build_server(self):
-        self.assertEqual(self.version("echo $DOTNET_CLI_USE_MSBUILD_SERVER\n")[0], "0")
+        found, _ = self.version("VERSION=$DOTNET_CLI_USE_MSBUILD_SERVER; " + self.PRINT)
+        self.assertEqual(found["Version"], "0")
 
-    def test_more_than_the_version_or_a_failure(self):
-        self.assertIn("printed 2 lines", self.version("echo 0.1.0; echo more\n")[0])
+    def test_other_output_or_a_failure(self):
+        self.assertIn("isn't the properties asked for", self.version("echo 0.1.0\n")[0])
+        self.assertIn(
+            "isn't the properties asked for",
+            self.version("echo '{\"Properties\": {}}'\n")[0],
+        )
         self.assertIn(
             "MSBuild failed, with 1",
             self.version("echo error MSB1009 >&2; exit 1\n")[0],
@@ -913,6 +1055,25 @@ class CheckSource(unittest.TestCase):
 
     def test_a_good_mod(self):
         self.assertEqual(self.check(self.files), ("1.0.0", []))
+
+    def test_a_file_the_checkout_holds_otherwise(self):
+        # As a Git filter, an eol attribute or core.autocrlf would leave it.
+        commit = repository(self.dir, self.files)
+        (self.dir / "Example/About/About.xml").write_bytes(self.files["Example/About/About.xml"].replace(b"\n", b"\r\n"))  # fmt: skip
+        _, problems = release.check_source(self.settings, release.Source(self.dir, commit, False), self.dir, need_tag=False)  # fmt: skip
+        self.assertEqual(len(problems), 1)
+        self.assertIn(
+            "Example/About/About.xml in the checkout isn't what git stores", problems[0]
+        )
+
+    def test_code_folders_that_aren_t_there(self):
+        self.settings = config(MINIMAL + DECLARATIONS + '[translations]\nkey_prefix = "Example."\ncode = ["Source"]\n')  # fmt: skip
+        self.assertEqual(
+            self.check(self.files)[1],
+            ["translations.code in release.toml names Source, which isn't a folder of C# code here"],
+        )  # fmt: skip
+        files = dict(self.files, **{"Source/Example.cs": b"class Example {}\n"})
+        self.assertEqual(self.check(files)[1], [])
 
     def test_problems_from_each_part(self):
         files = dict(self.files)
@@ -1015,6 +1176,23 @@ class Download(unittest.TestCase):
         entries = self.entries()
         entries[3] = (entries[3][0], b"../../elsewhere", stat.S_IFLNK | 0o777)
         self.assertIn("isn't a plain file", self.zip_problems(self.remade(entries))[0])
+
+    def test_an_entry_not_made_on_unix(self):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            for name, content, mode in self.entries():
+                info = zipfile.ZipInfo(name, date_time=release.ZIP_TIME)
+                info.create_system = 0 if name.endswith("Preview.png") else 3
+                info.external_attr = mode << 16 if info.create_system == 3 else 0
+                archive.writestr(info, content)
+        self.assertEqual(
+            self.zip_problems(buffer.getvalue()),
+            [
+                ("the ZIP's entry Example/About/Preview.png wasn't made on Unix (system 0), as release.py makes each,"
+                " so it can't be told from a link"),
+                "the ZIP lacks About/Preview.png, which the inventory lists",
+            ],
+        )  # fmt: skip
 
     def test_a_duplicate_entry(self):
         entries = self.entries()
@@ -1155,7 +1333,7 @@ class Outcomes(unittest.TestCase):
 
     def problems(self, group=None, tests=None):
         return release.outcome_problems(
-            tests or self.tests, group or self.baseline_group, self.results, "someone.Example"
+            tests or self.tests, group or self.baseline_group, self.results, "someone.Example", ("brrainz.harmony",)
         )  # fmt: skip
 
     def test_every_pair_passes(self):
@@ -1270,6 +1448,42 @@ class Outcomes(unittest.TestCase):
                 ),
             ],
         )  # fmt: skip
+
+    def test_other_mods_loaded(self):
+        self.write(self.baseline())
+        mods = (
+            "ludeon.rimworld,brrainz.harmony,owtest.harness,other.mod,someone.example"
+        )
+        self.set("core", "main", "mods", mods)
+        self.assertEqual(
+            self.problems()[2],
+            [
+                ("baseline: core main PASSED, but with other mods loaded, owtest.harness, other.mod, than the"
+                " group's, the mod's dependencies and tests.runner_mods")
+            ],
+        )  # fmt: skip
+        # The runner's own mods, and the mod's dependencies, are expected.
+        tests = dataclasses.replace(self.tests, runner_mods=("owtest.harness",))
+        self.assertIn(
+            "other mods loaded, other.mod, than", self.problems(tests=tests)[2][0]
+        )
+        self.set("core", "main", "mods", mods.replace("other.mod,", ""))
+        self.assertEqual(self.problems(tests=tests)[2], [])
+        without = release.outcome_problems(
+            tests, self.baseline_group, self.results, "someone.Example"
+        )
+        self.assertIn("other mods loaded, brrainz.harmony, than", without[2][0])
+
+    def test_counts_that_aren_t_plain_digits(self):
+        self.write(self.baseline())
+        self.set("core", "main", "checks", "\u00b2")
+        self.set("core", "load", "early_errors", "\u00b2")
+        problems = self.problems()[2]
+        self.assertIn(
+            "baseline: core main PASSED, but with \u00b2 checks, not a positive count",
+            problems,
+        )
+        self.assertEqual(len(problems), 2)
 
     def test_a_group_s_mod_missing_from_a_pass(self):
         self.write([("all", "main", "PASSED"), ("all", "load", "PASSED")], self.editor_group)  # fmt: skip
@@ -1391,6 +1605,87 @@ class Publishing(unittest.TestCase):
             ("v1.0.0", None, None),
         )
         self.assertEqual(sorted(p.name for p in self.extracted.rglob("*")), ["About", "About.xml", "Preview.png"])  # fmt: skip
+        tools = {f"Tools/Release/{n}": release.sha256((HERE / n).read_bytes()) for n in ("release.py", "xmlcheck.py")}  # fmt: skip
+        self.assertEqual(report["tool_sha256"], tools)
+
+    def test_a_tool_not_the_commit_s(self):
+        tool = self.repo / "Tools/Release/xmlcheck.py"
+        original = tool.read_bytes()
+        try:
+            tool.write_bytes(original + b"\n# changed\n")
+            done = self.run_tool("check")
+            self.assertEqual(done.returncode, 1, done.stdout)
+            self.assertIn(
+                "Tools/Release/xmlcheck.py isn't the one the commit checked has",
+                done.stdout,
+            )
+        finally:
+            tool.write_bytes(original)
+        self.assertEqual(self.run_tool("check").returncode, 0)
+
+    def test_verify_checks_the_tool_that_qualified(self):
+        self.tag("-a", "-m", "Example 1.0.0")
+        report = json.loads(self.report.read_text())
+        changed = self.out / "changed-report.json"
+        report["tool_sha256"]["Tools/Release/release.py"] = "0" * 64
+        changed.write_text(json.dumps(report))
+        done = self.run_tool("verify", "--report", str(changed))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"Tools/Release/release.py, as it qualified the candidate, isn't the one at {self.commit}", done.stdout)  # fmt: skip
+
+    def test_verify_without_its_files(self):
+        for name, text, message in (
+            ("none.json", None, "can't read the report"),
+            ("bad.json", "{", "isn't a report qualify wrote"),
+            ("list.json", "[]", "isn't a report qualify wrote"),
+        ):
+            with self.subTest(name):
+                path = Path(self.temp.name) / name
+                if text is not None:
+                    path.write_text(text)
+                done = self.run_tool("verify", "--report", str(path))
+                self.assertEqual(
+                    (done.returncode, done.stderr.count("Traceback")),
+                    (2, 0),
+                    done.stderr,
+                )
+                self.assertIn(message, done.stdout + done.stderr)
+        inventory = self.out / release.INVENTORY
+        moved = inventory.with_suffix(".moved")
+        inventory.rename(moved)
+        try:
+            done = self.run_tool("verify", "--report", str(self.report))
+            self.assertEqual(
+                (done.returncode, done.stderr.count("Traceback")), (2, 0), done.stderr
+            )
+            self.assertIn("can't read the inventory", done.stdout + done.stderr)
+        finally:
+            moved.rename(inventory)
+
+    def test_an_out_folder_qualify_can_t_use(self):
+        a_file = Path(self.temp.name) / "a-file"
+        a_file.write_text("x")
+        cases = [(str(a_file), "isn't a folder")]
+        upper = Path(str(self.repo).upper())
+        if upper.exists() and os.path.samefile(
+            upper, self.repo
+        ):  # a file system that ignores case
+            cases.append((str(upper / "out"), "is inside the repository"))
+        for out, message in cases:
+            with self.subTest(out):
+                done = self.run_tool("qualify", "--out", out)
+                self.assertEqual(done.returncode, 2)
+                self.assertIn(message, done.stdout + done.stderr)
+        self.assertFalse((self.repo / "out").exists())
+
+    def test_a_run_without_the_game_is_never_eligible(self):
+        out = Path(self.temp.name) / "no-game"
+        done = self.run_tool("qualify", "--no-game", "--out", str(out))
+        self.assertEqual(done.returncode, 1, done.stdout)
+        report = json.loads((out / release.REPORT).read_text())
+        self.assertEqual(
+            report["not_eligible_because"], ["--no-game left out the in-game tests"]
+        )
 
     def test_verify_needs_an_annotated_tag_on_the_commit(self):
         status, output = self.verify()
@@ -1465,6 +1760,49 @@ class Snapshot(unittest.TestCase):
             self.assertEqual(sorted(listed), [".gitignore", "a.txt", "new.txt"])
             self.assertEqual((source.dir / "a.txt").read_text(), "changed")
             self.assertTrue(source.snapshot)
+
+    def test_a_committed_file_gitignore_matches_and_a_repository_inside(self):
+        with tempfile.TemporaryDirectory() as temp:
+            repo = Path(temp) / "repo"
+            repo.mkdir()
+            repository(
+                repo, {"a.txt": b"a", "kept.log": b"committed before it was ignored"}
+            )
+            (repo / ".gitignore").write_text("*.log\n")
+            inner = repo / "inner"
+            inner.mkdir()
+            git(inner, "init", "--quiet")
+            (inner / "b.txt").write_text("b")
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                source = release.snapshot(repo, Path(temp) / "copy")
+            self.assertEqual(sorted(git(source.dir, "ls-files").splitlines()), [".gitignore", "a.txt", "kept.log"])  # fmt: skip
+            self.assertIn("inner is a git repository of its own", printed.getvalue())
+
+
+class GameEnvironment(unittest.TestCase):
+    def test_files_that_can_t_be_read(self):
+        with tempfile.TemporaryDirectory() as temp:
+            game, harmony = Path(temp) / "RimWorld", Path(temp) / "Harmony"
+            (harmony / "About").mkdir(parents=True)
+            game.mkdir()
+            (game / "Version.txt").write_text("")
+            (harmony / "About/About.xml").write_text("<ModMetaData>")
+            found = release.game_environment(game, harmony, temp)
+            self.assertEqual(
+                (found["game_version"], found["harmony_version"]), (None, None)
+            )
+
+    def test_a_group_s_mod_with_malformed_about_xml(self):
+        group = config().tests.groups[1]
+        with tempfile.TemporaryDirectory() as temp:
+            about = Path(temp) / "1874644848/About/About.xml"
+            about.parent.mkdir(parents=True)
+            about.write_text("<ModMetaData>")
+            found, problems = release.group_mods(group, temp)
+            self.assertEqual(
+                (found, problems),
+                ([], [f"character-editor: {about} isn't well-formed XML"]),
+            )
 
 
 if __name__ == "__main__":

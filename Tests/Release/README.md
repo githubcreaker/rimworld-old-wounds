@@ -40,7 +40,7 @@ python3 -m unittest discover -s Tests/Release
 
 ## The tests
 
-The runner is [`Tests/InGame/run.sh`](../InGame/run.sh), which keeps the contract [RELEASE.md](RELEASE.md#the-test-runner) gives with `--package`, `--inventory` and `--work`. Each launch is one of four scenarios: `main` wounds test pawns and saves the colony, `load` loads it with the mod, `remove` loads it without the mod and saves it again, and `reinstall` loads that with the mod. `release.toml` lists `remove` in `without_mod`, so a `remove` launch that loaded Old Wounds fails. The groups:
+The runner is [`Tests/InGame/run.sh`](../InGame/run.sh), which keeps the contract [RELEASE.md](RELEASE.md#the-test-runner) gives with `--package`, `--inventory` and `--work`. Each launch is one of four scenarios: `main` wounds test pawns and saves the colony, `load` loads it with the mod, `remove` loads it without the mod and saves it again, and `reinstall` loads that with the mod. `release.toml` lists `remove` in `without_mod`, so a `remove` launch that loaded Old Wounds fails. It lists the test mods `run.sh` adds in `runner_mods`: `owtest.harness`, which runs the checks, and `owtest.plain`, which saves the colony in `remove`. A launch that loads any other mod than these, Harmony, the configuration's expansions and the group's mods fails. The groups:
 
 | Group | Configurations | Other mods |
 | --- | --- | --- |

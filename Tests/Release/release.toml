@@ -73,6 +73,9 @@ runner = ["bash", "Tests/InGame/run.sh"]
 # the mod.
 scenarios = ["main", "load", "remove", "reinstall"]
 without_mod = ["remove"]
+# The mods run.sh adds itself: the harness that runs the checks in the game,
+# and the one that only saves a colony, in the run without Old Wounds.
+runner_mods = ["owtest.harness", "owtest.plain"]
 
 # Each configuration run.sh takes, with the expansions it loads.
 [tests.configs]

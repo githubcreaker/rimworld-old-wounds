@@ -438,12 +438,14 @@ class Translations(Base):
             [],
         )
         self.assertEqual(
-            xmlcheck.grammar_problems("{A {} } {B ? yes} {two words} x}"),
+            xmlcheck.grammar_problems("{A {} } {B_multiple ? yes} {} {two words} x}"),
             [
+                "a { inside {A {}, where the game reads one only in a choice's options or a function's arguments",
                 "a } with no { before it",
+                "a } with no { before it",
+                "{A {}: the game reads the argument's name with its spaces, as 'A '",
+                "{B_multiple ? yes} has a ? with no : after it",
                 "an empty {}",
-                "{A {} } isn't an argument, a choice or a function",
-                "{B ? yes} has a ? with no : after it",
                 "{two words} isn't an argument, a choice or a function",
             ],
         )
@@ -451,6 +453,59 @@ class Translations(Base):
         self.assertEqual(
             xmlcheck.arguments("{A} {B_definite} {C_x ? {D} : e} {lookup: {E}}"),
             {"A", "B", "C", "D", "E"},
+        )
+
+    def test_grammar_as_the_game_reads_it(self):
+        # The game keeps the spaces in an argument's name and sub-symbol, and before a function's name, so these
+        # resolve nothing; it trims a sub-symbol's spaces only before a ?.
+        cases = {
+            "{PAWN_definite }": ["{PAWN_definite }: the game reads the sub-symbol with its spaces, as 'definite '"],
+            "{ PAWN }": ["{ PAWN }: the game reads the argument's name with its spaces, as ' PAWN '"],
+            "{COUNT ? a : b}": ["{COUNT ? a : b}: the game reads the argument's name with its spaces, as 'COUNT '"],
+            "{lookup : x}": ["{lookup : x}: the game reads a function only with the : right after its name"],
+            "{ lookup: x}": ["{ lookup: x}: the game reads the function's name with the space before it"],
+            "{PAWN_gender ? he : she : it : x}": [
+                "{PAWN_gender ? he : she : it : x} gives 4 options, where gender takes 2 or 3"
+            ],
+            # What it reads: a number with spaces, a sub-symbol's spaces before a ?, its escape for a brace, and
+            # options that aren't split at a :.
+            "{ 0 } {PAWN_gender ? he : she} {COUNT_multiple  ? times : time}": [],
+            "{{0}} and {{x} are escapes": [],
+            '{1_replace ? "a"-"b"}': [],
+        }  # fmt: skip
+        for text, problems in cases.items():
+            with self.subTest(text):
+                self.assertEqual(xmlcheck.grammar_problems(text), problems)
+        self.assertEqual(
+            xmlcheck.arguments("{ 0 } {{1}} {PAWN_gender ? a : b}"), {"0", "PAWN"}
+        )
+
+    def test_a_translation_in_common_follows_english_in_a_version_folder(self):
+        # The game loads 1.7/, Common/ and the top together for 1.7.
+        french = "<LanguageData><Example.Hello>Bonjour, {NAME}.</Example.Hello></LanguageData>"
+        self.mod(
+            **{
+                "Mod/Languages/English/Keyed/Example.xml": None,
+                "Mod/1.7/Languages/English/Keyed/Example.xml": KEYED,
+                "Mod/Common/Languages/French/Keyed/Example.xml": french,
+            }
+        )
+        self.assertEqual(self.problems(), [])
+
+    def test_the_older_form_of_def_injected(self):
+        injected = (
+            "<LanguageData>\n<rep><path>Thing.label</path><trans>chose</trans></rep>\n"
+            "<rep><path>Thing.label</path><trans>encore</trans></rep>\n<rep><path>Thing.x</path></rep>\n"
+            "<Quest.root.slateRef><li>a</li><node>b</node></Quest.root.slateRef>\n</LanguageData>"
+        )
+        self.mod(**{"Mod/Languages/French/DefInjected/ThingDef/Things.xml": injected})
+        where = "Mod/Languages/French/DefInjected/ThingDef/Things.xml"
+        self.assertEqual(
+            self.problems(),
+            [
+                f"{where}:3: Thing.label is given twice, first in {where}:2",
+                f"{where}:4: a <rep> without its <path> and <trans>",
+            ],
         )
 
     def test_another_language(self):
@@ -562,6 +617,201 @@ class DefsAndPatches(Base):
         )
 
 
+class LoadedAsTheGameLoadsThem(Base):
+    """The files of Defs and translations count together as the game loads them for each supported version."""
+
+    TWICE = "<Defs>\n<ThingDef><defName>Twice</defName></ThingDef>\n</Defs>"
+
+    def test_a_def_at_the_top_and_in_a_version_folder_or_common(self):
+        for other in ("Mod/1.7/Defs/B.xml", "Mod/Common/Defs/B.xml"):
+            with self.subTest(other):
+                self.setUp()
+                self.mod(**{"Mod/Defs/A.xml": self.TWICE, other: self.TWICE})
+                self.assertEqual(
+                    self.problems(),
+                    [
+                        f"{other}:2: the ThingDef Twice is defined twice, first in Mod/Defs/A.xml:2"
+                    ],
+                )
+
+    def test_a_file_a_version_folder_gives_again_takes_the_place_of_the_top_s(self):
+        self.mod(**{"Mod/Defs/A.xml": self.TWICE, "Mod/1.7/Defs/A.xml": self.TWICE})
+        self.assertEqual(self.problems(), [])
+
+    def test_a_problem_in_some_versions_names_them(self):
+        about = ABOUT.replace("<li>1.7</li>", "<li>1.6</li><li>1.7</li>")
+        self.mod(**{
+            "Mod/About/About.xml": about,
+            "Mod/1.6/Assemblies/Example.dll": b"MZ",
+            "Mod/Defs/Z.xml": self.TWICE,
+            "Mod/1.7/Defs/A.xml": self.TWICE,
+        })  # fmt: skip
+        self.assertEqual(
+            self.problems(),
+            ["Mod/Defs/Z.xml:2: the ThingDef Twice is defined twice, first in Mod/1.7/Defs/A.xml:2, for 1.7"],
+        )  # fmt: skip
+
+    def test_abstract_defs_and_defs_the_game_names(self):
+        defs = (
+            "<Defs>\n<PawnKindDef Name='Base' Abstract='True'><defName>Same</defName></PawnKindDef>\n"
+            "<PawnKindDef ParentName='Base'><defName>Same</defName></PawnKindDef>\n"
+            "<SongDef><clipPath>Songs/Some</clipPath></SongDef>\n<SongDef/>\n"
+            "<ScatterableDef><texturePath>Things/Some</texturePath></ScatterableDef>\n"
+            "<SongDef><defName>Some</defName></SongDef>\n</Defs>"
+        )
+        self.mod(**{"Mod/Defs/A.xml": defs})
+        self.assertEqual(
+            self.problems(),
+            [
+                "Mod/Defs/A.xml:5: a <SongDef> with no <defName>, and not Abstract, nor a <clipPath> the game names it from",
+                "Mod/Defs/A.xml:7: the SongDef Some is defined twice, first in Mod/Defs/A.xml:4",
+            ],
+        )  # fmt: skip
+
+    def test_load_folders_as_the_game_reads_them(self):
+        folders = (
+            "<loadFolders>\n<v1.7>\n<li>/</li>\n<li>Mods/Biotech</li>\n<li>/Common</li>\n<li>Mods\\Odyssey</li>\n"
+            "<li> 1.7</li>\n</v1.7>\n<v1.6/>\n</loadFolders>"
+        )
+        self.mod(**{
+            "Mod/loadFolders.xml": folders,
+            "Mod/1.6/Assemblies/Example.dll": b"MZ",
+            "Mod/Mods/Biotech/Defs/D.xml": "<Patch/>",
+            "Mod/Common/Defs/C.xml": "<Defs/>",
+        })  # fmt: skip
+        # Found whatever the case of its name, it picks the folders, so 1.6/ needn't be a supported version, and
+        # the files of a folder it lists are checked as the game reads them.
+        self.assertEqual(
+            self.problems(),
+            [
+                "Mod/Mods/Biotech/Defs/D.xml:1: the root is <Patch>, not <Defs>",
+                "Mod/loadFolders.xml:5: the folder '/Common' starts with /, so the game reads it from the disk's root, not the mod's",
+                "Mod/loadFolders.xml:6: the folder 'Mods\\\\Odyssey' has a \\, which macOS and Linux read as part of a name: use /",
+                "Mod/loadFolders.xml:7: the folder ' 1.7' has spaces or line breaks around it, which the game keeps in its name",
+                "Mod/loadFolders.xml:9: <v1.6> lists no folder, so the game loads none of the mod's files for it",
+            ],
+        )  # fmt: skip
+
+    def test_folders_loaded_only_with_other_mods(self):
+        folders = (
+            "<loadFolders><v1.7><li>/</li>"
+            '<li IfModActive="other.mod">With</li><li IfModNotActive="other.mod">Without</li>'
+            '<li IfModActive="third.mod">Third</li></v1.7></loadFolders>'
+        )
+        self.mod(**{
+            "Mod/LoadFolders.xml": folders,
+            "Mod/Defs/A.xml": "<Defs/>",
+            "Mod/With/Defs/A.xml": self.TWICE,
+            "Mod/Without/Defs/B.xml": self.TWICE,
+            "Mod/Third/Defs/C.xml": self.TWICE.replace("Twice", "Third"),
+            "Mod/Defs/T.xml": self.TWICE.replace("Twice", "Third"),
+        })  # fmt: skip
+        # Each such folder counts with those always loaded, not with another of them, which may never load with it.
+        self.assertEqual(
+            self.problems(),
+            ["Mod/Defs/T.xml:2: the ThingDef Third is defined twice, first in Mod/Third/Defs/C.xml:2"],
+        )  # fmt: skip
+
+    def test_folders_for_a_version(self):
+        listed = {
+            "1.5": [("1.5", False)],
+            "1.7": [("/", False), ("1.7", False)],
+            "default": [("Old", False)],
+        }
+        self.assertEqual(
+            xmlcheck.folders_for("1.7", set(), listed), [("1.7", False), ("", False)]
+        )
+        self.assertEqual(xmlcheck.folders_for("1.6", set(), listed), [("1.5", False)])
+        self.assertEqual(xmlcheck.folders_for("1.4", set(), listed), [("Old", False)])
+        # Without LoadFolders.xml: the version's folder, or the newest older one, then Common and the top.
+        folders = {"1.4", "1.6", "Common", "Source"}
+        self.assertEqual(
+            xmlcheck.folders_for("1.6", folders, {}),
+            [("1.6", False), ("Common", False), ("", False)],
+        )
+        self.assertEqual(
+            xmlcheck.folders_for("1.7", folders, {}),
+            [("1.6", False), ("Common", False), ("", False)],
+        )
+        self.assertEqual(
+            xmlcheck.folders_for("1.3", folders, {}),
+            [("1.4", False), ("Common", False), ("", False)],
+        )
+
+
+class FilesAsTheGameReadsThem(Base):
+    def test_defs_and_patches_in_utf_16(self):
+        utf16 = '<?xml version="1.0" encoding="utf-16"?>\n<Defs/>\n'.encode("utf-16")
+        self.mod(**{"Mod/Defs/A.xml": utf16, "Docs/notes.xml": utf16})
+        # Outside a mod, only the encoding declared counts.
+        self.assertEqual(
+            self.problems(),
+            [
+                "Docs/notes.xml:1: the encoding is utf-16, not UTF-8 as the game reads it",
+                "Mod/Defs/A.xml:1: the file is in UTF-16, not UTF-8 as the game reads it",
+            ],
+        )
+
+    def test_an_encoding_declared_with_spaces(self):
+        self.mod(
+            **{
+                "Mod/Defs/A.xml": "<?xml version='1.0' encoding = 'ISO-8859-1'?>\n<Defs/>"
+            }
+        )
+        self.assertEqual(
+            self.problems(),
+            [
+                "Mod/Defs/A.xml:1: the encoding is ISO-8859-1, not UTF-8 as the game reads it"
+            ],
+        )
+
+    def test_a_doctype_in_defs_and_patches(self):
+        doctype = '<?xml version="1.0"?>\n<!DOCTYPE Defs>\n<Defs/>\n'
+        self.mod(**{"Mod/Defs/A.xml": doctype, "Mod/About/About.xml": ABOUT.replace("<ModMetaData>", "<!DOCTYPE ModMetaData>\n<ModMetaData>", 1)})  # fmt: skip
+        self.assertEqual(
+            self.problems(),
+            ["Mod/Defs/A.xml:2: the file has a <!DOCTYPE>, which the game refuses in Defs and Patches, so it skips the file"],
+        )  # fmt: skip
+
+    def test_files_the_game_skips(self):
+        self.mod(**{"Mod/Defs/._A.xml": b"\x00\x05\x16\x07\x00\x02Mac OS X"})
+        self.assertEqual(self.problems(), [])
+
+    def test_about_xml_s_name_in_another_case(self):
+        self.mod(**{
+            "Mod/About/About.xml": None,
+            "Mod/About/about.xml": ABOUT.replace("someone.example", "some one"),
+        })  # fmt: skip
+        self.assertEqual(
+            self.problems(),
+            [
+                "Mod/About/about.xml:5: the package ID 'some one' isn't one the game takes: letters, digits and dots, as Author.ModName"
+            ],
+        )  # fmt: skip
+
+    def test_package_ids_with_spaces_around_them(self):
+        about = (
+            ABOUT.replace("<packageId>someone.example</packageId>", "<packageId>\n    someone.example\n  </packageId>")
+            .replace("<packageId>brrainz.harmony</packageId>", "<packageId> brrainz.harmony</packageId>")
+            .replace("<li>brrainz.harmony</li>", "<li>brrainz.harmony </li>")
+        )  # fmt: skip
+        self.mod(**{"Mod/About/About.xml": about})
+        self.assertEqual(
+            self.problems(),
+            [
+                "Mod/About/About.xml:5: the package ID has spaces or line breaks around it, which the game keeps, so it isn't one the game takes",
+                "Mod/About/About.xml:14: 'brrainz.harmony' as a dependency has spaces or line breaks around it, which the game keeps, so it names no mod",
+                "Mod/About/About.xml:20: 'brrainz.harmony' in <loadAfter> has spaces or line breaks around it, which the game keeps, so it names no mod",
+            ],
+        )  # fmt: skip
+
+    def test_a_list_for_a_version_naming_the_mod_itself(self):
+        self.assertEqual(
+            self.about("<description>", "<loadAfterByVersion><v1.7><li>someone.example</li></v1.7></loadAfterByVersion><description>"),
+            ["Mod/About/About.xml:20: <loadAfterByVersion> names this mod itself"],
+        )  # fmt: skip
+
+
 class CommandLine(Base):
     def run_main(self, *args):
         out, err = io.StringIO(), io.StringIO()
@@ -667,14 +917,35 @@ class CommandLine(Base):
 
     def test_a_path_that_isn_t_there_or_is_outside(self):
         self.mod()
-        for given, message in (
-            ("Mdo", "Mdo doesn't exist"),
-            ("..", "is outside"),
+        self.write({"README.md": "x"})
+        for args, message in (
+            (["Mdo"], "Mdo doesn't exist"),
+            ([".."], "is outside"),
+            (["README.md"], "README.md isn't a file the check reads"),
+            (["--version-file", "Nope.csproj"], "Nope.csproj can't be read"),
+            (["--mod", "Nope"], "Nope has no About/About.xml"),
         ):
-            with self.subTest(given):
-                status, out, err = self.run_main(given)
+            with self.subTest(args):
+                status, out, err = self.run_main(*args)
                 self.assertEqual((status, out), (2, ""))
                 self.assertIn(message, err)
+
+    def test_a_translation_without_english_under_each_of_its_files(self):
+        french = (
+            "<LanguageData>\n  <Example.{k}>Texte.</Example.{k}>\n</LanguageData>\n"
+        )
+        self.mod(**{
+            "Mod/Languages/English/Keyed/Example.xml": None,
+            "Mod/Languages/French/Keyed/A.xml": french.format(k="A"),
+            "Mod/Languages/French/Keyed/B.xml": french.format(k="B"),
+        })  # fmt: skip
+        line = "Mod/Languages/French/Keyed/A.xml:2: a French translation with no English to follow\n"
+        for path in (
+            "Mod/Languages/French/Keyed/A.xml",
+            "Mod/Languages/French/Keyed/B.xml",
+        ):
+            with self.subTest(path):
+                self.assertEqual(self.run_main(path)[:2], (1, line))
 
 
 if __name__ == "__main__":

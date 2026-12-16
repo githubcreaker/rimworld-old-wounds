@@ -60,6 +60,18 @@ import xmlcheck
 
 CONFIG = "release.toml"  # the mod's settings, beside this file
 WORKSHOP_ID = "About/PublishedFileId.txt"  # the Workshop item's ID, which the game writes on the first upload
+# Files the game, a mod manager or release.py read by name, which a mod must give in this case: on macOS another
+# case reads as the same file.
+NAMED_FILES = (
+    "About/About.xml",
+    "About/Manifest.xml",
+    "About/ModIcon.png",
+    "About/Preview.png",
+    WORKSHOP_ID,
+    "LoadFolders.xml",
+)
+# The tool's own files, whose copies in the commit checked must be those that run.
+TOOL_FILES = ("release.py", "xmlcheck.py")
 REPORT = "release-report.json"
 INVENTORY = "inventory.txt"
 # The first line of the test runner's outcomes.tsv. RELEASE.md here says what each column holds.
@@ -73,6 +85,13 @@ PLAIN = ("supportedVersions", "forceLoadAfter", "forceLoadBefore")
 VERSIONED = ("modDependencies", "loadAfter", "loadBefore", "incompatibleWith")
 DECLARATIONS = PLAIN + VERSIONED
 VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+# The MSBuild properties that, set to false, leave the DLL's version to something other than <Version>.
+GENERATED_VERSIONS = (
+    "GenerateAssemblyInfo",
+    "GenerateAssemblyVersionAttribute",
+    "GenerateAssemblyFileVersionAttribute",
+    "GenerateAssemblyInformationalVersionAttribute",
+)
 GAME_VERSION = re.compile(r"[0-9]+\.[0-9]+")
 # A name release.py makes a folder or file of, or passes to the test runner: one part of a path, never . or ..
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -80,6 +99,21 @@ WORKSHOP_ITEM = re.compile(r"[1-9][0-9]*")
 # The game reads a Workshop ID as an unsigned 64-bit number, and takes one it can't read, as it does 0, for no item.
 LARGEST_WORKSHOP_ID = 2**64 - 1
 A_WORKSHOP_ID = f"a Steam Workshop item's ID, a number from 1 to {LARGEST_WORKSHOP_ID}"
+
+
+def tag_name_problem(name):
+    """Why git can't take a name for a tag, by its rules for a reference's name, or None. Only letters, digits, ., -,
+    _, / and braces are allowed here, which leaves out the characters git refuses."""
+    if not re.fullmatch(r"[A-Za-z0-9._/{}-]+", name):
+        return "give letters, digits, '.', '-', '_', '/' or braces only"
+    parts = name.split("/")
+    if any(not part for part in parts):
+        return "it starts or ends with /, or has two in a row"
+    if any(part.startswith(".") or part.endswith(".lock") for part in parts):
+        return "a part between slashes starts with . or ends with .lock"
+    if ".." in name or name.endswith("."):
+        return "it holds .. or ends with ."
+    return None
 
 
 def is_workshop_id(text):
@@ -227,6 +261,7 @@ class Tests:
     expansion_skips: dict  # a check skipped as expected without this expansion
     mod_skips: dict  # a check skipped as expected without any of these mods
     without_mod: tuple = ()  # the scenarios that run without the mod itself
+    runner_mods: tuple = ()  # the mods the runner loads itself, as a test harness, by package ID, lower-cased
 
 
 @dataclass(frozen=True)
@@ -404,8 +439,11 @@ def load_config(text, where=CONFIG):
     tag = string(release, "tag", "release.tag", "v{version}")
     if "{version}" not in tag:
         fail("release.tag", "must hold {version}")
-    if not re.fullmatch(r"[A-Za-z0-9._/{}-]+", tag) or ".." in tag:
-        fail("release.tag", f"is {tag!r}, which git can't take as a tag's name")
+    if problem := tag_name_problem(tag.replace("{version}", "1.2.3")):
+        fail(
+            "release.tag",
+            f"is {tag!r}, which git can't take as a tag's name: {problem}",
+        )
     changelog = relative(
         string(release, "changelog", "release.changelog", "CHANGELOG.md"),
         "release.changelog",
@@ -427,12 +465,12 @@ def load_config(text, where=CONFIG):
             string(section, "key_prefix", "translations.key_prefix"),
             tuple(
                 relative(path, "translations.code")
-                for path in strings(section, "code", "translations.code")
+                for path in strings(section, "code", "translations.code", empty=False)
             ),
         )
 
     tests = None
-    if (section := table(top, "tests", "tests", ("runner", "scenarios", "without_mod", "configs", "groups", "skips"), required=False)) is not None:  # fmt: skip
+    if (section := table(top, "tests", "tests", ("runner", "scenarios", "without_mod", "configs", "groups", "skips", "runner_mods"), required=False)) is not None:  # fmt: skip
         configs = table(section, "configs", "tests.configs", None)
         assert configs is not None
         configs = {
@@ -488,10 +526,15 @@ def load_config(text, where=CONFIG):
             if ("expansion" in rule) == ("mods" in rule):
                 fail(name, "must give an expansion or mods, one of the two")
             if "expansion" in rule:
-                expansion_skips[check] = string(rule, "expansion", f"{name}.expansion")
+                expansion = string(rule, "expansion", f"{name}.expansion")
+                known = sorted({e for loaded in configs.values() for e in loaded})
+                if expansion not in known:
+                    fail(f"{name}.expansion", f"is {expansion!r}, which no configuration in tests.configs loads: {', '.join(known) or 'none'}")  # fmt: skip
+                expansion_skips[check] = expansion
             else:
                 mod_skips[check] = tuple(
-                    m.lower() for m in strings(rule, "mods", f"{name}.mods")
+                    m.lower()
+                    for m in strings(rule, "mods", f"{name}.mods", empty=False)
                 )
         tests = Tests(
             command(section, "runner", "tests.runner"),
@@ -501,6 +544,12 @@ def load_config(text, where=CONFIG):
             expansion_skips,
             mod_skips,
             without_mod,
+            tuple(
+                m.lower()
+                for m in strings(
+                    section, "runner_mods", "tests.runner_mods", required=False
+                )
+            ),
         )
 
     return Config(
@@ -582,6 +631,12 @@ def snapshot(repo, dest):
         source, target = Path(repo) / path, dest / path
         if not os.path.lexists(source) or target.exists():
             continue  # deleted, or listed twice as a file in conflict is
+        if source.is_dir() and not source.is_symlink():
+            say(
+                f"Note: {path.rstrip('/')} is a git repository of its own, which a commit would hold none of the files"
+                " of, so the snapshot leaves it out"
+            )
+            continue
         target.parent.mkdir(parents=True, exist_ok=True)
         if source.is_symlink():
             os.symlink(os.readlink(source), target)
@@ -596,7 +651,8 @@ def snapshot(repo, dest):
         "commit.gpgsign=false",
     ]
     git(dest, "-c", "init.defaultBranch=snapshot", "init", "--quiet")
-    git(dest, "add", "--all")
+    # Forced, as a committed file .gitignore matches is still committed: every file copied is the commit's.
+    git(dest, "add", "--all", "--force")
     git(
         dest,
         *who,
@@ -644,10 +700,18 @@ def parse_xml(data):
 
 
 def list_items(element, tag):
-    """A list's items: a dependency's <packageId>, or each <li>'s text."""
+    """A list's items: each <li>'s text, or a dependency's <packageId>, with any <alternativePackageIds>, which the
+    game takes in its place, after "or", as "brrainz.harmony or other.harmony"."""
     if tag == "modDependencies":
         return [
-            (li.findtext("packageId") or "").strip() for li in element.findall("li")
+            " or ".join(
+                [(li.findtext("packageId") or "").strip()]
+                + [
+                    (alt.text or "").strip()
+                    for alt in li.findall("alternativePackageIds/li")
+                ]
+            )
+            for li in element.findall("li")
         ]
     return [(li.text or "").strip() for li in element.findall("li")]
 
@@ -750,11 +814,33 @@ def effective(root, tag, version):
     return declared(root, tag), f"<{tag}>"
 
 
-def metadata_problems(config, files, project, evaluated):
+def loaded_folders(files, version):
+    """The mod's folders the game always loads for a version, by xmlcheck's rules: those its LoadFolders.xml lists,
+    or else the version's folder or the nearest one, Common and the mod's own folder ("")."""
+    entries = {}
+    name = next(
+        (p for p in sorted(files, key=lambda p: p != "LoadFolders.xml") if p.lower() == "loadfolders.xml"),
+        None,
+    )  # fmt: skip
+    if name is not None:
+        try:
+            entries = xmlcheck.load_folder_entries(xmlcheck.parse(files[name][1]))
+        except xmlcheck.Malformed:
+            pass  # the XML check reports it
+    top = {p.split("/")[0] for p in files if "/" in p}
+    return [
+        f
+        for f, conditional in xmlcheck.folders_for(version, top, entries)
+        if not conditional
+    ]
+
+
+def metadata_problems(config, files, evaluated):
     """What release.toml requires of the mod's metadata: its package ID and identifier, the declarations reviewed, a
-    version of three numbers, and, for a mod with code, that version in the Release build MSBuild evaluates. The XML
-    check has the rest, the version the same in About.xml, Manifest.xml and the project among them. Returns the
-    version and the problems."""
+    version of three numbers, and, for a mod with code, a DLL the game loads for each supported version, and the
+    version in the Release build MSBuild evaluates, as {property: value}, or a description of why it couldn't, with
+    nothing else to give the DLL another. The XML check has the rest, the version the same in About.xml, Manifest.xml
+    and the project among them. Returns the version and the problems."""
     problems = []
     version = None
     if "About/About.xml" not in files:
@@ -783,9 +869,15 @@ def metadata_problems(config, files, project, evaluated):
                     )
         if config.build:
             for supported in declared(about, "supportedVersions"):
-                if not any(p.startswith(f"{supported}/Assemblies/") for p in files):
+                folders = loaded_folders(files, supported)
+                if not any(
+                    p.startswith(f"{f}/Assemblies/" if f else "Assemblies/") and p.lower().endswith(".dll")
+                    for f in folders
+                    for p in files
+                ):  # fmt: skip
                     problems.append(
-                        f"About/About.xml supports {supported}, but the mod has no {supported}/Assemblies folder"
+                        f"About/About.xml supports {supported}, but no folder the game loads for it, of"
+                        f" {', '.join(f or '(the top)' for f in folders) or 'none'}, has a DLL in Assemblies"
                     )
     if config.manifest_identifier is not None:
         manifest = parse_xml(files.get("About/Manifest.xml", (None, b""))[1])
@@ -801,27 +893,31 @@ def metadata_problems(config, files, project, evaluated):
             problems.append(
                 f"About/Manifest.xml: the identifier isn't {config.manifest_identifier}"
             )
-    root = parse_xml(project) if project is not None else None
-    if config.build and root is not None:
-        for tag in (
-            "VersionPrefix",
-            "VersionSuffix",
-            "AssemblyVersion",
-            "FileVersion",
-            "InformationalVersion",
-        ):
-            if root.find(f".//{tag}") is not None:
+    if config.build and isinstance(evaluated, dict):
+        # Set by the project, a Directory.Build.props or anything else MSBuild imports, these give the DLL a
+        # version of their own; unset, each comes from <Version>.
+        for name in ("AssemblyVersion", "FileVersion", "InformationalVersion"):
+            if evaluated.get(name):
                 problems.append(
-                    f"{config.build.project}: <{tag}> would make the DLL's version differ from <Version>"
+                    f"{config.build.project}: MSBuild evaluates {name} as {evaluated[name]}, which would give the DLL"
+                    " another version than <Version>; set none"
+                )
+        for name in GENERATED_VERSIONS:
+            if evaluated.get(name, "").lower() == "false":
+                problems.append(
+                    f"{config.build.project}: MSBuild evaluates {name} as false, so the DLL's version wouldn't come"
+                    " from <Version>"
                 )
     if not version or not VERSION.fullmatch(version):
         problems.append(
             f"About/About.xml: the modVersion, {version!r}, isn't three numbers, as 1.2.3"
         )
-    elif config.build and evaluated != version:
-        problems.append(
-            f"{config.build.project}: MSBuild evaluates the Release build's version as {evaluated}, not {version}"
-        )
+    elif config.build:
+        found = evaluated.get("Version") if isinstance(evaluated, dict) else evaluated
+        if found != version:
+            problems.append(
+                f"{config.build.project}: MSBuild evaluates the Release build's version as {found}, not {version}"
+            )
     return version, problems
 
 
@@ -837,25 +933,36 @@ def xml_problems(config, source_dir):
 
 
 def evaluated_version(project, source_dir):
-    """The version MSBuild evaluates for the Release build, from what it prints on stdout alone, as warnings, such as
-    one about its build server, go to stderr; a description in brackets when it can't be had."""
-    # Without its build server, which has nothing to do for one property, and can warn as it starts.
+    """The version properties MSBuild evaluates for the Release build, as {name: value}, from what it prints on
+    stdout alone, as warnings, such as one about its build server, go to stderr; a description in brackets when they
+    can't be had."""
+    # Without its build server, which has nothing to do for a few properties, and can warn as it starts.
     env = dict(os.environ, DOTNET_CLI_USE_MSBUILD_SERVER="0")
+    names = (
+        "Version",
+        "AssemblyVersion",
+        "FileVersion",
+        "InformationalVersion",
+        *GENERATED_VERSIONS,
+    )
     try:
         done = subprocess.run(
-            ["dotnet", "msbuild", project, "-nologo", "-getProperty:Version", "-p:Configuration=Release"],
+            ["dotnet", "msbuild", project, "-nologo", "-p:Configuration=Release", *(f"-getProperty:{n}" for n in names)],
             check=False, cwd=source_dir, env=env, capture_output=True, text=True,
         )  # fmt: skip
     except FileNotFoundError:
         return "(the .NET SDK isn't installed)"
-    lines = done.stdout.strip().splitlines()
     if done.returncode != 0:
         return f"(MSBuild failed, with {done.returncode}: {(done.stdout + done.stderr).strip()})"
     if done.stderr.strip():
         say(f"Note: MSBuild warned, as it read the version:\n{done.stderr.strip()}")
-    if len(lines) != 1:
-        return f"(MSBuild printed {len(lines)} lines, not the version alone: {done.stdout.strip()!r})"
-    return lines[0].strip()
+    try:
+        found = json.loads(done.stdout)["Properties"]
+        if not all(isinstance(found.get(n), str) for n in names):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return f"(MSBuild printed what isn't the properties asked for: {done.stdout.strip()!r})"
+    return {n: found[n] for n in names}
 
 
 def tag_problems(repo, tag, commit, snapshot_mode, must_exist):
@@ -938,6 +1045,20 @@ def file_problems(config, files, originals):
         )
     for path in sorted(set(config.files) - listed):
         problems.append(f"{folder}/{path} is approved but not committed")
+    cased = {}
+    for path in sorted(files):
+        for name in NAMED_FILES:
+            if path.lower() == name.lower() and path != name:
+                problems.append(
+                    f"{folder}/{path} must be named {name}: on macOS the game reads it as that, and release.py"
+                    " doesn't"
+                )
+        key = unicodedata.normalize("NFC", path).casefold()
+        if key in cased:
+            problems.append(
+                f"{folder}/{cased[key]} and {folder}/{path} are the same file on macOS and Windows"
+            )
+        cased.setdefault(key, path)
     for path, (mode, _) in sorted(files.items()):
         if mode != "100644":
             problems.append(
@@ -1042,6 +1163,11 @@ def lint_problems(config, source_dir):
                 f"{args[0]} isn't installed, which {config.where} lints with"
             )
             continue
+        except OSError as e:
+            problems.append(
+                f"{args[0]}, which {config.where} lints with, can't be run: {e.strerror}"
+            )
+            continue
         alerts = [
             line
             for line in done.stdout.splitlines()
@@ -1052,18 +1178,66 @@ def lint_problems(config, source_dir):
     return problems
 
 
+def checkout_problems(config, source, files):
+    """The mod's files must be in the checkout as git stores them: the checks read the checkout, and the download
+    is made of what git stores. A Git filter, as Git LFS's, an eol, text or ident attribute, or core.autocrlf would
+    make them differ."""
+    problems = []
+    for path, (mode, content) in sorted(files.items()):
+        copy = Path(source.dir) / config.folder / path
+        if (
+            mode in ("100644", "100755")
+            and copy.is_file()
+            and not copy.is_symlink()
+            and copy.read_bytes() != content
+        ):
+            problems.append(
+                f"{config.folder}/{path} in the checkout isn't what git stores, as a Git filter (Git LFS's too),"
+                " an eol, text or ident attribute, or core.autocrlf would make it; the download is made of what"
+                " git stores, so give the mod's files none of those"
+            )
+    return problems
+
+
+def tool_problems(source, root):
+    """The tool that runs must be the one the commit has, as a release is checked as committed: release.py and
+    xmlcheck.py beside it, and release.toml, which is already read from the commit."""
+    problems = []
+    for name in TOOL_FILES:
+        relative = (HERE / name).relative_to(root).as_posix()
+        committed = Path(source.dir) / relative
+        if not committed.is_file():
+            problems.append(
+                f"the commit checked has no {relative}, which checks it here"
+            )
+        elif committed.read_bytes() != (HERE / name).read_bytes():
+            problems.append(
+                f"{relative} isn't the one the commit checked has, so the checks would be those of another tool:"
+                " commit it, or check the working tree with --worktree"
+            )
+    return problems
+
+
+def tool_hashes(root):
+    """The SHA-256 of each of the tool's files that ran, by path from the repository's root, for the report."""
+    return {
+        (HERE / name).relative_to(root).as_posix(): sha256((HERE / name).read_bytes())
+        for name in TOOL_FILES
+    }
+
+
 def check_source(config, source, root, need_tag):
     """Every check that needs no build and no game. Returns the version and the problems."""
     problems = xml_problems(config, source.dir)
     files = mod_files(source.dir, source.commit, config.folder)
-    project, evaluated = None, None
+    problems += checkout_problems(config, source, files)
+    evaluated = None
     if config.build:
         path = inside(source.dir, config.build.project)
-        project = path.read_bytes() if path and path.is_file() else None
-        if project is None:
+        if not (path and path.is_file()):
             problems.append(f"there is no {config.build.project}, the build's project")
         evaluated = evaluated_version(config.build.project, source.dir)
-    version, found = metadata_problems(config, files, project, evaluated)
+    version, found = metadata_problems(config, files, evaluated)
     problems += found
     if version and VERSION.fullmatch(version):
         changelog = inside(source.dir, config.changelog)
@@ -1081,6 +1255,13 @@ def check_source(config, source, root, need_tag):
         path = inside(source.dir, original)
         originals[original] = path.read_bytes() if path and path.is_file() else None
     problems += file_problems(config, files, originals)
+    if config.translations is not None:
+        for folder in config.translations.code:
+            path = inside(source.dir, folder)
+            if not (path and path.is_dir() and any(path.rglob("*.cs"))):
+                problems.append(
+                    f"translations.code in {config.where} names {folder}, which isn't a folder of C# code here"
+                )
     problems += language_problems(config, files, code_sources(config, source.dir))
     problems += lint_problems(config, source.dir)
     return version, problems
@@ -1229,7 +1410,14 @@ def zip_problems(data, inventory, top):
                 )
                 continue
             mode = info.external_attr >> 16
-            if info.create_system == 3 and mode and not stat.S_ISREG(mode):
+            if info.create_system != 3:
+                # Only an entry made on Unix gives a mode, which says whether it is a link.
+                problems.append(
+                    f"the ZIP's entry {name} wasn't made on Unix (system {info.create_system}), as release.py makes"
+                    " each, so it can't be told from a link"
+                )
+                continue
+            if not stat.S_ISREG(mode):
                 problems.append(
                     f"the ZIP's entry {name} isn't a plain file (mode {oct(mode)}), as a link would be"
                 )
@@ -1329,17 +1517,20 @@ def game_environment(rimworld, harmony, root):
         )
         build = match.group(1) if match else None
     version_file = rimworld / "Version.txt"
-    game_version = (
-        version_file.read_text(errors="replace").splitlines()[0].strip()
-        if version_file.exists()
-        else None
+    lines = (
+        version_file.read_text(errors="replace").splitlines()
+        if version_file.is_file()
+        else []
     )
+    game_version = (lines[0].strip() or None) if lines else None
     about = harmony / "About/About.xml"
     harmony_version = None
-    if about.exists():
-        harmony_version = (
-            ET.parse(about).getroot().findtext("modVersion") or ""
-        ).strip() or None
+    if about.is_file():
+        harmony_about = parse_xml(about.read_bytes())
+        if harmony_about is not None:
+            harmony_version = (
+                harmony_about.findtext("modVersion") or ""
+            ).strip() or None
     files = {
         "Assembly-CSharp.dll": managed_dir(rimworld) / "Assembly-CSharp.dll",
         "UnityStubs.dll": managed_dir(rimworld) / "UnityStubs.dll",
@@ -1374,11 +1565,14 @@ def expected_skip(tests, name, config, loaded):
     return None
 
 
-def contradictions(tests, group, package_id, config, scenario, checks, mods, why):
+def contradictions(
+    tests, group, package_id, config, scenario, checks, mods, why, others=()
+):
     """What contradicts a launch's PASSED: no check counted, problems given, or other mods loaded than the
-    configuration, the group and the scenario call for."""
+    configuration, the group and the scenario call for. others are the mods it may load besides: the mod's
+    dependencies, by package ID, lower-cased."""
     found = []
-    if not checks.isdigit() or int(checks) == 0:
+    if not re.fullmatch(r"[0-9]+", checks) or int(checks) == 0:
         found.append(f"with {checks or 'no'} checks, not a positive count")
     if why:
         found.append(f"giving problems: {why}")
@@ -1399,13 +1593,23 @@ def contradictions(tests, group, package_id, config, scenario, checks, mods, why
         found.append(
             f"with the expansions {sorted(expansions)} loaded, not {sorted(wanted)}"
         )
+    allowed = {"ludeon.rimworld", package_id.lower(), *tests.runner_mods, *others}
+    allowed |= {m.package_id.lower() for m in group.mods}
+    extra = [
+        m for m in loaded if m not in allowed and not m.startswith("ludeon.rimworld.")
+    ]
+    if extra:
+        found.append(
+            f"with other mods loaded, {', '.join(extra)}, than the group's, the mod's dependencies and"
+            " tests.runner_mods"
+        )
     return found
 
 
-def outcome_problems(tests, group, results, package_id):
+def outcome_problems(tests, group, results, package_id, others=()):
     """What the runner's outcomes.tsv says of a group: one passed run of each of its configurations' scenarios, each
-    consistent with what it should have loaded, and only expected skips. Returns the runs, the skips and the
-    problems."""
+    consistent with what it should have loaded, and only expected skips. others are the mods a launch may load
+    besides its group's and the runner's: the mod's dependencies. Returns the runs, the skips and the problems."""
     problems = []
     runs, skips = [], []
     table = Path(results) / "outcomes.tsv"
@@ -1441,11 +1645,11 @@ def outcome_problems(tests, group, results, package_id):
                 f"{group.name}: {config} {scenario} {outcome}{': ' + why if why else ''}"
             )
         else:
-            for found in contradictions(tests, group, package_id, config, scenario, checks, mods, why):  # fmt: skip
+            for found in contradictions(tests, group, package_id, config, scenario, checks, mods, why, others):  # fmt: skip
                 problems.append(
                     f"{group.name}: {config} {scenario} PASSED, but {found}"
                 )
-        if early and not early.isdigit():
+        if early and not re.fullmatch(r"[0-9]+", early):
             problems.append(
                 f"{group.name}: {config} {scenario}: early_errors is {early!r}, not a count"
             )
@@ -1495,7 +1699,10 @@ def group_mods(group, workshop):
                 f"{group.name}: {mod.name} isn't in {folder}; subscribe to it on the Steam Workshop"
             )
             continue
-        root = ET.parse(about).getroot()
+        root = parse_xml(about.read_bytes())
+        if root is None:
+            problems.append(f"{group.name}: {about} isn't well-formed XML")
+            continue
         package_id = (root.findtext("packageId") or "").strip()
         if package_id.lower() != mod.package_id.lower():
             problems.append(
@@ -1555,7 +1762,7 @@ def prepare_source(args, dest, root):
     changed = git_text(root, "status", "--porcelain")
     if changed:
         say(
-            f"Note: the checkout has changes not committed, which play no part here:\n{changed}"
+            f"Note: the checkout has changes not committed, which the commit's checks leave out:\n{changed}"
         )
     return clone(root, args.commit, dest)
 
@@ -1573,7 +1780,9 @@ def command_check(args):
         say(
             f"Checking {config.package}, {'a snapshot of the working tree' if source.snapshot else source.commit}"
         )
-        version, problems = check_source(config, source, root, need_tag=False)
+        problems = tool_problems(source, root)
+        version, found = check_source(config, source, root, need_tag=False)
+        problems += found
     report_problems(problems)
     say(
         f"{'FAILED' if problems else 'PASSED'}: version {version}, {len(problems)} problem(s)"
@@ -1584,23 +1793,29 @@ def command_check(args):
 def command_qualify(args):
     root = repository_root()
     out = Path(args.out).resolve()
-    if out == root or root in out.parents:
+    # Compared as the same folder on disk, so that one named in another case on macOS is found too.
+    if any(p.exists() and os.path.samefile(p, root) for p in (out, *out.parents)):
         raise Failure(
             f"{out} is inside the repository; give a folder outside it, as the checks read every file there"
+        )
+    if out.exists() and not out.is_dir():
+        raise Failure(
+            f"{out} isn't a folder; give a new folder for everything qualify makes"
         )
     if out.exists() and any(out.iterdir()):
         raise Failure(
             f"{out} isn't empty; give a new folder, so that nothing from an earlier run is taken for this one"
         )
     out.mkdir(parents=True, exist_ok=True)
+    # Made absolute here, as the build and the tests run in the clone, not in the folder release.py runs in.
     rimworld = Path(
         os.environ.get(
             "RIMWORLD_DIR",
             Path.home() / "Library/Application Support/Steam/steamapps/common/RimWorld",
         )
-    )
-    workshop = Path(args.workshop)
-    harmony = Path(os.environ.get("HARMONY_DIR", workshop / "2009463077"))
+    ).resolve()
+    workshop = Path(args.workshop).resolve()
+    harmony = Path(os.environ.get("HARMONY_DIR", workshop / "2009463077")).resolve()
 
     source = prepare_source(args, out / "source", root)
     config = read_config(source.dir, config_path(root))
@@ -1627,6 +1842,7 @@ def command_qualify(args):
         "commit": source.commit,
         "snapshot": source.snapshot,
         "config": config.where,
+        "tool_sha256": tool_hashes(root),
         "environment": game_environment(rimworld, harmony, root),
         "manual_checks": manual_checks,
     }
@@ -1643,6 +1859,8 @@ def command_qualify(args):
             reasons.append(
                 "a snapshot of the working tree, not a commit, was qualified"
             )
+        if args.no_game:
+            reasons.append("--no-game left out the in-game tests")
         if missing:
             reasons.append(f"these test groups didn't run: {', '.join(missing)}")
         report.update(
@@ -1666,7 +1884,9 @@ def command_qualify(args):
         return 0
 
     say("\n=== Checks")
-    version, found = check_source(config, source, root, need_tag=False)
+    found = tool_problems(source, root)
+    version, more = check_source(config, source, root, need_tag=False)
+    found += more
     problems += found
     report_problems(found)
     if problems:
@@ -1748,7 +1968,7 @@ def command_qualify(args):
                         f"{group.name}: the test runner exited with {entry['exit']}"
                     )
                 entry["runs"], entry["skips"], more = outcome_problems(
-                    tests, group, results, config.package_id
+                    tests, group, results, config.package_id, dependencies(config)
                 )
                 found += more
                 for mod in mods:
@@ -1770,6 +1990,24 @@ def command_qualify(args):
     return finish()
 
 
+def dependencies(config):
+    """The mods the mod depends on, by package ID, lower-cased, alternatives too, for any supported version."""
+    lists = [config.declarations.get("modDependencies", [])]
+    lists += [
+        v.get("modDependencies", []) for v in config.declarations_by_version.values()
+    ]
+    return tuple(
+        sorted(
+            {
+                m.lower()
+                for given in lists
+                for entry in given
+                for m in entry.split(" or ")
+            }
+        )
+    )
+
+
 def publishing(config, top):
     """How to publish to the Steam Workshop, by the item release.toml gives."""
     if config.workshop_id is None:
@@ -1784,11 +2022,24 @@ def publishing(config, top):
     )
 
 
+def read_file(path, what):
+    """A file's bytes; fails, saying what the file is, if it can't be read."""
+    try:
+        return Path(path).read_bytes()
+    except OSError as e:
+        raise Failure(f"can't read {what}, {path}: {e.strerror}") from None
+
+
 def command_verify(args):
     root = repository_root()
     path = Path(args.report).resolve()
     out = path.parent
-    report = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        report = json.loads(read_file(path, "the report").decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise Failure(f"{path} isn't a report qualify wrote: {e}") from None
+    if not isinstance(report, dict):
+        raise Failure(f"{path} isn't a report qualify wrote")
     problems = []
     if not report.get("eligible"):
         problems.append(
@@ -1835,11 +2086,26 @@ def command_verify(args):
         problems.append(
             f"the report's download isn't {name}, holding {top}/, with {INVENTORY}"
         )
-    inventory = (out / INVENTORY).read_text(encoding="utf-8")
+    for relative, digest in sorted((report.get("tool_sha256") or {}).items()):
+        try:
+            committed = sha256(git(root, "show", f"{commit}:{relative}"))
+        except Failure:
+            committed = None
+        if committed != digest:
+            problems.append(
+                f"{relative}, as it qualified the candidate, isn't the one at {commit}"
+            )
+    if not report.get("tool_sha256"):
+        problems.append(
+            "the report doesn't record the tool that qualified the candidate"
+        )
+    inventory = read_file(out / INVENTORY, "the inventory").decode(
+        "utf-8", errors="replace"
+    )
     if sha256(inventory.encode()) != package.get("inventory_sha256"):
         problems.append("the inventory isn't the one the report records")
     entries = parse_inventory(inventory)
-    data = (out / name).read_bytes()
+    data = read_file(out / name, "the ZIP")
     if sha256(data) != package.get("zip_sha256"):
         problems.append(
             f"{name} isn't the ZIP the report records: {sha256(data)}, not {package.get('zip_sha256')}"
