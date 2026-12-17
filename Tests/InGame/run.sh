@@ -15,10 +15,17 @@ TIMEOUT=${OW_TEST_TIMEOUT:-300}
 # How long a launch may take to start the test mod before it is stopped as one that never will.
 START_TIMEOUT=${OW_TEST_START_TIMEOUT:-120}
 # Path $1 made absolute, as the build would read a relative path from each project's folder and the game may not run in
-# this one, and without trailing slashes, as the runner matches it against paths that have none.
+# this one, and tidied, as the runner finds Steam's records from the folders' names and matches paths against ones the
+# game gives. An existing folder goes through cd and pwd, which drop ./, ../ and repeated and trailing slashes but keep
+# any link in the path; one that doesn't exist only loses its trailing slashes.
 absolute() {
   local path=$1
   case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+  # One slash first, as pwd would keep two there.
+  path="/${path#"${path%%[!/]*}"}"
+  if [ -d "$path" ] && (cd "$path" 2>/dev/null && pwd); then
+    return
+  fi
   while [ "$path" != / ] && [ "${path%/}" != "$path" ]; do
     path=${path%/}
   done
