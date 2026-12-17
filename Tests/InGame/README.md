@@ -83,11 +83,7 @@ And for Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/fi
 Tests/InGame/run.sh --config core --config all --with-mod "$workshop/3491552121"
 ```
 
-Its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621), by another maker, keeps its package ID, and has the same checks:
-
-```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/3852896621"
-```
+Its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621), by another maker, keeps its package ID, and has the same checks, given with `--with-mod` in place of the original. It passed them in all seven configurations on 2026-12-17, with the same results as the original. The release groups run only the original, as the port makes the game log an error whenever both are subscribed.
 
 And for [Expanded Prosthetics and Organ Engineering - Forked](https://steamcommunity.com/sharedfiles/filedetails/?id=1949064302) (`vat.epoeforked`), which adds prostheses, organs and synthetic tissue that mends scars, and supports Elite Bionics Framework, which the tests load with it. It has no 1.7 folder, and the game loads its 1.6 one on 1.7:
 
@@ -203,7 +199,7 @@ The run keeps the list as `mods.tsv` in `results` in the work folder, so the res
 | `steam_version` | Steam's ID for that version: the game's build ID, or the item's content manifest ID. |
 | `sha256` | The SHA-256 of the game's `Assembly-CSharp.dll`, or of the mod's files, as above. Empty when a mod isn't installed. |
 
-`tested-mods.tsv` has the same first six fields, the game's line first, then the mods' in the order of their package IDs, case ignored, and sources. Each Workshop item has a line of its own, even where two share a package ID, as Who shot my leg off? and its port do.
+`tested-mods.tsv` has the same first six fields, the game's line first, then the mods' in the order of their package IDs, case ignored, and sources. Each Workshop item has a line of its own, even where two share a package ID, as Who shot my leg off? and its port would.
 
 To check without running anything, as after Steam has updated mods:
 

@@ -192,14 +192,6 @@ mods = [
     { workshop_id = "3491552121", package_id = "Tixiv.WhoShotMyLegOff", name = "Who shot my leg off?" },
 ]
 
-# Its 1.7 port, by another maker, which keeps its package ID.
-[[tests.groups]]
-name = "who-shot-port"
-configs = ["core", "all"]
-mods = [
-    { workshop_id = "3852896621", package_id = "Tixiv.WhoShotMyLegOff", name = "Who shot my leg off? (Updated for 1.7)" },
-]
-
 [[tests.groups]]
 name = "epoe-ebf"
 configs = ["core", "all"]
