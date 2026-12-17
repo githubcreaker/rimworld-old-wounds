@@ -14,9 +14,18 @@ WORK=${OW_TEST_DIR:-"${TMPDIR:-/tmp}/oldwounds-ingame-tests"}
 TIMEOUT=${OW_TEST_TIMEOUT:-300}
 # How long a launch may take to start the test mod before it is stopped as one that never will.
 START_TIMEOUT=${OW_TEST_START_TIMEOUT:-120}
-# Absolute: the build would read a relative path from each project's folder, and the game may not run in this one.
-case "$RIMWORLD_DIR" in /*) ;; *) RIMWORLD_DIR="$PWD/$RIMWORLD_DIR" ;; esac
-case "$LOG_DIR" in /*) ;; *) LOG_DIR="$PWD/$LOG_DIR" ;; esac
+# Path $1 made absolute, as the build would read a relative path from each project's folder and the game may not run in
+# this one, and without trailing slashes, as the runner matches it against paths that have none.
+absolute() {
+  local path=$1
+  case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+  while [ "$path" != / ] && [ "${path%/}" != "$path" ]; do
+    path=${path%/}
+  done
+  printf '%s' "$path"
+}
+RIMWORLD_DIR=$(absolute "$RIMWORLD_DIR")
+LOG_DIR=$(absolute "$LOG_DIR")
 # Steam's records of the game and of the Workshop items, and the Workshop's folder of RimWorld's items, in the Steam
 # library that holds the game, or in Steam's own folder for a game installed elsewhere.
 GAME_ACF=
@@ -28,10 +37,9 @@ case "$RIMWORLD_DIR" in
   *) STEAMAPPS="$HOME/Library/Application Support/Steam/steamapps" ;;
 esac
 WORKSHOP_DIR=${WORKSHOP_DIR:-"$STEAMAPPS/workshop/content/294100"}
-case "$WORKSHOP_DIR" in /*) ;; *) WORKSHOP_DIR="$PWD/$WORKSHOP_DIR" ;; esac
+WORKSHOP_DIR=$(absolute "$WORKSHOP_DIR")
 WORKSHOP_ACF="${WORKSHOP_DIR%/content/294100}/appworkshop_294100.acf"
-HARMONY_DIR=${HARMONY_DIR:-"$WORKSHOP_DIR/2009463077"}
-case "$HARMONY_DIR" in /*) ;; *) HARMONY_DIR="$PWD/$HARMONY_DIR" ;; esac
+HARMONY_DIR=$(absolute "${HARMONY_DIR:-"$WORKSHOP_DIR/2009463077"}")
 
 # From 1.7.5031 the game keeps its Data folder and the local Mods folder inside RimWorld.app, as 1.6 did.
 APP="$RIMWORLD_DIR/RimWorld.app"
@@ -383,14 +391,17 @@ steam_item() {
     echo "- - -"
     return
   fi
+  # A block's name is alone on its line, before a line with its "{"; a key shares its line with its value. Only the keys
+  # directly in the item's own block count, in each of the record's two sections, whatever else a block may hold.
   awk -F '"' -v id="$1" '
-    NF == 3 && $2 == "WorkshopItemsInstalled" { section = "installed" }
-    NF == 3 && $2 == "WorkshopItemDetails" { section = "details" }
-    NF == 3 && $2 == id { item = section; next }
-    /^[ \t]*}/ { item = "" }
-    item == "installed" && $2 == "manifest" { manifest = $4 }
-    item == "installed" && $2 == "timeupdated" { published = $4 }
-    item == "details" && $2 == "latest_manifest" { latest = $4 }
+    NF == 3 { name = $2; next }
+    /^[ \t]*{/ { path[++depth] = name; name = ""; next }
+    /^[ \t]*}/ { if (depth > 0) depth--; next }
+    NF == 5 && depth == 3 && path[1] == "AppWorkshop" && path[3] == id {
+      if (path[2] == "WorkshopItemsInstalled" && $2 == "manifest") manifest = $4
+      if (path[2] == "WorkshopItemsInstalled" && $2 == "timeupdated") published = $4
+      if (path[2] == "WorkshopItemDetails" && $2 == "latest_manifest") latest = $4
+    }
     END {
       print (manifest == "" ? "-" : manifest), (published == "" ? "-" : published), (latest == "" ? "-" : latest)
     }' "$WORKSHOP_ACF"
@@ -467,7 +478,8 @@ mod_status() {
     status="new: not in $TESTED_MODS_NAME"
   elif [ "$sum" = "$(field 6 "$tested")" ] && { [ "$id" != "$GAME_ID" ] || [ "$(field 5 "$line")" = "$(field 5 "$tested")" ]; }; then
     status="as tested"
-    if [ "$(field 5 "$line")" != "$(field 5 "$tested")" ]; then
+    # Only when Steam's record gives a manifest ID now and gave one then: one missing tells nothing.
+    if [ -n "$(field 5 "$line")" ] && [ -n "$(field 5 "$tested")" ] && [ "$(field 5 "$line")" != "$(field 5 "$tested")" ]; then
       status="as tested (Steam republished it with the same files)"
     fi
   else
@@ -510,7 +522,11 @@ for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
 done
 if [ "$check_mods" = 1 ] && [ ${#extra_dirs[@]} -eq 0 ]; then
   group_mods=$(python3 -I -c '
-import sys, tomllib
+import sys
+if sys.version_info < (3, 11):
+    sys.exit("run.sh: --check-mods needs Python 3.11 or later to read the release groups, and python3 is "
+             + sys.version.split()[0] + "; give it the mods with --with-mod instead")
+import tomllib
 with open(sys.argv[1], "rb") as f:
     groups = tomllib.load(f).get("tests", {}).get("groups", [])
 for group in groups:
@@ -739,8 +755,8 @@ copy_mod() {
 }
 
 # The mods whose copy in Mods doesn't have the files the run's list gave them, as when Steam updated one after the list
-# was made, separated by commas: the launches loaded another version than mods.tsv lists, so --record-mods leaves them
-# out.
+# was made, and the game if it changed during the run, separated by commas: the launches loaded another version than
+# mods.tsv lists, so --record-mods leaves them out.
 changed_in_run=
 # Checks the copy in folder $2 of mod $1 against the run's list, and warns at once when it differs.
 check_copy() {
@@ -749,6 +765,16 @@ check_copy() {
   if [ "$(folder_sum "$2")" != "$listed" ]; then
     echo "WARNING: $1 changed after the run listed it, as when Steam updates it: its copy in Mods isn't the version mods.tsv lists"
     changed_in_run="${changed_in_run:+$changed_in_run, }$1"
+  fi
+}
+# The game runs from its own folder, not from a copy, so Steam could update it between two launches. Checks its version,
+# build and Assembly-CSharp.dll against the run's list once the launches are done, and warns when they differ.
+check_game() {
+  local listed
+  listed=$(awk -F '\t' -v id="$GAME_ID" 'tolower($1) == id { print; exit }' <<<"$mod_list")
+  if [ "$(field 3,5,6 "$(game_line)")" != "$(field 3,5,6 "$listed")" ]; then
+    echo "WARNING: $GAME_ID changed during the run, as when Steam updates it: not every launch ran the version mods.tsv lists"
+    changed_in_run="${changed_in_run:+$changed_in_run, }$GAME_ID"
   fi
 }
 
@@ -1373,6 +1399,7 @@ record_tested_mods() {
     echo "  At another version than before: ${updated#, }."
   fi
 }
+check_game
 if [ "$record_mods" = 1 ]; then
   if [ "$failed" = 0 ]; then
     record_tested_mods || failed=1

@@ -4,7 +4,7 @@ These tests run the mod in RimWorld 1.7 itself, in seven expansion configuration
 
 ## Running them
 
-Requirements: macOS, RimWorld 1.7.5031 or later from Steam in its default place (or set `RIMWORLD_DIR`), Harmony from the Steam Workshop (or set `HARMONY_DIR` to its folder), the .NET 10 SDK or a later one, and `timeout`, which recent macOS has. RimWorld must not be running.
+Requirements: macOS, RimWorld 1.7.5031 or later from Steam in its default place (or set `RIMWORLD_DIR`), Harmony from the Steam Workshop (or set `HARMONY_DIR` to its folder), the .NET 10 SDK or a later one, and `timeout`, which recent macOS has. `--check-mods` without `--with-mod` also needs Python 3.11 or later. RimWorld must not be running.
 
 From the repository root:
 
@@ -170,6 +170,7 @@ These are warnings, which the summary repeats, and never failures: the run goes 
 - One that isn't installed, which only `--check-mods` can list.
 - One that Steam has a newer version of but hasn't downloaded yet. Steam downloads updates only while the game isn't running.
 - A mod whose copy in `Mods` isn't the version the list gives, as when Steam updates it after the run lists it.
+- A game that changed during the run. The game runs from its own folder, so Steam could update it between two launches; the script checks it again once the launches are done.
 
 A mod whose folder isn't directly in the Workshop's folder, `WORKSHOP_DIR`, as a `--with-mod` mod of your own, is listed but not compared. A link to a Workshop item's folder counts as that item.
 
@@ -192,9 +193,9 @@ To check without running anything, as after Steam has updated mods:
 Tests/InGame/run.sh --check-mods
 ```
 
-It lists the game, Harmony and every mod the release groups in [`Tests/Release/release.toml`](../Release/release.toml) load, so that one command shows what Steam has changed for any group. With `--with-mod`, it lists the game, Harmony and those mods instead. It changes nothing and takes no lock, so it can run at any time, even during a run. It exits with 0 when each is the version last tested, with 1 if not, and with 2 for a wrong option.
+It lists the game, Harmony and every mod the release groups in [`Tests/Release/release.toml`](../Release/release.toml) load, so that one command shows what Steam has changed for any group. It reads them with Python, which must be 3.11 or later. With `--with-mod`, it lists the game, Harmony and those mods instead. It changes nothing and takes no lock, so it can run at any time, even during a run. It exits with 0 when each is the version last tested, with 1 if not, and with 2 for a wrong option.
 
-Once a run has passed, it can record the versions it tested: give it `--record-mods`. That writes the game's line, and the line of each mod from Steam that a launch which passed loaded, into `tested-mods.tsv`, in place of their earlier lines, and prints which lines are new there or at another version. A mod that changed during the run isn't recorded, and a run that didn't pass records nothing. The lines of the mods the run didn't load stay, as each release group tests its own mods. So to record the versions for every group, as before a release when the game or Harmony has changed, run each group by hand, with its configurations and its mods in the order its `[[tests.groups]]` entry in `release.toml` gives them, as `qualify` runs it. The `baseline` group is a plain run with all seven configurations, and the `alpha-animals` group, for example:
+Once a run has passed, it can record the versions it tested: give it `--record-mods`. That writes the game's line, and the line of each mod from Steam that a launch which passed loaded, into `tested-mods.tsv`, in place of their earlier lines, and prints which lines are new there or at another version. A mod or a game that changed during the run isn't recorded, and a run that didn't pass records nothing. The lines of the mods the run didn't load stay, as each release group tests its own mods. So to record the versions for every group, as before a release when the game or Harmony has changed, run each group by hand, with its configurations and its mods in the order its `[[tests.groups]]` entry in `release.toml` gives them, as `qualify` runs it. The `baseline` group is a plain run with all seven configurations, and the `alpha-animals` group, for example:
 
 ```bash
 workshop="$HOME/Library/Application Support/Steam/steamapps/workshop/content/294100"
