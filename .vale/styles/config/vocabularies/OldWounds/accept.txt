@@ -5,6 +5,7 @@
 [Dd]ecompil(e|ed|es|ing|ation)
 [Dd]ef(s|'s)?
 [Dd]espawn(s|ed)?
+[Ff]leshbeast(s|'s)?
 [Gg]ameplay
 [Hh]ediffs?
 [Hh]umanlikes?

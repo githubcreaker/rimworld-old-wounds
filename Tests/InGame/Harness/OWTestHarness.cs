@@ -1620,16 +1620,18 @@ namespace OWTest
 
         /// <summary>
         /// Alpha Animals: many animals, with bodies of their own, and attacks of their own. One of each body takes a cut from
-        /// Zed and a shot from Vex: the wounds are theirs, and the parts under a lost part record nothing. An animal of the
-        /// mod's attacks Kip as a wild animal, one of the colony's own and a bonded pet, each naming it as the game does. And
+        /// Zed and a shot from Vex: the wounds are theirs, and the parts under a lost part record nothing. The weakest of its
+        /// animals that fight in melee attacks Kip as a wild animal, one of the colony's own and a bonded pet, a Kip unhurt
+        /// each time, each naming it as the game does. And
         /// each of its kinds of damage, dealt by one of its animals, names the animal on every wound it leaves on Kip; those
         /// that deal more to an insect or a mechanoid do so on one, and the log shows what that leaves.
         /// </summary>
         private void AlphaAnimalsChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle)
         {
             bool Ours(Def def) => string.Equals(def?.modContentPack?.PackageId, AlphaAnimalsId, StringComparison.OrdinalIgnoreCase);
-            List<PawnKindDef> kinds = DefDatabase<PawnKindDef>.AllDefs.Where(k => Ours(k) && k.RaceProps != null && k.RaceProps.Animal
-                && k.race.thingClass == typeof(Pawn)).OrderBy(k => k.defName, StringComparer.Ordinal).ToList();
+            // Its animals of every class of pawn, its own classes too, as the mature fleshbeast that swallows whole.
+            List<PawnKindDef> kinds = DefDatabase<PawnKindDef>.AllDefs.Where(k => Ours(k) && k.RaceProps != null && k.RaceProps.Animal)
+                .OrderBy(k => k.defName, StringComparer.Ordinal).ToList();
             if (!Check(kinds.Count > 0, "Alpha Animals has animals", "none"))
             {
                 return;
@@ -1678,18 +1680,20 @@ namespace OWTest
                     + " and the parts under a part shot off record nothing", string.Join(" / ", wrong));
                 Log.Message(P + "NOTE Alpha Animals' bodies: " + string.Join(" / ", bodies));
 
-                // Attacks, as a wild animal, one of the colony's and a bonded pet.
-                Pawn kip = MakeColonist("Kip", map);
-                PawnKindDef biter = kinds.FirstOrDefault(k => k.canMeleeAttack && !k.race.tools.NullOrEmpty() && k.RaceProps.baseBodySize >= 0.5f) ?? kinds[0];
-                Pawn wild = Make(biter, null, kip.Position);
-                Pawn tame = Make(biter, Faction.OfPlayer, kip.Position);
+                // Attacks, as a wild animal, one of the colony's and a bonded pet, each on a Kip of its own, unhurt. The attacker
+                // is the weakest of the animals that fight in melee whose pawns are the game's own class, then the first by name,
+                // as one of the strongest can kill Kip.
+                PawnKindDef biter = kinds.Where(k => k.race.thingClass == typeof(Pawn) && k.canMeleeAttack && !k.race.tools.NullOrEmpty()
+                        && k.RaceProps.baseBodySize >= 0.5f)
+                    .OrderBy(k => k.combatPower).ThenBy(k => k.defName, StringComparer.Ordinal).FirstOrDefault() ?? kinds[0];
+                Pawn wild = Make(biter, null, map.Center);
+                Pawn tame = Make(biter, Faction.OfPlayer, map.Center);
                 if (tame.Name == null)
                 {
                     tame.GenerateNecessaryName();
                 }
-                Pawn pet = Make(biter, Faction.OfPlayer, kip.Position);
+                Pawn pet = Make(biter, Faction.OfPlayer, map.Center);
                 pet.Name = new NameSingle("Grit");
-                kip.relations.AddDirectRelation(PawnRelationDefOf.Bond, pet);
                 foreach ((Pawn beast, string what, bool named, string attacker) in new[]
                 {
                     (wild, "a wild " + wild.KindLabel, false, (string)null),
@@ -1697,9 +1701,14 @@ namespace OWTest
                     (pet, "Kip's bonded " + pet.KindLabel + ", Grit", true, "Grit"),
                 })
                 {
-                    List<Hediff> hits = AnimalAttack(beast, kip);
+                    Pawn bitten = MakeColonist("Kip", map);
+                    if (beast == pet)
+                    {
+                        bitten.relations.AddDirectRelation(PawnRelationDefOf.Bond, pet);
+                    }
+                    List<Hediff> hits = AnimalAttack(beast, bitten, map);
                     Hediff hit = hits.FirstOrDefault();
-                    string tip = hit != null ? Tip(hit, kip) : "";
+                    string tip = hit != null ? Tip(hit, bitten) : "";
                     Check(hit != null && Cause(hit) is WoundCause c && c.Evidence == Evidence.Observed && c.AttackerNamed == named
                         && (attacker != null ? c.Attacker == attacker : c.Attacker.Contains(wild.KindLabel)) && CountOf(tip, "Cause:") == 1,
                         what + " attacks Kip, and the wound records it as the game names it", hit != null ? string.Join("; ", hits.Select(Describe)) + "\n" + tip : "no wound");
@@ -1707,6 +1716,7 @@ namespace OWTest
 
                 // Each of its kinds of damage, dealt on Kip's torso and carried on as a hit's, by an animal of the mod that attacks
                 // with it, as some need theirs, and otherwise by the wild one; and its extra damage against insects and mechanoids.
+                Pawn kip = MakeColonist("Kip", map);
                 Dictionary<DamageDef, PawnKindDef> dealers = new Dictionary<DamageDef, PawnKindDef>();
                 foreach (PawnKindDef kind in kinds)
                 {
@@ -1768,19 +1778,22 @@ namespace OWTest
             }
         }
 
-        /// <summary>The animal's melee attack on the target, from beside it, as a surprise, which always lands; the new wounds.</summary>
-        private static List<Hediff> AnimalAttack(Pawn beast, Pawn target)
+        /// <summary>
+        /// The animal's melee attack on the target, on map, from beside it, as a surprise, which always lands; the new
+        /// wounds. The map is given, as a target the attack kills is on none.
+        /// </summary>
+        private static List<Hediff> AnimalAttack(Pawn beast, Pawn target, Map map)
         {
-            IntVec3 beside = GenAdj.CellsAdjacent8Way(target).FirstOrDefault(c => c.Standable(target.Map) && c.GetFirstPawn(target.Map) == null);
+            IntVec3 beside = GenAdj.CellsAdjacent8Way(target).FirstOrDefault(c => c.Standable(map) && c.GetFirstPawn(map) == null);
             beast.Position = beside;
             beast.Notify_Teleported();
             List<Hediff> before = target.health.hediffSet.hediffs.ToList();
-            for (int i = 0; i < 10 && target.health.hediffSet.hediffs.All(h => before.Contains(h) || !OldWounds.Capture.Eligible(h)); i++)
+            for (int i = 0; i < 10 && !target.Dead && target.health.hediffSet.hediffs.All(h => before.Contains(h) || !OldWounds.Capture.Eligible(h)); i++)
             {
                 beast.stances.SetStance(new Stance_Mobile());
                 beast.meleeVerbs.TryMeleeAttack(target, null, surpriseAttack: true);
             }
-            PutOutFires(target.Map);
+            PutOutFires(map);
             return target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
         }
 
@@ -1792,7 +1805,10 @@ namespace OWTest
         {
             DamageDef damage = DefDatabase<DamageDef>.GetNamedSilentFail(damageName);
             PawnKindDef kind = kindNames.Select(k => DefDatabase<PawnKindDef>.GetNamedSilentFail(k)).FirstOrDefault(k => k != null);
-            if (damage == null || kind == null)
+            // An update of the mod that renames its damage fails here, rather than leaving the check out.
+            if (!Check(damage != null && kind != null, "Alpha Animals' " + damageName + " is loaded, and a " + string.Join(" or a ", kindNames)
+                + " to deal it on", (damage == null ? "no " + damageName : "") + (damage == null && kind == null ? ", " : "")
+                + (kind == null ? "none of " + string.Join(", ", kindNames) : "")))
             {
                 return;
             }

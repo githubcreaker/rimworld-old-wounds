@@ -19,7 +19,10 @@ vanillaexpanded.vpsycastse	VPE_Regenerating	Verse.Hediff_Injury	sentence	wound	-
 vanillaexpanded.vpsycastse	VPE_Rot	Verse.Hediff_Injury	recorded	wound	-
 
 # Alpha Animals, reviewed for its 1.7 folder as of 2026-12-16: its own lasting burn. Its other damage gives the game's
-# injuries, or Vanilla Expanded Framework's acid burn.
+# injuries, or Vanilla Expanded Framework's acid burn. With Vanilla Psycasts Expanded, reviewed as of 2026-12-17, it
+# adds the malevolent eye of its ocular psycast: an infection, which shows on the body as a wound does but, like the
+# game's own wound infection, has no one who dealt it, so it gets no cause.
+sarg.alphaanimals	AA_MalevolentEye	Verse.HediffWithComps	sentence	wound	vanillaexpanded.vpsycastse|vanillaexpanded.vpsycastse_steam
 sarg.alphaanimals	AA_PermanentBurn	Verse.Hediff_Injury	recorded	wound	-
 
 # Expanded Prosthetics and Organ Engineering - Forked, reviewed for the 1.6 folder it loads on 1.7 as of 2026-12-16:
