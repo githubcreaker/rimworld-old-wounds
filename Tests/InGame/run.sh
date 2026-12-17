@@ -359,8 +359,9 @@ done
 #   steam_version  the game's build ID, or the item's content manifest ID
 #   sha256         of the game's Assembly-CSharp.dll, or of the mod's files (folder_sum)
 # A mod that isn't installed has only the first two. TESTED_MODS has the same header and fields, the game's line first,
-# then the mods' in the order of their package IDs, case ignored. A mod's line there is found by its package ID, case
-# ignored.
+# then the mods' in the order of their package IDs, case ignored, and sources. A mod's line there is found by its package
+# ID, case ignored, and its source: two Workshop items can share a package ID, as a mod and another maker's port of it
+# do, and each has a line of its own.
 TESTED_MODS_NAME=Tests/InGame/tested-mods.tsv
 TESTED_MODS="$ROOT/$TESTED_MODS_NAME"
 MOD_HEADER=$'package_id\tsource\tversion\tupdated\tsteam_version\tsha256'
@@ -460,10 +461,10 @@ mod_line() {
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$origin" "$version" "$updated" "$steam" "$sum" "$pending"
 }
 
-# TESTED_MODS's line for package ID $1; nothing when it has none.
+# TESTED_MODS's line for package ID $1 from source $2; nothing when it has none.
 tested_line() {
   if [ -f "$TESTED_MODS" ]; then
-    awk -F '\t' -v id="$(lower "$1")" 'NR > 1 && tolower($1) == id { print; exit }' "$TESTED_MODS"
+    awk -F '\t' -v id="$(lower "$1")" -v source="$2" 'NR > 1 && tolower($1) == id && $2 == source { print; exit }' "$TESTED_MODS"
   fi
 }
 
@@ -472,7 +473,7 @@ mod_status() {
   local line=$1 id sum tested status details="" was now when="published on Steam"
   id=$(lower "$(field 1 "$line")")
   sum=$(field 6 "$line")
-  tested=$(tested_line "$id")
+  tested=$(tested_line "$id" "$(field 2 "$line")")
   case "$(field 2 "$line")" in
     "folder "*)
       echo "not compared, as it isn't from Steam"
@@ -546,7 +547,8 @@ for group in groups:
     fi
   done <<<"$group_mods"
 fi
-mod_entries=$(printf '%s\n' "$mod_entries" | awk -F '\t' '!seen[tolower($1)]++' | by_first_field)
+# Once each, by package ID and folder: two groups can test two Workshop items with one package ID.
+mod_entries=$(printf '%s\n' "$mod_entries" | awk -F '\t' '!seen[tolower($1) "\t" $2]++' | by_first_field)
 
 # The list, as installed now: the game, then the mods in the order of their package IDs, each line with its status as
 # a seventh field. mods_differ names those that call for a warning.
@@ -1239,12 +1241,28 @@ for config in "${configs[@]}"; do
     LC_ALL=C grep -a -E '\[OWTEST\] ((PASS|FAIL|SKIP) |NOTE coverage|coverage: )' "$log_copy" | sed -E 's/^.*\[OWTEST\] /  /' || true
     # Error records, each starting with a line like "2026-12-11 02:15:14.231 ERROR [Verse] ...". Errors the engine logs
     # before the game logs its command line are reported but don't fail the run, as in Less Rebuff's tests. In a launch
-    # the script stopped, those the game logged as it was stopped are left out.
-    read -r errors early_errors < <(LC_ALL=C awk -v upto="${stopped_at:-0}" '
+    # the script stopped, those the game logged as it was stopped are left out. Nor does the game's error for two mods
+    # with one package ID when the two folders it names, on the next two lines, are both Workshop items, as when a mod
+    # and another maker's port of it are both subscribed: the game then loads neither of them, and the run loads its
+    # own copy in Mods, which the active mods' check confirms.
+    read -r errors early_errors workshop_dupes < <(LC_ALL=C awk -v upto="${stopped_at:-0}" -v ws="$WORKSHOP_DIR/" '
       upto > 0 && NR > upto { exit }
       /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ +INFO \[Verse\] Command line arguments:/ { started = 1 }
-      /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ +(ERROR|FATAL|CRITICAL) \[/ { if (started) after++; else before++ }
-      END { if (!started) { after += before; before = 0 } print after + 0, before + 0 }' "$log_copy")
+      /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] [0-9:.]+ +(ERROR|FATAL|CRITICAL) \[/ {
+        if (started) after++; else before++
+        dup = index($0, "] Tried loading mod with the same packageId multiple times: ") > 0
+        dupn = 0; dupws = 0; dupafter = started
+        next
+      }
+      dup {
+        dupn++
+        if (index($0, ws) == 1) dupws++
+        if (dupn == 2) {
+          if (dupws == 2) { if (dupafter) after--; else before--; workshop++ }
+          dup = 0
+        }
+      }
+      END { if (!started) { after += before; before = 0 } print after + 0, before + 0, workshop + 0 }' "$log_copy")
     result=$(LC_ALL=C grep -a -o -E '\[OWTEST\] RESULT .*' "$log_copy" | tail -n 1 || true)
 
     problems=()
@@ -1302,6 +1320,9 @@ for config in "${configs[@]}"; do
     fi
     if [ "$early_errors" != 0 ]; then
       echo "note: $early_errors error record(s) from the engine before the game started, not counted"
+    fi
+    if [ "$workshop_dupes" != 0 ]; then
+      echo "note: $workshop_dupes error record(s) for two subscribed Workshop items with one package ID, which the run doesn't load, not counted"
     fi
     if [ ${#problems[@]} -gt 0 ] && [ -n "$parent" ]; then
       case "$outcomes" in
@@ -1364,7 +1385,7 @@ fi
 # unless it changed during the run, in place of their earlier lines. The lines of the mods this run didn't load stay,
 # as each release group tests other mods. The file is written whole, then moved into place.
 record_tested_mods() {
-  local line id lid tested new="" recorded="" added="" updated=""
+  local line id lid tested new="" recorded="" keys="|" added="" updated=""
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     id=$(field 1 "$line")
@@ -1377,7 +1398,9 @@ record_tested_mods() {
     fi
     new="$new$(field 1-6 "$line")"$'\n'
     recorded="$recorded, $id"
-    tested=$(tested_line "$id")
+    # Package ID and source, which together pick a line: the line of another item with this package ID stays.
+    keys="$keys$lid:$(field 2 "$line")|"
+    tested=$(tested_line "$id" "$(field 2 "$line")")
     if [ -z "$tested" ]; then
       added="$added, $id"
     elif [ "$(field 1-6 "$tested")" != "$(field 1-6 "$line")" ]; then
@@ -1389,9 +1412,9 @@ record_tested_mods() {
     {
       printf '%s' "$new"
       if [ -f "$TESTED_MODS" ]; then
-        awk -F '\t' -v ids="$(lower "$recorded")," 'NR > 1 && index(ids, ", " tolower($1) ",") == 0' "$TESTED_MODS"
+        awk -F '\t' -v keys="$keys" 'NR > 1 && index(keys, "|" tolower($1) ":" $2 "|") == 0' "$TESTED_MODS"
       fi
-    } | awk -F '\t' -v game="$GAME_ID" '{ print (tolower($1) == game ? "0" : "1" tolower($1)) "\t" $0 }' |
+    } | awk -F '\t' -v game="$GAME_ID" '{ print (tolower($1) == game ? "0" : "1" tolower($1) " " $2) "\t" $0 }' |
       LC_ALL=C sort -t $'\t' -k 1,1 | cut -f 2-
   } >"$TESTED_MODS.new" || ! mv "$TESTED_MODS.new" "$TESTED_MODS"; then
     rm -f "$TESTED_MODS.new"

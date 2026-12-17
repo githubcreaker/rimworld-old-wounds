@@ -384,8 +384,9 @@ tests until the list is reviewed.
 1. **Tooltip.** A `Hediff.GetTooltip` postfix adds what vanilla doesn't
    show, in vanilla's gray, with names and the time since in vanilla's
    colors for them, as vanilla's own cause line has them. If vanilla's
-   "Cause:" line is present (live log entry), it adds only the date, age and
-   place: the sentence already names the attacker. If the entry has expired
+   "Cause:" line is present (live log entry, or as another mod makes it show:
+   4.8), it adds only the date, age and place: the sentence already names the
+   attacker. If the entry has expired
    but the injury still has vanilla's sentence (`combatLogText`), the mod
    shows that sentence as the cause. Otherwise it shows the saved cause,
    once:
@@ -736,13 +737,21 @@ vanilla's fields at draw time:
   does taking out the one put in its place. None of its conditions is a
   wound, as the reviewed list says, and it replaces eight of the game's
   prostheses with its own, which the check of the game's conditions logs.
-- Not built yet (phase 3): coexistence with "Who shot my leg off?"
-  (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
-  says how long ago twice while the battle log has the fight, and gives the
-  game's sentence twice once it has dropped it, so the README asks players to
-  use one of the two. The plan: keep capturing, but drop the mod's own cause
-  and elapsed lines where that mod shows them. Its 1.7 port (Workshop
-  3852896621) is untested.
+- **"Who shot my leg off?"** (`packageId` `Tixiv.WhoShotMyLegOff`), and its
+  1.7 port (Workshop 3852896621), which keeps that package ID. As their
+  Workshop pages say, they
+  show the game's cause line on a wound once the battle log has dropped the
+  fight, and add how long ago to it. Old Wounds asks what the game's cause
+  line shows through `HealthCardUtility.GetCombatLogInfo`, as
+  `Hediff.GetTooltip` does, rather than reading the wound's fields, so that
+  any mod's change there is counted and the sentence isn't given twice. With
+  that mod loaded, where the line holds more than the sentence, Old Wounds
+  leaves out its own time since: the date, age and place stay, and a wound
+  from before the mod has no "On record for". The settings page says so in a
+  red box at the top, and the log once as the game starts, in developer mode
+  or not. A condition that can be hidden then shows the game's sentence
+  through that mod, which Old Wounds alone leaves out (4.6, item 6). The
+  in-game tests check this with each of the two loaded.
 - **Cost**, measured with `Tests/InGame/run.sh --perf` (the tests'
   [README](Tests/InGame/README.md#the-benchmark) has the method and the
   figures, from three runs on 2026-12-14, each of its own build; the memory
@@ -778,7 +787,7 @@ vanilla's fields at draw time:
 2. **More attribution:** rituals, refugees and quests, disease inference,
    Anomaly entities. Duplicated pawns are built (4.3).
 3. **Extras:** settings (the time line's are built: section 4.5),
-   translations, coexistence with "Who shot my leg off?".
+   translations, coexistence with "Who shot my leg off?" (built: 4.8).
 
 ## 6. Testing
 
@@ -914,7 +923,8 @@ Departures from the proposal above, each now described where it applies:
 - A wound added while hidden gets a hidden marker; "noticed on" waits for
   phase 2 (4.6).
 - Existing saves show "On record for", not a date (4.7).
-- Not built yet: coexistence with "Who shot my leg off?" (phase 3).
+- Coexistence with "Who shot my leg off?" wasn't built: About.xml declared
+  the two incompatible (phase 3).
 
 Since then, the time line's settings (4.5), from phase 3. A wound less than an
 hour old now reads "just now", not "0 hours ago". Then the decimal time since
@@ -926,7 +936,8 @@ weapon quality when the damage doesn't say it, and frames under another mod's
 skipping prefix. Then the open findings, worded as recommended after the
 review: an emergence's own cause, further damage to a wound from before the
 mod, and a brain destroyed as its owner was downed. The damage's own quality
-now comes before the weapon in hand.
+now comes before the weapon in hand. Then coexistence with "Who shot my leg
+off?" (4.8), in place of declaring the two incompatible.
 
 ## Appendix A: review disposition
 
@@ -958,7 +969,7 @@ reproduced these in the game. Each was checked against the build since.
 | A metalhorror emerging during a surgical inspection is credited to the operation | **Fixed** (4.6, item 5): the emergence has a frame of its own, "a metalhorror emerged during surgical inspection", and only the inspection's incision is the operation's. Tested with an inspection and with an emergence outside one. |
 | A later hit merging into a wound from before the mod is lost | **Fixed** (4.7): the wound gets a cause that records only the hits since, "Further damage: extreme heat", under "On record for" and the game's sentence where it has one. Tested with and without a sentence. |
 | A Deathless pawn's missing brain reads as a direct hit | **Fixed** (4.4, context table): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. It names no gene, as a hediff that prevents death does the same. Tested with a deathless raider (Biotech). |
-| "Who shot my leg off?" doubles the tooltip | **Known**, phase 3. Section 4.8 described coexistence as built; it now says it isn't, and the README asks players to use one of the two. |
+| "Who shot my leg off?" doubles the tooltip | **Fixed** (4.8): Old Wounds reads the game's cause line as the game does, so the sentence shows once, and with that mod loaded leaves its own time since to it; the settings page and the log say so. Tested with the original and with its 1.7 port. |
 | A part with several wounds of one kind, or one label, shows a tooltip for each, stacked; the cause block makes each taller, and the game neither scrolls nor splits a stack, so five cut scars on one head run off the top of the screen at 1.5x on 1920 x 1200, with Compact Hediffs or without (a later review) | **Known** (4.8). Left as it is: the game places every tooltip, any mod's included, and changing that could break other mods. Seen with `run.sh --preview --grouped` staged with five scars; three fit. |
 | After a change of the game's language, an implant weapon or a body part group used with no tool is named twice, once in the old language: only its label was saved, and the game's own wound label follows the language (a later review) | **Fixed** (4.3): their defs are saved too, labeled and compared by def; a tool's label stays text, as the game keeps it, so it still matches. Tested on Dan's wounds from Zed's power claw and teeth, the labels changed as a new language would. |
 | An exposure frame claims any wound on its pawn, as a hit with an attacker that another mod deals during the exposure (a later review) | **Fixed** (4.4, action contexts): an exposure frame applies only to damage with no attacker and no weapon, not limited further by damage type, which a mod may change. Tested with Zed's cut, and a cut added with no damage, inside Oz's heat. |

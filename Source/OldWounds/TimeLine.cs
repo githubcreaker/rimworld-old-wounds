@@ -24,9 +24,10 @@ namespace OldWounds
         /// <summary>
         /// The line, or null when the settings show none of its parts, or none is known. <paramref name="date"/> is as
         /// the game writes a date; <paramref name="ticksAgo"/> how long ago; <paramref name="age"/> -1 and
-        /// <paramref name="place"/> null when unknown.
+        /// <paramref name="place"/> null when unknown. Without <paramref name="since"/>, the time is the date alone, and
+        /// none where the settings show only the time since: something else on the tooltip says how long ago.
         /// </summary>
-        internal static string Format(OldWoundsSettings settings, string date, int ticksAgo, int age, string place)
+        internal static string Format(OldWoundsSettings settings, string date, int ticksAgo, int age, string place, bool since = true)
         {
             List<string> parts = new List<string>(3);
             foreach (TimeLinePart part in settings.order)
@@ -39,7 +40,7 @@ namespace OldWounds
                 switch (part)
                 {
                     case TimeLinePart.Time:
-                        text = Time(settings, date, ticksAgo);
+                        text = since ? Time(settings, date, ticksAgo) : settings.timeStyle == TimeStyle.SinceOnly ? null : date;
                         break;
                     case TimeLinePart.Age:
                         text = age >= 0 ? "OldWounds.Age".Translate(age.Named("AGE")).RawText : null;

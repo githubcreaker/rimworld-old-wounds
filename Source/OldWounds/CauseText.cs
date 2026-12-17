@@ -36,6 +36,7 @@ namespace OldWounds
             internal Name patientName;
             internal int tick;
             internal bool gameShowsCause;
+            internal bool gameSaysSince;
             internal string sentence;
             internal WoundCause cause;
             internal int merges;
@@ -60,8 +61,13 @@ namespace OldWounds
         internal static string For(Hediff hediff, out bool gameShowsCause)
         {
             string sentence = hediff.combatLogText;
-            // As HealthCardUtility.GetCombatLogInfo and Hediff.GetTooltip decide it, without their allocation.
-            gameShowsCause = hediff.combatLogEntry?.Target != null && !sentence.NullOrEmpty();
+            // What the game's cause line shows, as Hediff.GetTooltip asks for it: through HealthCardUtility.GetCombatLogInfo,
+            // so that a mod that changes it, as "Who shot my leg off?" does to show the sentence once the battle log has
+            // dropped the fight, has its line counted and the sentence isn't given twice.
+            string gameCause = GameCause(hediff);
+            gameShowsCause = gameCause != null;
+            // With that mod, a line with more than the sentence has its time since: Old Wounds leaves out its own.
+            bool gameSaysSince = gameShowsCause && gameCause != Strip(sentence) && WhoShot.Loaded;
             bool recorded = WoundCauses.TryGet(hediff, out WoundCause cause);
             if (recorded && cause.evidence == Evidence.Hidden)
             {
@@ -82,13 +88,13 @@ namespace OldWounds
             foreach (Kept k in kept)
             {
                 if (k.id == id && k.tick == tick && k.settings == stamp && stamp >= 0 && k.cause == cause && k.merges == merges && k.last == last
-                    && k.gameShowsCause == gameShowsCause && (object)k.sentence == sentence && k.language == language && k.quality == quality
+                    && k.gameShowsCause == gameShowsCause && k.gameSaysSince == gameSaysSince && (object)k.sentence == sentence && k.language == language && k.quality == quality
                     && k.lastQuality == lastQuality && k.labelNames == labelNames && k.lastLabelNames == lastLabelNames && k.separator == settings.separator && k.patientName == patientName && k.hediff.Target == hediff)
                 {
                     return k.block;
                 }
             }
-            string block = Build(hediff, sentence, gameShowsCause, recorded ? cause : null);
+            string block = Build(hediff, sentence, gameShowsCause, gameSaysSince, recorded ? cause : null);
             if (stamp >= 0)
             {
                 Kept slot = kept[nextKept];
@@ -98,6 +104,7 @@ namespace OldWounds
                 slot.patientName = patientName;
                 slot.tick = tick;
                 slot.gameShowsCause = gameShowsCause;
+                slot.gameSaysSince = gameSaysSince;
                 slot.sentence = sentence;
                 slot.cause = cause;
                 slot.merges = merges;
@@ -139,7 +146,26 @@ namespace OldWounds
             }
         }
 
-        private static string Build(Hediff hediff, string sentence, bool gameShowsCause, WoundCause cause)
+        /// <summary>
+        /// The text of the game's cause line on this wound's tooltip, as the game gets it, without its tags, or null where
+        /// the game shows none.
+        /// </summary>
+        private static string GameCause(Hediff hediff)
+        {
+            if (!HealthCardUtility.GetCombatLogInfo(Gen.YieldSingle(hediff), out TaggedString text, out LogEntry _) || text.NullOrEmpty())
+            {
+                return null;
+            }
+            return Strip(text.RawText);
+        }
+
+        private static string Strip(string text) => text?.StripTags().Trim();
+
+        /// <summary>
+        /// The lines. <paramref name="gameSaysSince"/>: the game's cause line says how long ago, as another mod has it, so
+        /// the wound's own time line gives no time since, and a wound from before the mod no time on record.
+        /// </summary>
+        private static string Build(Hediff hediff, string sentence, bool gameShowsCause, bool gameSaysSince, WoundCause cause)
         {
             bool recorded = cause != null;
             bool beforeMod = !recorded || cause.evidence == Evidence.BeforeMod;
@@ -161,13 +187,13 @@ namespace OldWounds
             }
             if (!beforeMod)
             {
-                string when = WhenLine(cause);
+                string when = WhenLine(cause, since: !gameSaysSince);
                 if (!when.NullOrEmpty())
                 {
                     lines.Add(when);
                 }
             }
-            else if (!concealed && hediff.tickAdded > 0 && Find.TickManager != null)
+            else if (!concealed && !gameSaysSince && hediff.tickAdded > 0 && Find.TickManager != null)
             {
                 // Saved before the mod: the game knows only when it added the wound, which for a pawn it made is when it
                 // made the pawn, so this says how long it has been on record, not when it happened.
@@ -234,7 +260,7 @@ namespace OldWounds
         /// function such as {lookup: ...}, goes to the game's own resolution of one token, which reads it as the game
         /// reads its own texts, but on its own: nothing capitalized, and nothing it puts in read again.
         /// </remarks>
-        private static string Fill(string key, params NamedArgument[] args)
+        internal static string Fill(string key, params NamedArgument[] args)
         {
             string template = key.Translate().RawText;
             StringBuilder text = new StringBuilder(template.Length + 32);
@@ -550,8 +576,11 @@ namespace OldWounds
             return cause.bodyWeapon;
         }
 
-        /// <summary>When and where, as the settings have it (<see cref="TimeLine"/>), or null for nothing.</summary>
-        internal static string WhenLine(WoundCause cause)
+        /// <summary>
+        /// When and where, as the settings have it (<see cref="TimeLine"/>), or null for nothing; with no time since where
+        /// <paramref name="since"/> is false, as where the game's cause line says it.
+        /// </summary>
+        internal static string WhenLine(WoundCause cause, bool since = true)
         {
             if (cause.tick < 0 || Find.TickManager == null)
             {
@@ -565,7 +594,7 @@ namespace OldWounds
                 cause.cachedDate = cause.hasLongitude ? GenDate.DateFullStringAt(cause.absTick, new Vector2(cause.longitude, 0f)) : "";
             }
             int ago = Mathf.Max(0, Find.TickManager.TicksGame - cause.tick);
-            return TimeLine.Format(TimeLine.Settings, cause.cachedDate, ago, cause.age, cause.place);
+            return TimeLine.Format(TimeLine.Settings, cause.cachedDate, ago, cause.age, cause.place, since);
         }
 
         /// <summary>Drops what was cached for another language, as after the player changes it.</summary>

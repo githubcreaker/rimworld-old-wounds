@@ -49,6 +49,8 @@ namespace OldWounds
             {
                 WoundCauses.ReportOnce("whereabouts", e);
             }
+            // With "Who shot my leg off?" loaded, what Old Wounds leaves to it, in the log whether or not in developer mode.
+            WhoShot.Report();
         }
 
         /// <summary>The mod's name in Options > Mod options, and the title of its settings window.</summary>

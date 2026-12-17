@@ -15,4 +15,4 @@ The first release, for RimWorld 1.7. Requires Harmony.
 
 **Removing it.** A save loads without Old Wounds with no error, but saving it then drops every cause Old Wounds recorded, and adding the mod back doesn't bring them back.
 
-**Incompatible** with Tixiv's "Who shot my leg off?", for now: both add to a wound's tooltip, which then says how long ago twice, or gives the game's sentence twice.
+**Works alongside** Tixiv's "Who shot my leg off?" and its 1.7 port. Where that mod shows the battle log's cause with how long ago, Old Wounds leaves out its own cause and time since, and adds when and where. With either loaded, Old Wounds' settings page says so at the top, and the log says so as the game starts.

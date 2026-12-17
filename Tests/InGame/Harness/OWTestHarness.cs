@@ -516,6 +516,14 @@ namespace OWTest
             {
                 AlphaAnimalsChecks(map, zed, vex, rifle);
             }
+            if (!OldWounds.WhoShot.Loaded)
+            {
+                Log.Message(P + "SKIP the Who shot my leg off? checks: run.sh --with-mod <its folder> loads it");
+            }
+            else
+            {
+                WhoShotChecks(map, vex, rifle);
+            }
             if (OutpostDef() != null)
             {
                 OutpostChecks(map, zed);
@@ -628,8 +636,10 @@ namespace OWTest
             {
                 shown.highlightNames = false;
                 string plainTip = gunshot != null ? gunshot.GetTooltip(dee, false) : "";
-                Check(gunshot != null && !plainTip.Contains(NameHex) && Strip(plainTip) == Strip(rawTip),
-                    "with names not highlighted, the game's sentence has no color for names, and reads the same", plainTip);
+                // With "Who shot my leg off?", the line is the game's own, in the game's colors either way.
+                Check(gunshot != null && (WhoShotLoaded || !plainTip.Contains(NameHex)) && Strip(plainTip) == Strip(rawTip),
+                    WhoShotLoaded ? "with names not highlighted, the game's own cause line, shown by Who shot my leg off?, reads the same"
+                        : "with names not highlighted, the game's sentence has no color for names, and reads the same", plainTip);
             }
             finally
             {
@@ -1614,6 +1624,84 @@ namespace OWTest
                 Check(again != null && again != taken && Cause(again) is WoundCause c && c.Context == WoundContext.Operation && !c.Failed && c.Doctor == by
                     && c.Tick == tick, "taking the synthetic kidney out again leaves a loss of its own, recording that operation", Parts(ren, renKidney));
             }
+        }
+
+        /// <summary>
+        /// "Who shot my leg off?": it shows the game's cause line on a wound once the battle log has dropped the fight too,
+        /// with how long ago. Old Wounds finds it loaded, and the log said so as the game started. On Rio's shot from Vex,
+        /// logged, the tooltip gives the game's cause once, with that mod's how long ago, and Old Wounds' line under it has
+        /// the date, age and place but no time since, while the log has the fight and after it drops it; with the time
+        /// since alone set to show, the line has no time. A wound from before Old Wounds has no "On record for". Vex's shot
+        /// with no log entry, which the game has no sentence for, gets Old Wounds' own cause and time since, as without it.
+        /// The settings page's warning is checked with the page (PageChecks).
+        /// </summary>
+        private void WhoShotChecks(Map map, Pawn vex, ThingDef rifle)
+        {
+            string name = OldWounds.WhoShot.LoadedName;
+            Check(name.StartsWith("Who shot my leg off?", StringComparison.Ordinal), "Old Wounds finds Who shot my leg off? loaded", name);
+            string said = "[Old Wounds] " + name + " is loaded.";
+            int logged = Log.Messages.Where(m => m.type == LogMessageType.Message && m.text.StartsWith(said, StringComparison.Ordinal)).Sum(m => m.repeats);
+            Check(logged == 1, "as the game started, the log said once that it is loaded, and what Old Wounds leaves to it", logged + " message(s)");
+
+            Pawn rio = MakeColonist("Rio", map);
+            BodyPartRecord torso = rio.RaceProps.body.corePart;
+            string place = map.Parent.LabelCap;
+            string line = GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(map.Tile)) + " · age " + rio.ageTracker.AgeBiologicalYears
+                + " · at " + place;
+            Hediff Logged(BodyPartRecord part)
+            {
+                DamageWorker.DamageResult result = rio.TakeDamage(Plain(DamageDefOf.Bullet, 3f, vex, part, rifle));
+                BattleLogEntry_RangedImpact entry = new BattleLogEntry_RangedImpact(vex, rio, rio, rifle, rifle.Verbs[0].defaultProjectile, null);
+                Find.BattleLog.Add(entry);
+                result.AssociateWithLog(entry);
+                return rio.health.hediffSet.hediffs.LastOrDefault(h => h is Hediff_Injury && h.Part == part && !h.combatLogText.NullOrEmpty());
+            }
+            Hediff gunshot = Logged(torso);
+            string sentence = gunshot != null ? Strip(gunshot.combatLogText) : null;
+            if (!Check(gunshot != null && !sentence.NullOrEmpty() && Cause(gunshot)?.Attacker == "Vex", "a logged shot at Rio has the game's sentence and Vex as its cause"))
+            {
+                return;
+            }
+            bool Once(string tip) => CountOf(tip, "Cause:") == 1 && CountOf(tip, sentence) == 1 && CountOf(tip, "Occurred ") == 1
+                && tip.Split('\n').Contains(line) && !tip.Contains("just now") && !tip.Contains(" ago)");
+            string shown = Tip(gunshot, rio);
+            Check(Once(shown), "while the log has the fight, the tooltip gives the game's cause once, with that mod's how long ago, and under it"
+                + " the date, age and place, with no time since of Old Wounds'", shown);
+            gunshot.combatLogEntry = null;
+            shown = Tip(gunshot, rio);
+            Check(Once(shown), "once the log has dropped the fight, the same: the game's cause once, through that mod, and no time since of Old"
+                + " Wounds'", shown);
+            OldWoundsSettings settings = OldWoundsMod.Settings;
+            TimeStyle style = settings.timeStyle;
+            try
+            {
+                settings.timeStyle = TimeStyle.SinceOnly;
+                shown = Tip(gunshot, rio);
+                Check(shown.Split('\n').Contains("Age " + rio.ageTracker.AgeBiologicalYears + " · at " + place) && CountOf(shown, "Occurred ") == 1,
+                    "with the time since alone set to show, Old Wounds' line has no time: that mod's says how long ago", shown);
+            }
+            finally
+            {
+                settings.timeStyle = style;
+            }
+
+            Hediff old = Logged(PartNamed(rio, "Leg"));
+            if (Check(old != null, "a second logged shot, at Rio's leg, has the game's sentence"))
+            {
+                WoundCauses.Remove(old);
+                old.combatLogEntry = null;
+                shown = Tip(old, rio);
+                Check(CountOf(shown, "Cause:") == 1 && CountOf(shown, "Occurred ") == 1 && !shown.Contains("On record for"),
+                    "as a wound from before Old Wounds, it has that mod's how long ago, and no \"On record for\"", shown);
+            }
+
+            BodyPartRecord arm = PartNamed(rio, "Shoulder");
+            rio.TakeDamage(Plain(DamageDefOf.Cut, 2f, vex, arm, rifle));
+            Hediff unlogged = rio.health.hediffSet.hediffs.LastOrDefault(h => h is Hediff_Injury && h.Part == arm);
+            shown = unlogged != null ? Tip(unlogged, rio) : "";
+            Check(unlogged != null && unlogged.combatLogText.NullOrEmpty() && CountOf(shown, "Cause:") == 1 && shown.Contains("Cause: Vex (")
+                && !shown.Contains("Occurred ") && shown.Contains(" (just now) · age "),
+                "a cut with no log entry, which the game has no sentence for, has Old Wounds' own cause and time since, as without that mod", shown);
         }
 
         private const string AlphaAnimalsId = "sarg.alphaanimals";
@@ -2919,12 +3007,12 @@ namespace OWTest
                 return;
             }
             string tip = Tip(shock, ivy);
-            Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && tip.Contains("On record for") && Cause(shock) == null,
+            Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && OnRecordShown(tip) && Cause(shock) == null,
                 "Ivy's psychic shock shows the game's sentence once while the log has it, and how long she has had it, with no cause of its own", tip);
             // As the log drops the entry.
             shock.combatLogEntry = null;
             tip = Tip(shock, ivy);
-            Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && tip.Contains("On record for"),
+            Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && OnRecordShown(tip),
                 "Ivy's psychic shock still shows the game's sentence once the log drops it", tip);
             Sample("a psychic shock from a psychic shock lance, the log entry gone", tip);
             Hediff sand = ivy.health.AddHediff(HediffDef.Named("SandInEyes"), ivy.RaceProps.body.corePart);
@@ -2934,7 +3022,7 @@ namespace OWTest
             // A sentence of spaces only, and one changed within the tick.
             shock.combatLogText = "   ";
             tip = Tip(shock, ivy);
-            Check(!tip.Contains("Cause:") && !tip.Contains("On record for"), "a psychic shock whose sentence is only spaces gets nothing from Old Wounds", tip);
+            Check(NothingShown(tip), "a psychic shock whose sentence is only spaces gets nothing from Old Wounds", tip);
             shock.combatLogText = "Zed changed the sentence.";
             tip = Tip(shock, ivy);
             Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed changed the sentence."), "a sentence changed within the tick shows at once", tip);
@@ -3100,11 +3188,10 @@ namespace OWTest
             {
                 secret.combatLogText = "Ivy caught it from a secret person.";
                 string tip = Tip(secret, ivy);
-                Check(!secret.Visible && !tip.Contains("Cause:") && !tip.Contains("On record for"),
-                    "a hidden condition with a sentence gets nothing from Old Wounds", tip);
+                Check(!secret.Visible && NothingShown(tip), "a hidden condition with a sentence gets nothing from Old Wounds", tip);
                 secret.Severity = 0.6f;
                 tip = Tip(secret, ivy);
-                Check(secret.Visible && !tip.Contains("Cause:") && !tip.Contains("On record for") && Cause(secret) == null,
+                Check(secret.Visible && NothingShown(tip) && Cause(secret) == null,
                     "a condition that was hidden when its sentence was written gets nothing once it shows", tip);
             }
             finally
@@ -3154,17 +3241,20 @@ namespace OWTest
                 shy.Severity = 0.6f;
                 string tip = Tip(shy, ivy);
                 string plainTip = Tip(plain, ivy);
-                Check(shy.Visible && !tip.Contains("secret person") && !tip.Contains("On record for") && tip.Contains("Cause: not recorded"),
-                    "shown with its hidden marker lost, a wound of a kind that can be hidden has neither its sentence nor its time on record", tip);
-                Check(plainTip.Contains("Cause: Ivy was burned by a secret person.") && plainTip.Contains("On record for"),
+                // With "Who shot my leg off?", that mod gives the sentence and how long ago, whatever Old Wounds withholds.
+                Check(shy.Visible && (WhoShotLoaded ? NothingShown(tip) : !tip.Contains("secret person") && !tip.Contains("On record for") && tip.Contains("Cause: not recorded")),
+                    WhoShotLoaded ? "shown with its hidden marker lost, a wound of a kind that can be hidden has Who shot my leg off?'s cause line, and nothing of Old Wounds'"
+                        : "shown with its hidden marker lost, a wound of a kind that can be hidden has neither its sentence nor its time on record", tip);
+                Check(CountOf(plainTip, "Cause:") == 1 && plainTip.Contains("Cause: Ivy was burned by a secret person.") && OnRecordShown(plainTip),
                     "an ordinary wound in the same state shows both", plainTip);
                 Hediff more = HediffMaker.MakeHediff(shyDef, ivy, leg);
                 more.Severity = 0.6f;
                 ivy.health.AddHediff(more, leg, new DamageInfo(DamageDefOf.Burn, 1f, 0f, -1f, zed, leg));
                 tip = Tip(shy, ivy);
                 Check(Cause(shy) is WoundCause sc && sc.Evidence == Evidence.BeforeMod && sc.Merges == 1 && sc.Last?.Attacker == "Zed"
-                    && !tip.Contains("secret person") && !tip.Contains("On record for") && tip.Contains("Further damage: Zed"),
-                    "with Zed's burn merged into it, it still has neither, and shows Zed's", Describe(shy) + "\n" + tip);
+                    && CountOf(tip, "secret person") == (WhoShotLoaded ? 1 : 0) && !tip.Contains("On record for") && tip.Contains("Further damage: Zed"),
+                    WhoShotLoaded ? "with Zed's burn merged into it, it shows Zed's, and Old Wounds still gives neither"
+                        : "with Zed's burn merged into it, it still has neither, and shows Zed's", Describe(shy) + "\n" + tip);
             }
             finally
             {
@@ -3254,7 +3344,9 @@ namespace OWTest
                 {
                     quill.combatLogEntry = null;
                     string tip = Tip(quill, ivy);
-                    Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && HasTimeSince(tip) && !tip.Contains("On record for")
+                    // With "Who shot my leg off?", that mod's line says how long ago, in place of Old Wounds' time since.
+                    Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && !tip.Contains("On record for")
+                        && (WhoShotLoaded ? CountOf(tip, "Occurred ") == 1 && !HasTimeSince(tip) : HasTimeSince(tip))
                         && Cause(quill) is WoundCause qc && qc.Evidence == Evidence.Observed && qc.Attacker.IndexOf("porcupine", StringComparison.OrdinalIgnoreCase) >= 0,
                         "the quill from the scratch is the porcupine's, dated, and still shows the game's sentence once the log drops it",
                         Describe(quill) + "\n" + tip);
@@ -5525,8 +5617,23 @@ namespace OWTest
                 "in English the switches' boxes line up with the parts' boxes, in the labels' column", string.Join(", ", SettingsWindow.LastControls));
             List<string> outside = SettingsWindow.LastControls.Where(c => c.Value.xMin < 0f || c.Value.yMin < 0f || c.Value.xMax > size.x || c.Value.yMax > size.y)
                 .Select(c => c.Key).ToList();
-            Check(SettingsWindow.LastControls.Count == 16 && outside.Count == 0, "the page's 16 controls are inside it",
+            bool whoShot = OldWounds.WhoShot.Loaded;
+            int controls = whoShot ? 17 : 16;
+            Check(SettingsWindow.LastControls.Count == controls && outside.Count == 0, "the page's " + controls + " controls are inside it",
                 SettingsWindow.LastControls.Count + " controls; outside: " + string.Join(", ", outside));
+            if (whoShot)
+            {
+                Rect warning = SettingsWindow.LastControls.TryGetValue("warning", out Rect w) ? w : default;
+                Check(SettingsWindow.LastWarning != null && SettingsWindow.LastWarning.StartsWith(OldWounds.WhoShot.LoadedName + " is also loaded",
+                        StringComparison.Ordinal) && warning.yMin == 0f && warning.height > 0f && SettingsWindow.LastControls.Values.All(c => c == warning || c.yMin >= warning.yMax),
+                    "with Who shot my leg off? loaded, the page warns first, above everything else, that it takes over part of the tooltip",
+                    (SettingsWindow.LastWarning ?? "no warning") + " at " + warning);
+            }
+            else
+            {
+                Check(SettingsWindow.LastWarning == null && !SettingsWindow.LastControls.ContainsKey("warning"), "without Who shot my leg off?, the page has no warning",
+                    SettingsWindow.LastWarning);
+            }
             string date = GenDate.DateFullStringAt(SettingsWindow.SampleAbsTicks, Vector2.zero);
             string[] expected =
             {
@@ -6483,6 +6590,26 @@ namespace OWTest
 
         /// <summary>The tooltip as text, without its color tags.</summary>
         private static string Tip(Hediff hediff, Pawn pawn) => Strip(hediff.GetTooltip(pawn, false));
+
+        /// <summary>
+        /// "Who shot my leg off?" is loaded: the game's cause line shows on every condition with the game's sentence, with
+        /// that mod's "Occurred … ago", in place of what Old Wounds gives there without it (WhoShotChecks).
+        /// </summary>
+        private static bool WhoShotLoaded => OldWounds.WhoShot.Loaded;
+
+        /// <summary>
+        /// How long the game has had a condition with the game's sentence, from before Old Wounds: Old Wounds' "On record
+        /// for", or, with "Who shot my leg off?", that mod's "Occurred … ago" and none of Old Wounds'.
+        /// </summary>
+        private static bool OnRecordShown(string tip) =>
+            WhoShotLoaded ? CountOf(tip, "Occurred ") == 1 && !tip.Contains("On record for") : tip.Contains("On record for");
+
+        /// <summary>
+        /// Nothing of Old Wounds' on a condition with the game's sentence that it leaves alone: no cause line and no time on
+        /// record; with "Who shot my leg off?", that mod's cause line alone, once.
+        /// </summary>
+        private static bool NothingShown(string tip) =>
+            !tip.Contains("On record for") && CountOf(tip, "Cause:") == (WhoShotLoaded ? 1 : 0) && (!WhoShotLoaded || CountOf(tip, "Occurred ") == 1);
 
         private static string Strip(string text) => text == null ? null : Regex.Replace(text, "<[^>]+>", "");
 

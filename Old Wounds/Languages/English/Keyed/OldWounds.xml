@@ -88,6 +88,10 @@
 	<OldWounds.QuillFurtherMany>{COUNT} more quills recorded, the last: {CAUSE}</OldWounds.QuillFurtherMany>
 
 	<!-- The settings page, in Options > Mod options. -->
+	<!-- At the top of the settings page, in a red box, where Tixiv's "Who shot my leg off?" or its 1.7 port is loaded.
+	     {MOD} is that mod's name as the mod list shows it. Keep it to two lines in English's width: the page should fit
+	     its window without scrolling. -->
+	<OldWounds.Settings.WhoShot>{MOD} is also loaded. On wounds the battle log wrote a cause for, it shows that cause with how long ago, and Old Wounds leaves out its own cause and time since there, so the time since settings below don't apply to them.</OldWounds.Settings.WhoShot>
 	<OldWounds.Settings.Intro>Each wound's tooltip says, under its cause, when and where it happened. Choose what that line shows and in what order, and what to highlight. A change applies at once to every wound, including those already recorded.</OldWounds.Settings.Intro>
 	<OldWounds.Settings.Time>When</OldWounds.Settings.Time>
 	<OldWounds.Settings.Age>Age then</OldWounds.Settings.Age>

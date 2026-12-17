@@ -36,7 +36,6 @@ files = [
 supportedVersions = ["1.7"]
 modDependencies = ["brrainz.harmony"]
 loadAfter = ["brrainz.harmony"]
-incompatibleWith = ["Tixiv.WhoShotMyLegOff"]
 
 [release]
 changelog = "CHANGELOG.md"
@@ -112,6 +111,7 @@ Odyssey = ["Odyssey"]
 "the Vanilla Psycasts Expanded checks" = { mods = ["VanillaExpanded.VPsycastsE"] }
 "the Expanded Prosthetics and Organ Engineering checks" = { mods = ["vat.epoeforked"] }
 "the Alpha Animals checks" = { mods = ["sarg.alphaanimals"] }
+"the Who shot my leg off? checks" = { mods = ["Tixiv.WhoShotMyLegOff"] }
 
 # The runs a release needs, with the mods from the Steam Workshop that
 # Tests/InGame/README.md has recipes for: every configuration with Harmony
@@ -172,6 +172,21 @@ configs = ["core", "all"]
 mods = [
     { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
     { workshop_id = "1541721856", package_id = "sarg.alphaanimals", name = "Alpha Animals" },
+]
+
+[[tests.groups]]
+name = "who-shot"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "3491552121", package_id = "Tixiv.WhoShotMyLegOff", name = "Who shot my leg off?" },
+]
+
+# Its 1.7 port, by another maker, which keeps its package ID.
+[[tests.groups]]
+name = "who-shot-port"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "3852896621", package_id = "Tixiv.WhoShotMyLegOff", name = "Who shot my leg off? (Updated for 1.7)" },
 ]
 
 [[tests.groups]]

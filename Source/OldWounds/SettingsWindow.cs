@@ -7,8 +7,9 @@ using Verse;
 namespace OldWounds
 {
     /// <summary>
-    /// The settings page, in Options > Mod options: a row for each part of the time line, with a switch and arrows to move
-    /// it; how the time reads; what goes between the parts; what to highlight; and a preview on example wounds.
+    /// The settings page, in Options > Mod options: a warning first where "Who shot my leg off?" is loaded, which takes
+    /// over part of the tooltip (WhoShot); a row for each part of the time line, with a switch and arrows to move it; how
+    /// the time reads; what goes between the parts; what to highlight; and a preview on example wounds.
     /// </summary>
     internal static class SettingsWindow
     {
@@ -33,12 +34,18 @@ namespace OldWounds
         /// <summary>
         /// For the tests: each control the last draw made, from the page's corner, by name: <c>show.Time</c>, <c>up.1</c>,
         /// <c>down.0</c> (by row), <c>style</c>, <c>precision</c>, <c>separator</c>, <c>separatorDefault</c>,
-        /// <c>highlightNames</c>, <c>highlightTime</c> and <c>reset</c>.
+        /// <c>highlightNames</c>, <c>highlightTime</c>, <c>reset</c>, and <c>warning</c> where there is one.
         /// </summary>
         internal static readonly Dictionary<string, Rect> LastControls = new Dictionary<string, Rect>();
 
         /// <summary>For the tests: the preview's time lines the last draw showed, in its order, as drawn.</summary>
         internal static readonly List<string> LastPreview = new List<string>();
+
+        /// <summary>
+        /// For the tests: the warning the last draw showed at the top, where "Who shot my leg off?" is loaded, or null; its
+        /// box is <c>LastControls["warning"]</c>.
+        /// </summary>
+        internal static string LastWarning { get; private set; }
 
         /// <summary>For the tests: the cause line the last draw showed over the older example wound's time line.</summary>
         internal static string LastPreviewCause { get; private set; }
@@ -84,6 +91,14 @@ namespace OldWounds
             // cuts it off, and reports only the first's height.
             Listing_Standard listing = new Listing_Standard { maxOneColumn = true };
             listing.Begin(view);
+            LastWarning = null;
+            if (WhoShot.Loaded)
+            {
+                // Filled as the tooltip's texts are, so that nothing after the name's question mark is capitalized.
+                LastWarning = CauseText.Fill("OldWounds.Settings.WhoShot", WhoShot.LoadedName.Named("MOD"));
+                Warning(listing, LastWarning);
+                listing.Gap(4f);
+            }
             listing.Label("OldWounds.Settings.Intro".Translate());
             listing.GapLine();
 
@@ -123,6 +138,22 @@ namespace OldWounds
             listing.End();
             Widgets.EndScrollView();
             return LastHeight;
+        }
+
+        /// <summary>A warning, in the game's readable red, in a box of its own across the page.</summary>
+        private static void Warning(Listing_Standard listing, string text)
+        {
+            const float Across = 8f;
+            const float Down = 5f;
+            float height = Text.CalcHeight(text, listing.ColumnWidth - 2f * Across) + 2f * Down;
+            Rect box = listing.GetRect(height);
+            LastControls["warning"] = box;
+            Color red = ColorLibrary.RedReadable;
+            Widgets.DrawBoxSolid(box, new Color(red.r, red.g, red.b, 0.12f));
+            GUI.color = red;
+            Widgets.DrawBox(box);
+            Widgets.Label(box.ContractedBy(Across, Down), text);
+            GUI.color = Color.white;
         }
 
         private static void PartRow(Rect row, OldWoundsSettings settings, int index)
