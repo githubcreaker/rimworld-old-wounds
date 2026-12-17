@@ -109,6 +109,9 @@ Odyssey = ["Odyssey"]
 "the outpost checks" = { mods = ["vanillaexpanded.outposts"] }
 "the EBSG Framework checks" = { mods = ["EBSG.Framework"] }
 "the Character Development checks" = { mods = ["ferny.characterdevelopment"] }
+"the Vanilla Psycasts Expanded checks" = { mods = ["VanillaExpanded.VPsycastsE"] }
+"the Expanded Prosthetics and Organ Engineering checks" = { mods = ["vat.epoeforked"] }
+"the Alpha Animals checks" = { mods = ["sarg.alphaanimals"] }
 
 # The runs a release needs, with the mods from the Steam Workshop that
 # Tests/InGame/README.md has recipes for: every configuration with Harmony
@@ -153,4 +156,28 @@ name = "character-development"
 configs = ["core", "all"]
 mods = [
     { workshop_id = "3770112044", package_id = "ferny.characterdevelopment", name = "Character Development" },
+]
+
+[[tests.groups]]
+name = "psycasts"
+configs = ["Royalty", "all"]
+mods = [
+    { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
+    { workshop_id = "2842502659", package_id = "VanillaExpanded.VPsycastsE", name = "Vanilla Psycasts Expanded" },
+]
+
+[[tests.groups]]
+name = "alpha-animals"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
+    { workshop_id = "1541721856", package_id = "sarg.alphaanimals", name = "Alpha Animals" },
+]
+
+[[tests.groups]]
+name = "epoe-ebf"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "1665403571", package_id = "V1024.EBFramework", name = "Elite Bionics Framework" },
+    { workshop_id = "1949064302", package_id = "vat.epoeforked", name = "Expanded Prosthetics and Organ Engineering - Forked" },
 ]

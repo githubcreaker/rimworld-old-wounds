@@ -333,6 +333,34 @@ namespace OldWounds
             private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
         }
 
+        /// <summary>
+        /// A hit on a pawn, as the game applies it, if its damage names who or what dealt it. Damage another mod deals the
+        /// same pawn inside it that names no one, as a second hit its damage adds to the first, is the hit's
+        /// (ActionContexts.TryFind). The game's own such hits, as a blunt hit's stun, are copies of the hit's damage, which
+        /// name its attacker already.
+        /// </summary>
+        [HarmonyPatch(typeof(Thing), nameof(Thing.TakeDamage))]
+        private static class Thing_TakeDamage
+        {
+            private static void Prefix(Thing __instance, DamageInfo dinfo, out int __state)
+            {
+                __state = 0;
+                try
+                {
+                    if (__instance is Pawn pawn)
+                    {
+                        __state = ActionContexts.PushHit(pawn, dinfo);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("hit", e);
+                }
+            }
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
         /// <summary>Frostbite from the cold.</summary>
         [HarmonyPatch(typeof(HediffGiver_Hypothermia), nameof(HediffGiver_Hypothermia.OnIntervalPassed))]
         private static class HediffGiver_Hypothermia_OnIntervalPassed

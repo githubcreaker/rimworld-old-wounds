@@ -21,16 +21,20 @@ namespace OldWounds
         /// <summary>
         /// The wounds that get a cause: injuries, temporary or permanent (vacuum burns among them), missing parts, and
         /// Odyssey's porcupine quills, which don't heal on their own and usually take surgery to remove. Not implants,
-        /// prosthetics, psylinks, diseases, drugs or pregnancies.
+        /// prosthetics, psylinks, diseases, drugs or pregnancies, nor any of those of a kind the game doesn't count as bad
+        /// (<see cref="HediffDef.isBad"/>), as the injury another mod puts on a part growing back, which no one dealt.
         /// </summary>
-        internal static bool Eligible(Hediff hediff) => hediff != null && EligibleClass(hediff.GetType());
+        internal static bool Eligible(Hediff hediff) => hediff != null && EligibleClass(hediff.GetType()) && (hediff.def == null || hediff.def.isBad);
 
         /// <summary>
-        /// Whether conditions of this class get a cause, as <see cref="Eligible"/> decides it for one: the game makes each
+        /// Whether conditions of this def get a cause, as <see cref="Eligible"/> decides it for one: the game makes each
         /// condition of a def as its <see cref="HediffDef.hediffClass"/>. The in-game tests read every def's handling
         /// through it, so the two can't differ.
         /// </summary>
-        internal static bool EligibleClass(Type hediffClass) => hediffClass != null && (typeof(Hediff_Injury).IsAssignableFrom(hediffClass)
+        internal static bool EligibleDef(HediffDef def) => def != null && EligibleClass(def.hediffClass) && def.isBad;
+
+        /// <summary>Whether conditions of this class can get a cause: injuries, missing parts and quills.</summary>
+        private static bool EligibleClass(Type hediffClass) => hediffClass != null && (typeof(Hediff_Injury).IsAssignableFrom(hediffClass)
             || typeof(Hediff_MissingPart).IsAssignableFrom(hediffClass) || typeof(Hediff_PorcupineQuill).IsAssignableFrom(hediffClass));
 
         /// <summary>Per condition def, whether one of its conditions can ever be hidden.</summary>
@@ -314,8 +318,9 @@ namespace OldWounds
                 cause.damageDef = dinfo.Value.Def?.defName;
                 cause.damageLabel = dinfo.Value.Def?.label;
             }
-            // The innermost action under way on this pawn wins over the damage it dealt, which names no attacker.
-            if (ActionContexts.TryFind(pawn, hediff, dinfo, out ActionContexts.Frame frame))
+            // The innermost action under way on this pawn wins over the damage it dealt, which names no attacker. Damage
+            // that names no one, dealt inside a hit on the pawn that names its attacker, comes back as that hit's.
+            if (ActionContexts.TryFind(pawn, hediff, ref dinfo, out ActionContexts.Frame frame))
             {
                 cause.evidence = Evidence.Contextual;
                 cause.context = frame.context;

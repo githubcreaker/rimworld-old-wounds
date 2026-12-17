@@ -346,6 +346,7 @@ over the surgical inspection that made it emerge.
 | Context | Source | How known |
 |---|---|---|
 | Damage with an instigator | `DamageInfo` | observed |
+| Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn | `PawnGenerator.IsBeingGenerated(pawn)`; also `AgeInjuryUtility`'s peg leg | pre-existing, date unknown |
 | Pawn loaded from a Character Editor preset | A mark on the pawn while the preset gives it its wounds again, which happens when the editor clones a pawn, imports one saved in another game or changes a pawn's race. The preset keeps each wound's kind, part and severity, none of Old Wounds' records, and gives them back with no damage. Damage dealt meanwhile, as by another mod, is recorded as any other, and so is a wound added in the editor one at a time. Patched only where Character Editor is loaded, on its method of that exact signature, `static void (Pawn, string)`; where it is but without it, as after an update that changed it, a warning says once that a preset's wounds will read "not recorded". | pre-existing, date unknown |
@@ -366,6 +367,7 @@ over the surgical inspection that made it emerge.
 | Visible top-level `Hediff_MissingPart` | Diseases, drugs, pregnancy (a Same Room Lovin' pregnancy must stay out) |
 | `VacuumBurn`, explicitly, though it can't scar | Any hediff while it is not `Visible` (section 4.6) |
 | Odyssey's `Hediff_PorcupineQuill`, which doesn't heal on its own and usually takes surgery to remove | Other conditions: no cause. One with vanilla's sentence is shown as a wound from before the mod (4.5) |
+| | Any of the kinds at left whose def the game doesn't count as bad (`HediffDef.isBad`), as the injury Vanilla Psycasts Expanded puts on a part growing back, which no one dealt. None of the game's own is one |
 
 The in-game tests keep this table honest: each condition Core and the
 expansions define is listed, with how Old Wounds handles it, read from the
@@ -600,7 +602,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 0.1.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 15 method(s):` with their names, `Other mods:
+  line of its own, `Patched 16 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
@@ -695,7 +697,45 @@ vanilla's fields at draw time:
   pawn's fulfilled wants, among others with an immune system boost or the
   quirk of walking fast, each a condition of its own: `core` and `all` pass
   as without it, and `main` checks that neither condition gets anything
-  from Old Wounds.
+  from Old Wounds. Vanilla Psycasts Expanded (`VanillaExpanded.VPsycastsE`),
+  on Vanilla Expanded Framework, which adds psycasts and needs Royalty:
+  `Royalty` and `all` pass as without it, and `main` casts four of them. A
+  brain burn from psychic shock records the caster. A zap of ball lightning
+  records the ball lightning as what struck, and its tooltip gives the
+  game's battle log line, which names the caster. Regrow limbs puts a pawn
+  in a coma that grows a lost part back: the loss goes, with its cause, and
+  the part comes back, with every part under it, each with an injury of the
+  mod's own, "regenerating", which no one dealt and the game doesn't count as
+  bad: no wound, so it gets nothing (4.4, "What gets a cause"). A cut on the
+  regrown part is a cut of its own. Its resurrection heals every wound
+  before the pawn comes back, so none keeps its cause; the game's own
+  resurrection keeps scars, each with its cause, which `main` checks in
+  every configuration. The coma, the psychic shock and the finger the caster
+  sacrifices are conditions, not wounds, and get nothing. The tests'
+  reviewed list holds the mod's conditions that are wounds or shown as
+  wounds, and the framework's. Alpha Animals (`sarg.alphaanimals`), on
+  Vanilla Expanded Framework, which adds many animals, with bodies and
+  attacks of their own: `core` and `all` pass as without it, and `main`
+  wounds one animal of each of its 51 bodies. A cut and a shot that takes a
+  part off are each their attacker's, and the parts under a lost part
+  record nothing, as on the game's own animals; the smallest die of the
+  cut. Its animals' attacks name the animal as the game does, wild, one of
+  the colony's own or a bonded pet, and so does each of its kinds of damage,
+  on every wound. Its rending claws, tusks and bites do extra damage to an
+  insect or a mechanoid, as their descriptions say, which names no one of
+  its own: done during the animal's hit, it is the animal's too (4.4, action
+  contexts). Its one lasting burn is in the tests' reviewed list. Expanded Prosthetics and
+  Organ Engineering - Forked (`vat.epoeforked`), which adds prostheses,
+  organs and synthetic tissue that mends scars, with Elite Bionics
+  Framework, which it supports: `core` and `all` pass as without them, and
+  `main` does its operations. A mended scar goes, with its cause, and a
+  failed mend leaves it as it was. A prosthesis in place of a wounded or
+  lost part takes the wound or the loss away, with its cause, and gets
+  nothing itself. A failed mend or install wounds the patient as the game's
+  failed operations do. An organ taken out records the operation, and so
+  does taking out the one put in its place. None of its conditions is a
+  wound, as the reviewed list says, and it replaces eight of the game's
+  prostheses with its own, which the check of the game's conditions logs.
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the
@@ -1008,3 +1048,6 @@ reproduced these in the game. Each was checked against the build since.
 | Character Editor was noted as used as soon as its method was found, before Harmony put the patch in, so a patch that failed would have been named as failed and as used at once (a later review) | **Fixed:** it is noted once the patches are in, only where Old Wounds' own patch is on its method. Tested on methods of the harness's own: one with no patch and one with another mod's patch alone aren't noted, one with Old Wounds' is. With the patch's owner unchecked for a run, that check failed. |
 | The check that a missing method is warned of once counted the log's entries, and the game's log folds a message the same as the one before it into that one, so a warning given twice in a row read as once (a later review) | **Fixed:** that check, and the count of errors, add up the repeats, as the summary's checks already did. With the warning given each time instead of once, for a run, the five checks of a missing method failed with two warnings each. |
 | The summary's check named each finder by its mod alone, so one whose code is in no assembly, as a method compiled at run time, was expected as an empty name, where the summary rightly says "an unknown assembly" (a later review) | **Fixed:** the check names a finder as the summary does: by its mod, else by its assembly, else as from an unknown assembly. The harness now also registers, as the game starts, a finder compiled at run time and one the runtime interprets, whose code is in its own assembly, which no mod has, so that each run checks both. With the check's naming as it was, for a run, the summary's two checks failed, and the new check of the names. |
+| Extra damage that another mod's hit does to the same pawn, naming no one of its own, read "Cause: not recorded", as Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid (found testing with it) | **Fixed** (4.4, action contexts): damage that names no one, dealt inside a hit on the same pawn that names who or what dealt it, is that hit's, with its own kind of damage. Tested with Alpha Animals' claws on a megaspider and a lancer, and in every configuration with claws of the tests' own, whose second hit is Zed's; inside claws that name no one, it is still not recorded. |
+| An injury that no one dealt and the game doesn't count as bad, as the one Vanilla Psycasts Expanded puts on a part growing back, read "Cause: not recorded" (found testing with it) | **Fixed** (4.4, "What gets a cause"): an injury, missing part or quill whose def isn't bad is no wound and gets nothing, as other conditions. Tested with regrowth in Vanilla Psycasts Expanded, and in every configuration with an injury of the tests' own, added with Zed's damage. |
+| An attacker with no name and no faction, alone in the mod's own cause line, kept the article the game gives it before a vowel, "Cause: a elephant", where any template around it would have fixed it, as the game's English does (found testing with Alpha Animals) | **Fixed** (4.5): that text goes through the language's own fixes too, "Cause: an elephant". Tested in every configuration with a wild elephant's claws. |

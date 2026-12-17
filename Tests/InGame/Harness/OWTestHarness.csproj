@@ -65,6 +65,8 @@
   <!-- The reviewed list of the conditions Core and the expansions define, which main's coverage check compares with. -->
   <ItemGroup>
     <EmbeddedResource Include="coverage.tsv" LogicalName="coverage.tsv" />
+    <!-- The same for the tested mods' conditions that get a cause or that the game shows as wounds. -->
+    <EmbeddedResource Include="coverage-mods.tsv" LogicalName="coverage-mods.tsv" />
   </ItemGroup>
 
   <Target Name="CheckHarnessReferences" BeforeTargets="ResolveAssemblyReferences">

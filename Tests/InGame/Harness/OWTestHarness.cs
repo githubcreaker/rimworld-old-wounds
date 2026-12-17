@@ -67,7 +67,7 @@ namespace OWTest
             (typeof(HediffGiver_Hypothermia), "OnIntervalPassed"), (typeof(HediffGiver_Heat), "OnIntervalPassed"),
             (typeof(HediffGiver_Terrain), "OnIntervalPassed"), (typeof(HediffGiver_VacuumBurn), "OnIntervalPassed"),
             (typeof(Hediff_MetalhorrorImplant), "Emerge"), (typeof(Pawn_HealthTracker), "CheckForStateChange"),
-            (typeof(CompPorcupine), "PostPostApplyDamage"), (typeof(Hediff), "CopyFrom"),
+            (typeof(CompPorcupine), "PostPostApplyDamage"), (typeof(Hediff), "CopyFrom"), (typeof(Thing), "TakeDamage"),
         };
 
         private readonly bool active;
@@ -492,6 +492,30 @@ namespace OWTest
             {
                 CharacterDevelopmentChecks(map);
             }
+            if (ModLister.GetActiveModWithIdentifier(PsycastsId, ignorePostfix: true) == null)
+            {
+                Log.Message(P + "SKIP the Vanilla Psycasts Expanded checks: run.sh --with-mod <its folder> loads it, with Vanilla Expanded Framework");
+            }
+            else
+            {
+                PsycastChecks(map, zed, vex, rifle);
+            }
+            if (ModLister.GetActiveModWithIdentifier(ProstheticsId, ignorePostfix: true) == null)
+            {
+                Log.Message(P + "SKIP the Expanded Prosthetics and Organ Engineering checks: run.sh --with-mod <its folder> loads it");
+            }
+            else
+            {
+                ProstheticsChecks(map, zed, vex, rifle, mara);
+            }
+            if (ModLister.GetActiveModWithIdentifier(AlphaAnimalsId, ignorePostfix: true) == null)
+            {
+                Log.Message(P + "SKIP the Alpha Animals checks: run.sh --with-mod <its folder> loads it, with Vanilla Expanded Framework");
+            }
+            else
+            {
+                AlphaAnimalsChecks(map, zed, vex, rifle);
+            }
             if (OutpostDef() != null)
             {
                 OutpostChecks(map, zed);
@@ -709,8 +733,13 @@ namespace OWTest
             // A condition that isn't a wound: the game's sentence only.
             OtherConditionChecks(map, zed);
 
+            // A second hit dealt inside Zed's, which names no one, and an injury the game doesn't count as bad.
+            SecondHitChecks(map, zed);
+            NotBadCheck(map, zed);
+
             // Healing and cures (section 6, test 2), and cold and heat from the game's own givers.
             HealingChecks(map, zed);
+            ResurrectionChecks(map, zed, vex, rifle);
             ExposureChecks(map, zed);
 
             // Zed's own weapons, after a change of language.
@@ -1203,6 +1232,620 @@ namespace OWTest
             }
         }
 
+        private const string PsycastsId = "VanillaExpanded.VPsycastsE";
+
+        /// <summary>
+        /// Vanilla Psycasts Expanded, whose psycasts are Vanilla Expanded Framework's abilities: Ada, given a psylink, casts
+        /// them by each ability's own Cast, as a psycaster does once the player has picked the target. Each psycast here hurts,
+        /// grows a part back or brings the dead back, and adds a condition of its own that isn't a wound.
+        /// </summary>
+        private void PsycastChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle)
+        {
+            Type compType = AccessTools.TypeByName("VEF.Abilities.CompAbilities");
+            Type defType = AccessTools.TypeByName("VEF.Abilities.AbilityDef");
+            Type abilityType = AccessTools.TypeByName("VEF.Abilities.Ability");
+            System.Reflection.MethodInfo give = defType != null
+                ? EditorMethod("VEF.Abilities.CompAbilities", "GiveAbility", false, typeof(void), defType) : null;
+            System.Reflection.PropertyInfo learned = compType != null ? AccessTools.Property(compType, "LearnedAbilities") : null;
+            System.Reflection.MethodInfo cast = EditorMethod("VEF.Abilities.Ability", "Cast", false, typeof(void), typeof(GlobalTargetInfo[]));
+            System.Reflection.FieldInfo abilityDef = TypedField(abilityType, "def", defType);
+            System.Reflection.FieldInfo cooldown = TypedField(abilityType, "cooldown", typeof(int));
+            Def Psycast(string name) => defType != null ? GenDefDatabase.GetDefSilentFail(defType, name, false) : null;
+            Def regrow = Psycast("VPE_RegrowLimbs"), shock = Psycast("VPE_PsychicShock"), ball = Psycast("VPE_BallLightning"), resurrect = Psycast("VPE_Resurrect");
+            HediffDef Condition(string name) => DefDatabase<HediffDef>.GetNamedSilentFail(name);
+            HediffDef implant = Condition("VPE_PsycastAbilityImplant"), coma = Condition("VPE_RegrowLimbs"), regenerating = Condition("VPE_Regenerating");
+            HediffDef shocked = Condition("VPE_PsychicShock"), sacrificed = Condition("VPE_Sacrificed");
+            List<string> lacking = new (object found, string what)[]
+            {
+                (give, "void CompAbilities.GiveAbility(AbilityDef)"),
+                (learned != null && typeof(System.Collections.IEnumerable).IsAssignableFrom(learned.PropertyType) ? learned : null, "CompAbilities.LearnedAbilities"),
+                (cast, "void Ability.Cast(params GlobalTargetInfo[])"), (abilityDef, "AbilityDef Ability.def"), (cooldown, "int Ability.cooldown"),
+                (regrow, "the psycast VPE_RegrowLimbs"), (shock, "the psycast VPE_PsychicShock"), (ball, "the psycast VPE_BallLightning"),
+                (resurrect, "the psycast VPE_Resurrect"), (implant, "the condition VPE_PsycastAbilityImplant"), (coma, "the condition VPE_RegrowLimbs"),
+                (regenerating, "the condition VPE_Regenerating"), (shocked, "the condition VPE_PsychicShock"), (sacrificed, "the condition VPE_Sacrificed"),
+            }.Where(m => m.found == null).Select(m => m.what).ToList();
+            if (!Check(lacking.Count == 0, "Vanilla Psycasts Expanded and its framework have each class, member and def the tests use",
+                "none, or not as the tests take it: " + string.Join("; ", lacking)))
+            {
+                return;
+            }
+
+            Pawn ada = MakeColonist("Ada", map);
+            ada.ChangePsylinkLevel(1, sendLetter: false);
+            ThingComp abilities = ada.AllComps.FirstOrDefault(compType.IsInstanceOfType);
+            if (!Check(ada.health.hediffSet.HasHediff(implant) && abilities != null, "Ada gets a psylink, and with it Vanilla Psycasts Expanded's psycasts",
+                string.Join("; ", ada.health.hediffSet.hediffs.Select(h => h.def.defName)) + "; abilities: " + (abilities != null)))
+            {
+                return;
+            }
+            // Each time with no neural heat, full psyfocus and no cooldown, so that nothing stops the next.
+            void CastAs(Def psycast, GlobalTargetInfo target)
+            {
+                give.Invoke(abilities, new object[] { psycast });
+                object ability = ((System.Collections.IEnumerable)learned.GetValue(abilities)).Cast<object>().First(a => abilityDef.GetValue(a) == psycast);
+                ada.psychicEntropy.RemoveAllEntropy();
+                ada.psychicEntropy.RechargePsyfocus();
+                cooldown.SetValue(ability, 0);
+                cast.Invoke(ability, new object[] { new[] { target } });
+            }
+
+            RegrowChecks(map, regrow, coma, regenerating, CastAs, zed, vex, rifle);
+            PsychicShockChecks(map, ada, shock, shocked, CastAs);
+            BallLightningChecks(map, ada, ball, CastAs, zed.Faction);
+            PsycastResurrectionChecks(map, ada, resurrect, sacrificed, CastAs, zed, vex, rifle);
+            ada.drafter.Drafted = false;
+        }
+
+        private static void PutOutFires(Map map)
+        {
+            foreach (Thing fire in map.listerThings.ThingsOfDef(ThingDefOf.Fire).ToList())
+            {
+                fire.Destroy();
+            }
+        }
+
+        /// <summary>
+        /// Regrow limbs: a coma in which the lost parts grow back, one at a time, each as a "regenerating" injury that
+        /// heals, which the game doesn't count as bad, and isn't a wound. The part's loss goes, and its cause with it, and
+        /// a cut on the new part is a cut of its own.
+        /// </summary>
+        private void RegrowChecks(Map map, Def regrow, HediffDef coma, HediffDef regenerating, Action<Def, GlobalTargetInfo> castAs, Pawn zed, Pawn vex, ThingDef rifle)
+        {
+            Pawn bryn = MakeColonist("Bryn", map);
+            BodyPartRecord arm = PartNamed(bryn, "Arm");
+            Hediff_MissingPart lost = ShootOff(bryn, arm, vex, rifle);
+            if (!Check(lost != null && Cause(lost)?.Attacker == "Vex", "Vex shoots off Bryn's arm, recorded as Vex's", Parts(bryn, arm)))
+            {
+                return;
+            }
+            castAs(regrow, new GlobalTargetInfo(bryn));
+            Hediff sleep = bryn.health.hediffSet.GetFirstHediffOfDef(coma);
+            string tip = sleep != null ? Tip(sleep, bryn) : "";
+            if (!Check(sleep != null && Cause(sleep) == null && !tip.Contains("Cause:") && !tip.Contains("On record for"),
+                "Ada casts regrow limbs on Bryn, and the regenerative coma, a condition, gets nothing from Old Wounds",
+                sleep != null ? Describe(sleep) + "\n" + tip : "no coma: " + string.Join("; ", bryn.health.hediffSet.hediffs.Select(h => h.def.defName))))
+            {
+                return;
+            }
+            try
+            {
+                // The coma works on every 2500th tick: it heals a wound a little, or with none, grows a lost part back.
+                Find.TickManager.DebugSetTicksGame((Find.TickManager.TicksGame / 2500 + 1) * 2500);
+                sleep.PostTick();
+                // The game marks each part under a lost one missing too, and the coma grows them all back at once, the
+                // arm, its bones, the hand and the fingers, each regenerating.
+                List<Hediff> regrown = bryn.health.hediffSet.hediffs.Where(h => h.def == regenerating && IsUnder(h.Part, arm)).ToList();
+                Hediff regrowing = regrown.FirstOrDefault(h => h.Part == arm);
+                CheckGone(bryn, lost, "the coma grows Bryn's arm back: its loss goes, with Vex's cause");
+                tip = regrowing != null ? Tip(regrowing, bryn) : "";
+                // The mod's regenerating is an injury the game doesn't count as bad, which no one dealt: no wound.
+                Check(regrowing != null && MissingPart(bryn, arm) == null && !bryn.health.hediffSet.hediffs.OfType<Hediff_MissingPart>().Any(h => IsUnder(h.Part, arm))
+                    && regrown.All(h => !h.def.isBad && !OldWounds.Capture.Eligible(h) && Cause(h) == null && !Tip(h, bryn).Contains("Cause:")
+                        && !Tip(h, bryn).Contains("On record for") && !Tip(h, bryn).Contains("Vex")),
+                    "the arm and the parts under it grow back regenerating, which the game doesn't count as bad, and none gets anything from Old Wounds",
+                    Parts(bryn, arm) + "\n" + tip);
+                if (regrowing == null)
+                {
+                    return;
+                }
+                Log.Message(P + "NOTE " + regrown.Count + " parts regenerating, the arm's: " + Describe(regrowing));
+                Sample("a part growing back in Vanilla Psycasts Expanded's regenerative coma", tip);
+                // On until the arm takes a cut: each time, the coma heals one of the regenerating parts, at random, a point.
+                for (int i = 0; i < 2000 && bryn.health.hediffSet.hediffs.Contains(regrowing) && regrowing.Severity > 10f; i++)
+                {
+                    sleep.PostTick();
+                }
+                if (!Check(!bryn.health.hediffSet.hediffs.Contains(regrowing) || regrowing.Severity <= 10f, "the coma heals the regrown arm enough to take a cut",
+                    Parts(bryn, arm)))
+                {
+                    return;
+                }
+            }
+            finally
+            {
+                bryn.health.RemoveHediff(sleep);
+            }
+            Hediff_Injury cut = Wound(bryn, zed, "Arm");
+            tip = cut != null ? Tip(cut, bryn) : "";
+            Check(cut != null && Cause(cut) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Zed"
+                && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed") && !tip.Contains("Vex"),
+                "Zed cuts the regrown arm, and the cut is Zed's alone, with nothing of the arm Vex shot off", Parts(bryn, arm) + "\n" + tip);
+        }
+
+        /// <summary>
+        /// Psychic shock: a stun that, at times, burns the target's brain, the caster dealing the burn. Seeded casts until
+        /// one does.
+        /// </summary>
+        private void PsychicShockChecks(Map map, Pawn ada, Def shock, HediffDef shocked, Action<Def, GlobalTargetInfo> castAs)
+        {
+            Pawn cy = MakeColonist("Cy", map);
+            Hediff burn = null;
+            int casts = 0;
+            for (int seed = 0; seed < 40 && burn == null; seed++, casts++)
+            {
+                List<Hediff> before = cy.health.hediffSet.hediffs.ToList();
+                Rand.PushState(seed);
+                try
+                {
+                    castAs(shock, new GlobalTargetInfo(cy));
+                }
+                finally
+                {
+                    Rand.PopState();
+                    PutOutFires(map);
+                }
+                burn = cy.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && OldWounds.Capture.Eligible(h));
+            }
+            string tip = burn != null ? Tip(burn, cy) : "";
+            Check(burn != null && Cause(burn) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Ada"
+                && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Ada"),
+                "Ada's psychic shock burns Cy's brain, and the burn is recorded as Ada's", burn != null ? Describe(burn) + "\n" + tip : "no burn in " + casts + " casts");
+            Hediff stun = cy.health.hediffSet.GetFirstHediffOfDef(shocked);
+            tip = stun != null ? Tip(stun, cy) : "";
+            Check(stun != null && Cause(stun) == null && !tip.Contains("Cause:") && !tip.Contains("On record for"),
+                "the psychic shock itself, a condition, gets nothing from Old Wounds", stun != null ? Describe(stun) + "\n" + tip : "no psychic shock");
+            foreach (Hediff h in cy.health.hediffSet.hediffs.Where(h => h.def == shocked).ToList())
+            {
+                cy.health.RemoveHediff(h);
+            }
+        }
+
+        /// <summary>
+        /// Ball lightning: a slow ball that zaps the caster's enemies near it as it flies, and bursts where it lands. Each
+        /// zap's damage gives the ball as its instigator; the battle log's line gives the caster. Dax, a raider, stunned,
+        /// stands to one side of its path, where the ball passes a few seconds after it is cast.
+        /// </summary>
+        private void BallLightningChecks(Map map, Pawn ada, Def ball, Action<Def, GlobalTargetInfo> castAs, Faction enemy)
+        {
+            const int Flight = 28, Along = 15, Aside = 3;
+            bool Open(IntVec3 c) => c.InBounds(map) && c.Standable(map) && c.GetFirstPawn(map) == null;
+            IntVec3 from = GenRadial.RadialCellsAround(map.Center, 25f, true).FirstOrDefault(c =>
+                Enumerable.Range(0, Flight + 2).All(i => Open(c + IntVec3.East * i)) && Open(c + new IntVec3(Along, 0, Aside)));
+            if (!Check(from.IsValid && from != default(IntVec3), "the map has a line of open ground for ball lightning"))
+            {
+                return;
+            }
+            Pawn dax = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
+                canGeneratePawnRelations: false, forceNoGear: true));
+            dax.Name = new NameTriple("Dax", "Dax", LastName);
+            dax.health.Reset();
+            GenSpawn.Spawn(dax, from + new IntVec3(Along, 0, Aside), map);
+            dax.stances.stunner.StunFor(2000, null, addBattleLog: false, showMote: false);
+            Stand(ada, from);
+            List<Hediff> before = dax.health.hediffSet.hediffs.ToList();
+            List<Hediff> zapped = new List<Hediff>();
+            int ticks = 0;
+            try
+            {
+                castAs(ball, new GlobalTargetInfo(from + IntVec3.East * Flight, map));
+                for (; ticks < 600 && zapped.Count == 0; ticks++)
+                {
+                    Find.TickManager.DoSingleTick();
+                    zapped = dax.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+                }
+            }
+            finally
+            {
+                foreach (Thing flying in map.listerThings.ThingsInGroup(ThingRequestGroup.Projectile).ToList())
+                {
+                    flying.Destroy();
+                }
+                PutOutFires(map);
+            }
+            string label = DefDatabase<ThingDef>.GetNamedSilentFail("VPE_BallLightning")?.label ?? "ball lightning";
+            Hediff hit = zapped.FirstOrDefault();
+            string tip = hit != null ? Tip(hit, dax) : "";
+            Check(hit != null && Cause(hit) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker != null && c.Attacker.Contains(label),
+                "Ada's ball lightning zaps Dax as it passes, and the wound is recorded as the ball's, which the damage gives",
+                hit != null ? string.Join("; ", zapped.Select(Describe)) + "\n" + tip : "no wound in " + ticks + " ticks");
+            if (hit != null)
+            {
+                // The zap's line in the battle log names Ada, as the game words the ball's hits: the tooltip gives it, and
+                // keeps it once the log drops it.
+                string sentence = Strip(hit.combatLogText);
+                Check(!sentence.NullOrEmpty() && sentence.Contains("Ada") && CountOf(tip, "Cause:") == 1 && tip.Contains(sentence),
+                    "its tooltip gives the game's line for the zap, which names Ada, under one cause line", tip);
+                hit.combatLogEntry = null;
+                tip = Tip(hit, dax);
+                Check(!sentence.NullOrEmpty() && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence),
+                    "and still once the log has dropped the zap", tip);
+                Sample("a zap of Vanilla Psycasts Expanded's ball lightning", tip);
+            }
+            // Off the map, kept with the world's pawns, as the attackers are, so that Dax doesn't fight on through the rest.
+            dax.DeSpawn();
+            Find.WorldPawns.PassToWorld(dax, PawnDiscardDecideMode.KeepForever);
+        }
+
+        /// <summary>
+        /// Resurrection by psycast: a soul falls onto the corpse, and every wound and lost part is healed before the pawn
+        /// comes back, so none keeps its cause. The caster sacrifices a finger for it, a condition, not a wound.
+        /// </summary>
+        private void PsycastResurrectionChecks(Map map, Pawn ada, Def resurrect, HediffDef sacrificed, Action<Def, GlobalTargetInfo> castAs,
+            Pawn zed, Pawn vex, ThingDef rifle)
+        {
+            Pawn fen = MakeColonist("Fen", map);
+            Hediff_Injury scar = Scar(fen, zed, "Leg");
+            Hediff_MissingPart finger = ShootOff(fen, PartNamed(fen, "Finger"), vex, rifle);
+            if (!Check(scar != null && Cause(scar)?.Attacker == "Zed" && Cause(finger)?.Attacker == "Vex",
+                "Fen has a scar from Zed and a finger Vex shot off, each recorded", string.Join("; ", fen.health.hediffSet.hediffs.Select(Describe))))
+            {
+                return;
+            }
+            fen.Kill(null);
+            Corpse corpse = fen.Corpse;
+            if (!Check(fen.Dead && corpse != null && corpse.Spawned, "Fen dies, and lies there"))
+            {
+                return;
+            }
+            List<Hediff> adaBefore = ada.health.hediffSet.hediffs.ToList();
+            castAs(resurrect, new GlobalTargetInfo(corpse));
+            int ticks = 0;
+            for (; ticks < 1500 && fen.Dead; ticks++)
+            {
+                Find.TickManager.DoSingleTick();
+            }
+            if (!Check(!fen.Dead && fen.Spawned, "Ada's psycast brings Fen back", "still dead after " + ticks + " ticks"))
+            {
+                return;
+            }
+            CheckGone(fen, scar, "the scar Zed left goes as Fen comes back, with its cause, as the psycast heals every wound first");
+            CheckGone(fen, finger, "the finger grows back, and its loss goes, with Vex's cause");
+            List<Hediff> kept = fen.health.hediffSet.hediffs.Where(h => Cause(h) is WoundCause c && (c.Attacker == "Zed" || c.Attacker == "Vex")).ToList();
+            Check(kept.Count == 0, "nothing on Fen keeps Zed's or Vex's cause", string.Join("; ", kept.Select(Describe)));
+            Hediff given = ada.health.hediffSet.hediffs.FirstOrDefault(h => !adaBefore.Contains(h) && h.def == sacrificed);
+            string tip = given != null ? Tip(given, ada) : "";
+            Check(given != null && Cause(given) == null && !tip.Contains("Cause:") && !tip.Contains("On record for"),
+                "Ada's finger, sacrificed to the psycast, is a condition, not a wound, and gets nothing from Old Wounds",
+                given != null ? Describe(given) + "\n" + tip : "no sacrificed finger");
+        }
+
+        private const string ProstheticsId = "vat.epoeforked";
+
+        /// <summary>
+        /// Expanded Prosthetics and Organ Engineering - Forked: its operations, done as a doctor completes them. Synthetic
+        /// tissue mends a scar, which goes with its cause, and a failed mend leaves the scar as it was; its prostheses
+        /// replace a wounded part and a lost one, taking their wounds and causes away; a failed install wounds the patient
+        /// as the game's own do; and an organ taken out and replaced, then taken out again, records each operation. What
+        /// stays is among the wounds `load` compares.
+        /// </summary>
+        private void ProstheticsChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle, Pawn doctor)
+        {
+            RecipeDef Recipe(string name) => DefDatabase<RecipeDef>.GetNamedSilentFail(name);
+            RecipeDef mend = Recipe("EPIA_RepairScar"), hand = Recipe("InstallSimpleProstheticHand"), leg = Recipe("InstallAdvancedBionicLeg");
+            RecipeDef arm = Recipe("InstallAdvancedBionicArm"), kidney = Recipe("InstallSyntheticKidney"), remove = Recipe("RemoveBodyPart");
+            List<string> lacking = new (RecipeDef found, string what)[]
+            {
+                (mend, "EPIA_RepairScar"), (hand, "InstallSimpleProstheticHand"), (leg, "InstallAdvancedBionicLeg"),
+                (arm, "InstallAdvancedBionicArm"), (kidney, "InstallSyntheticKidney"), (remove, "RemoveBodyPart"),
+            }.Where(r => r.found == null).Select(r => r.what).ToList();
+            if (!Check(lacking.Count == 0, "Expanded Prosthetics and Organ Engineering has each operation the tests use", "none of " + string.Join(", ", lacking)))
+            {
+                return;
+            }
+            string by = doctor.LabelShort;
+            bool AddedAlone(Pawn pawn, BodyPartRecord part) => pawn.health.hediffSet.hediffs.OfType<Hediff_AddedPart>().FirstOrDefault(h => h.Part == part)
+                is Hediff_AddedPart added && Cause(added) == null && !Tip(added, pawn).Contains("Cause:");
+
+            // Synthetic tissue mends a scar, and a failed mend leaves it.
+            Pawn jas = MakeColonist("Jas", map);
+            Hediff_Injury scar = Scar(jas, zed, "Leg");
+            if (Check(scar != null && Cause(scar)?.Attacker == "Zed", "Zed's cut on Jas's leg scars, recorded as Zed's", Describe(scar)))
+            {
+                Operate(jas, doctor, mend, scar.Part, null);
+                CheckGone(jas, scar, by + " mends Jas's scar with synthetic tissue, and it goes, with Zed's cause");
+            }
+            Hediff_Injury kept = Scar(jas, zed, "Arm");
+            WoundCause keptCause = Cause(kept);
+            if (Check(kept != null && keptCause?.Attacker == "Zed", "Zed's cut on Jas's arm scars, recorded as Zed's", Describe(kept)))
+            {
+                List<Hediff> before = jas.health.hediffSet.hediffs.ToList();
+                Operate(jas, doctor, mend, kept.Part, FailureOutcome("FailedMend"));
+                List<Hediff> failed = NewWounds(jas, before);
+                string tip = Tip(kept, jas);
+                Check(jas.health.hediffSet.hediffs.Contains(kept) && Cause(kept) == keptCause && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed"),
+                    "a failed mend leaves the scar on Jas's arm as it was, still Zed's", Describe(kept) + "\n" + tip);
+                Check(failed.Count > 0 && failed.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == by),
+                    "the failed mend's wounds are " + by + "'s failed operation's", string.Join("; ", failed.Select(Describe)));
+            }
+
+            // Prostheses in place of a wounded hand and a lost leg, and an arm whose install fails.
+            Pawn tor = MakeColonist("Tor", map);
+            BodyPartRecord torHand = PartNamed(tor, "Hand");
+            Hediff_Injury handCut = Wound(tor, zed, "Hand");
+            if (Check(handCut != null && Cause(handCut)?.Attacker == "Zed", "Zed cuts Tor's hand", Describe(handCut)))
+            {
+                Operate(tor, doctor, hand, torHand, null);
+                CheckGone(tor, handCut, by + " fits a simple prosthetic hand in place of Tor's cut hand, and the cut goes, with Zed's cause");
+                Check(AddedAlone(tor, torHand), "the prosthetic hand gets nothing from Old Wounds", Parts(tor, torHand));
+            }
+            BodyPartRecord torLeg = PartNamed(tor, "Leg");
+            Hediff_MissingPart lostLeg = ShootOff(tor, torLeg, vex, rifle);
+            if (Check(lostLeg != null && Cause(lostLeg)?.Attacker == "Vex", "Vex shoots off Tor's leg, recorded as Vex's", Parts(tor, torLeg)))
+            {
+                Operate(tor, doctor, leg, torLeg, null);
+                CheckGone(tor, lostLeg, "an advanced bionic leg in place of the leg Vex shot off takes the loss away, with Vex's cause");
+                Check(AddedAlone(tor, torLeg) && !tor.health.hediffSet.hediffs.Any(h => h.Part != null && IsUnder(h.Part, torLeg) && Cause(h) != null),
+                    "the bionic leg, and the parts under it, get nothing from Old Wounds", Parts(tor, torLeg));
+            }
+            BodyPartRecord shoulder = tor.RaceProps.body.AllParts.Last(p => p.def.defName == "Shoulder");
+            List<Hediff> beforeArm = tor.health.hediffSet.hediffs.ToList();
+            Operate(tor, doctor, arm, shoulder, FailureOutcome("FailedBionicArm"));
+            List<Hediff> fromFailure = NewWounds(tor, beforeArm);
+            Check(fromFailure.Count > 0 && !tor.health.hediffSet.hediffs.OfType<Hediff_AddedPart>().Any(h => IsUnder(h.Part, shoulder))
+                && fromFailure.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == by),
+                "a failed install of an advanced bionic arm on Tor installs nothing, and its wounds are " + by + "'s failed operation's",
+                string.Join("; ", fromFailure.Select(Describe)));
+
+            // An organ taken out, replaced, and the replacement taken out again.
+            Pawn ren = MakeColonist("Ren", map);
+            BodyPartRecord renKidney = PartNamed(ren, "Kidney");
+            Operate(ren, doctor, remove, renKidney, null);
+            Hediff_MissingPart taken = MissingPart(ren, renKidney);
+            WoundCause takenCause = Cause(taken);
+            if (Check(takenCause != null && takenCause.Context == WoundContext.Operation && !takenCause.Failed && takenCause.Doctor == by,
+                by + " takes out Ren's kidney, and its loss records the operation", Describe(taken)))
+            {
+                Operate(ren, doctor, kidney, renKidney, null);
+                CheckGone(ren, taken, "a synthetic kidney in its place takes the loss away, with its cause");
+                Check(AddedAlone(ren, renKidney), "the synthetic kidney gets nothing from Old Wounds", Parts(ren, renKidney));
+                int tick = Find.TickManager.TicksGame;
+                Operate(ren, doctor, remove, renKidney, null);
+                Hediff_MissingPart again = MissingPart(ren, renKidney);
+                Check(again != null && again != taken && Cause(again) is WoundCause c && c.Context == WoundContext.Operation && !c.Failed && c.Doctor == by
+                    && c.Tick == tick, "taking the synthetic kidney out again leaves a loss of its own, recording that operation", Parts(ren, renKidney));
+            }
+        }
+
+        private const string AlphaAnimalsId = "sarg.alphaanimals";
+
+        /// <summary>
+        /// Alpha Animals: many animals, with bodies of their own, and attacks of their own. One of each body takes a cut from
+        /// Zed and a shot from Vex: the wounds are theirs, and the parts under a lost part record nothing. An animal of the
+        /// mod's attacks Kip as a wild animal, one of the colony's own and a bonded pet, each naming it as the game does. And
+        /// each of its kinds of damage, dealt by one of its animals, names the animal on every wound it leaves on Kip; those
+        /// that deal more to an insect or a mechanoid do so on one, and the log shows what that leaves.
+        /// </summary>
+        private void AlphaAnimalsChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle)
+        {
+            bool Ours(Def def) => string.Equals(def?.modContentPack?.PackageId, AlphaAnimalsId, StringComparison.OrdinalIgnoreCase);
+            List<PawnKindDef> kinds = DefDatabase<PawnKindDef>.AllDefs.Where(k => Ours(k) && k.RaceProps != null && k.RaceProps.Animal
+                && k.race.thingClass == typeof(Pawn)).OrderBy(k => k.defName, StringComparer.Ordinal).ToList();
+            if (!Check(kinds.Count > 0, "Alpha Animals has animals", "none"))
+            {
+                return;
+            }
+            bool Vital(BodyPartRecord part) => part.def.tags.Any(t => t.vital) || part.parts.Any(Vital);
+            List<Pawn> made = new List<Pawn>();
+            Pawn Make(PawnKindDef kind, Faction faction, IntVec3 near)
+            {
+                Pawn beast = PawnGenerator.GeneratePawn(new PawnGenerationRequest(kind, faction, forceGenerateNewPawn: true));
+                beast.health.Reset();
+                GenSpawn.Spawn(beast, CellFinder.RandomClosewalkCellNear(near, map, 4), map);
+                made.Add(beast);
+                return beast;
+            }
+            try
+            {
+                // One animal of each body.
+                List<string> bodies = new List<string>(), wrong = new List<string>();
+                foreach (PawnKindDef kind in kinds.GroupBy(k => k.RaceProps.body).Select(g => g.First()))
+                {
+                    Pawn beast = Make(kind, null, map.Center);
+                    BodyPartRecord core = beast.RaceProps.body.corePart;
+                    BodyPartRecord limb = beast.health.hediffSet.GetNotMissingParts(depth: BodyPartDepth.Outside)
+                        .Where(p => p != core && !Vital(p)).OrderByDescending(p => p.parts.Count).ThenBy(p => p.Index).FirstOrDefault();
+                    List<Hediff> before = beast.health.hediffSet.hediffs.ToList();
+                    beast.TakeDamage(Plain(DamageDefOf.Cut, 4f, zed, core));
+                    List<Hediff> cuts = beast.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+                    // The smallest die of the cut, and take no shot.
+                    bool died = beast.Dead;
+                    limb = died ? null : limb;
+                    before = beast.health.hediffSet.hediffs.ToList();
+                    Hediff_MissingPart lost = limb != null ? ShootOff(beast, limb, vex, rifle) : null;
+                    List<Hediff> shot = beast.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+                    List<Hediff> under = shot.Where(h => h is Hediff_MissingPart && h.Part.parent != null && beast.health.hediffSet.PartIsMissing(h.Part.parent)).ToList();
+                    bool right = cuts.Count > 0 && cuts.All(h => Cause(h)?.Attacker == "Zed")
+                        && (limb == null || (shot.Count > 0 && shot.Except(under).All(h => Cause(h)?.Attacker == "Vex") && under.All(h => Cause(h) == null)));
+                    string line = kind.defName + " (" + beast.RaceProps.body.defName + "): cut " + cuts.Count + ", "
+                        + (died ? "died of it" : limb == null ? "no limb to shoot" : limb.def.defName + (lost != null ? " shot off, " + under.Count + " under it" : " shot, not lost"));
+                    bodies.Add(line);
+                    if (!right)
+                    {
+                        wrong.Add(line + ": " + string.Join("; ", cuts.Concat(shot).Select(Describe)));
+                    }
+                }
+                Check(wrong.Count == 0, "each of the " + bodies.Count + " bodies of Alpha Animals' animals takes Zed's cut and Vex's shot as theirs,"
+                    + " and the parts under a part shot off record nothing", string.Join(" / ", wrong));
+                Log.Message(P + "NOTE Alpha Animals' bodies: " + string.Join(" / ", bodies));
+
+                // Attacks, as a wild animal, one of the colony's and a bonded pet.
+                Pawn kip = MakeColonist("Kip", map);
+                PawnKindDef biter = kinds.FirstOrDefault(k => k.canMeleeAttack && !k.race.tools.NullOrEmpty() && k.RaceProps.baseBodySize >= 0.5f) ?? kinds[0];
+                Pawn wild = Make(biter, null, kip.Position);
+                Pawn tame = Make(biter, Faction.OfPlayer, kip.Position);
+                if (tame.Name == null)
+                {
+                    tame.GenerateNecessaryName();
+                }
+                Pawn pet = Make(biter, Faction.OfPlayer, kip.Position);
+                pet.Name = new NameSingle("Grit");
+                kip.relations.AddDirectRelation(PawnRelationDefOf.Bond, pet);
+                foreach ((Pawn beast, string what, bool named, string attacker) in new[]
+                {
+                    (wild, "a wild " + wild.KindLabel, false, (string)null),
+                    (tame, "the colony's " + tame.KindLabel + ", " + tame.Name?.ToStringShort, tame.Name != null && !tame.Name.Numerical, tame.LabelShortCap),
+                    (pet, "Kip's bonded " + pet.KindLabel + ", Grit", true, "Grit"),
+                })
+                {
+                    List<Hediff> hits = AnimalAttack(beast, kip);
+                    Hediff hit = hits.FirstOrDefault();
+                    string tip = hit != null ? Tip(hit, kip) : "";
+                    Check(hit != null && Cause(hit) is WoundCause c && c.Evidence == Evidence.Observed && c.AttackerNamed == named
+                        && (attacker != null ? c.Attacker == attacker : c.Attacker.Contains(wild.KindLabel)) && CountOf(tip, "Cause:") == 1,
+                        what + " attacks Kip, and the wound records it as the game names it", hit != null ? string.Join("; ", hits.Select(Describe)) + "\n" + tip : "no wound");
+                }
+
+                // Each of its kinds of damage, dealt on Kip's torso and carried on as a hit's, by an animal of the mod that attacks
+                // with it, as some need theirs, and otherwise by the wild one; and its extra damage against insects and mechanoids.
+                Dictionary<DamageDef, PawnKindDef> dealers = new Dictionary<DamageDef, PawnKindDef>();
+                foreach (PawnKindDef kind in kinds)
+                {
+                    IEnumerable<DamageDef> melee = (kind.race.tools ?? new List<Tool>()).SelectMany(t => t.capacities ?? new List<ToolCapacityDef>())
+                        .SelectMany(c => DefDatabase<ManeuverDef>.AllDefs.Where(m => m.requiredCapacity == c)).Select(m => m.verb?.meleeDamageDef);
+                    IEnumerable<DamageDef> ranged = (kind.race.Verbs ?? new List<VerbProperties>()).Select(v => v.defaultProjectile?.projectile?.damageDef);
+                    foreach (DamageDef d in melee.Concat(ranged).Where(d => d != null && !dealers.ContainsKey(d)))
+                    {
+                        dealers[d] = kind;
+                    }
+                }
+                List<string> unnamed = new List<string>(), threw = new List<string>();
+                int dealt = 0;
+                foreach (DamageDef damage in DefDatabase<DamageDef>.AllDefs.Where(d => Ours(d) && d.harmsHealth && d.workerClass != null
+                    && !d.workerClass.Name.Contains("SwallowWhole")).OrderBy(d => d.defName, StringComparer.Ordinal))
+                {
+                    Pawn dealer = dealers.TryGetValue(damage, out PawnKindDef kind) ? Make(kind, null, map.Center) : wild;
+                    List<Hediff> before = kip.health.hediffSet.hediffs.ToList();
+                    try
+                    {
+                        kip.TakeDamage(Propagating(damage, 3f, dealer, kip.RaceProps.body.corePart));
+                    }
+                    catch (Exception e)
+                    {
+                        threw.Add(damage.defName + " from a " + dealer.KindLabel + ": " + e.GetType().Name + " in " + e.TargetSite?.DeclaringType?.FullName);
+                    }
+                    PutOutFires(map);
+                    List<Hediff> left = kip.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+                    dealt += left.Count > 0 ? 1 : 0;
+                    unnamed.AddRange(left.Where(h => !(Cause(h) is WoundCause c && c.Attacker != null && c.Attacker.Contains(dealer.KindLabel)))
+                        .Select(h => damage.defName + " from a " + dealer.KindLabel + ": " + Describe(h)));
+                    // Healed at once, as some damage downs Kip: removing wounds one by one stands Kip up again, a new job each time,
+                    // which the game, in one tick, takes for a loop.
+                    kip.health.Reset();
+                }
+                Check(dealt > 0 && unnamed.Count == 0, "each of Alpha Animals' kinds of damage that wounds Kip names the animal that dealt it, on each wound ("
+                    + dealt + " kinds, " + dealers.Count(d => Ours(d.Key)) + " from an animal that attacks with it)", string.Join(" / ", unnamed));
+                if (threw.Count > 0)
+                {
+                    Log.Message(P + "NOTE Alpha Animals' kinds of damage that fail in its own code or its framework's, dealt this way: " + string.Join(" / ", threw));
+                }
+                ExtraDamageChecks(map, wild, "AA_ExtraDamageInsectoidsClaws", null, "Megaspider", "Megascarab");
+                ExtraDamageChecks(map, wild, "AA_ExtraDamageMechanoidsClaws", Faction.OfMechanoids, "Mech_Lancer", "Mech_Scyther");
+            }
+            finally
+            {
+                foreach (Pawn beast in made)
+                {
+                    if (beast.Spawned)
+                    {
+                        beast.DeSpawn();
+                    }
+                    beast.Corpse?.Destroy();
+                    if (!beast.Destroyed && !Find.WorldPawns.Contains(beast))
+                    {
+                        Find.WorldPawns.PassToWorld(beast, PawnDiscardDecideMode.Discard);
+                    }
+                }
+            }
+        }
+
+        /// <summary>The animal's melee attack on the target, from beside it, as a surprise, which always lands; the new wounds.</summary>
+        private static List<Hediff> AnimalAttack(Pawn beast, Pawn target)
+        {
+            IntVec3 beside = GenAdj.CellsAdjacent8Way(target).FirstOrDefault(c => c.Standable(target.Map) && c.GetFirstPawn(target.Map) == null);
+            beast.Position = beside;
+            beast.Notify_Teleported();
+            List<Hediff> before = target.health.hediffSet.hediffs.ToList();
+            for (int i = 0; i < 10 && target.health.hediffSet.hediffs.All(h => before.Contains(h) || !OldWounds.Capture.Eligible(h)); i++)
+            {
+                beast.stances.SetStance(new Stance_Mobile());
+                beast.meleeVerbs.TryMeleeAttack(target, null, surpriseAttack: true);
+            }
+            PutOutFires(target.Map);
+            return target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+        }
+
+        /// <summary>
+        /// Alpha Animals' extra damage against insects or mechanoids: a hit that, on one, deals a second hit of its own,
+        /// which names no one, inside the first. Each names the animal, the second as the first's.
+        /// </summary>
+        private void ExtraDamageChecks(Map map, Pawn beast, string damageName, Faction faction, params string[] kindNames)
+        {
+            DamageDef damage = DefDatabase<DamageDef>.GetNamedSilentFail(damageName);
+            PawnKindDef kind = kindNames.Select(k => DefDatabase<PawnKindDef>.GetNamedSilentFail(k)).FirstOrDefault(k => k != null);
+            if (damage == null || kind == null)
+            {
+                return;
+            }
+            Pawn target = PawnGenerator.GeneratePawn(new PawnGenerationRequest(kind, faction, forceGenerateNewPawn: true));
+            target.health.Reset();
+            GenSpawn.Spawn(target, CellFinder.RandomClosewalkCellNear(map.Center, map, 6), map);
+            try
+            {
+                // Five hits, as armor can stop the second. The claws deal 2 here, and armor only less; the second hit deals
+                // 20 or 30, so what it leaves is a part lost, or more than 2.
+                bool Named(Hediff h) => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker?.Contains(beast.KindLabel) == true;
+                bool FromSecond(Hediff h) => h is Hediff_MissingPart || h.Severity > 2f;
+                List<Hediff> before = target.health.hediffSet.hediffs.ToList();
+                for (int i = 0; i < 5 && !target.Dead; i++)
+                {
+                    target.TakeDamage(Propagating(damage, 2f, beast, target.RaceProps.body.corePart));
+                }
+                List<Hediff> left = target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+                // The parts under a part the second hit takes off, which the health tab doesn't list, record nothing.
+                List<Hediff_MissingPart> listed = target.health.hediffSet.GetMissingPartsCommonAncestors();
+                List<Hediff> under = left.Where(h => h is Hediff_MissingPart missing && !listed.Contains(missing)).ToList();
+                left = left.Except(under).ToList();
+                if (left.FirstOrDefault(FromSecond) is Hediff second)
+                {
+                    Sample("the second hit of Alpha Animals' " + damage.label + " on a " + target.KindLabel, Tip(second, target));
+                }
+                Check(left.Any(FromSecond) && left.All(Named) && under.All(h => Cause(h) == null), "Alpha Animals' " + damage.label + " on a "
+                    + target.KindLabel + ", and the second hit it deals inside the first, which names no one, each name the animal; the parts under a part it takes off record nothing",
+                    string.Join("; ", left.Concat(under).Select(Describe)));
+            }
+            finally
+            {
+                if (target.Spawned)
+                {
+                    target.DeSpawn();
+                }
+                target.Corpse?.Destroy();
+                if (!target.Destroyed && !Find.WorldPawns.Contains(target))
+                {
+                    Find.WorldPawns.PassToWorld(target, PawnDiscardDecideMode.Discard);
+                }
+            }
+        }
+
+        // Damage at a part, past armor, that the damage worker carries on as it would a hit: to other parts, and to what
+        // the worker adds, as a mod's does.
+        private static DamageInfo Propagating(DamageDef def, float amount, Thing instigator, BodyPartRecord part)
+        {
+            DamageInfo dinfo = new DamageInfo(def, amount, 0f, -1f, instigator, part);
+            dinfo.SetIgnoreArmor(ignoreArmor: true);
+            return dinfo;
+        }
+
         // Vanilla Expanded Framework's outposts, on which Vanilla Outposts Expanded and other mods build theirs. An outpost
         // keeps its pawns itself: on no map, in no caravan and off the world's pawns, where the game places them nowhere.
         private const string FrameworkId = "OskarPotocki.VanillaFactionsExpanded.Core";
@@ -1662,14 +2305,15 @@ namespace OWTest
             int token = ActionContexts.Push(WoundContext.Operation, patient, doctor, "test operation");
             Harmony harmony = new Harmony("owtest.skip");
             System.Reflection.MethodInfo original = AccessTools.Method(typeof(HediffGiver_Heat), nameof(HediffGiver_Heat.OnIntervalPassed));
+            DamageInfo? none = null;
             try
             {
                 giver.OnIntervalPassed(patient, null);
-                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, null, out ActionContexts.Frame frame) && frame.operation == "test operation",
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, ref none, out ActionContexts.Frame frame) && frame.operation == "test operation",
                     "the heat check inside an operation pushes and pops its own frame, and leaves the operation's", "depth " + ActionContexts.Depth);
                 harmony.Patch(original, prefix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(SkipOriginal))) { priority = Priority.First });
                 giver.OnIntervalPassed(patient, null);
-                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, null, out frame) && frame.operation == "test operation",
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, ref none, out frame) && frame.operation == "test operation",
                     "with another mod's prefix skipping the heat check, the operation's frame is still there", "depth " + ActionContexts.Depth);
             }
             finally
@@ -2288,6 +2932,132 @@ namespace OWTest
         }
 
         /// <summary>
+        /// Claws whose hit deals a second hit of its own inside the first, at <see cref="At"/>, that names no one, as Alpha
+        /// Animals' claws do on an insect or a mechanoid.
+        /// </summary>
+        private sealed class SecondHitWorker : DamageWorker_AddInjury
+        {
+            internal static BodyPartRecord At;
+
+            protected override void ApplySpecialEffectsToPart(Pawn pawn, float totalDamage, DamageInfo dinfo, DamageResult result)
+            {
+                base.ApplySpecialEffectsToPart(pawn, totalDamage, dinfo, result);
+                pawn.TakeDamage(Plain(DamageDefOf.Cut, 5f, null, At));
+            }
+        }
+
+        /// <summary>
+        /// A second hit that names no one, dealt to the pawn inside Zed's hit, as another mod's damage can deal it, is
+        /// Zed's; inside a hit that names no one either, and after Zed's, such a cut is not recorded. The claws are the
+        /// game's cut with the worker above, the test's own; a wound saves no damage def, and its cause only the name.
+        /// Each hit on a part of its own, so that none merges into another.
+        /// </summary>
+        private void SecondHitChecks(Map map, Pawn zed)
+        {
+            Pawn yul = MakeColonist("Yul", map);
+            DamageDef claws = (DamageDef)AccessTools.Method(typeof(object), "MemberwiseClone").Invoke(DamageDefOf.Cut, null);
+            claws.defName = "OWTest_SecondHitClaws";
+            claws.label = "test claws";
+            claws.workerClass = typeof(SecondHitWorker);
+            AccessTools.Field(typeof(DamageDef), "workerInt").SetValue(claws, null);
+            BodyPartRecord torso = yul.RaceProps.body.corePart;
+            BodyPartRecord leg = PartNamed(yul, "Leg");
+            try
+            {
+                SecondHitWorker.At = leg;
+                List<Hediff> before = yul.health.hediffSet.hediffs.ToList();
+                DamageInfo hit = new DamageInfo(claws, 3f, 0f, -1f, zed, torso);
+                hit.SetIgnoreArmor(ignoreArmor: true);
+                yul.TakeDamage(hit);
+                Hediff second = yul.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && OldWounds.Capture.Eligible(h) && h.Part == leg);
+                string tip = second != null ? Tip(second, yul) : "";
+                Check(second != null && Cause(second) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Zed"
+                    && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed"),
+                    "Zed's claws deal Yul a second hit, which names no one, inside the first: the cut it leaves is Zed's",
+                    (second != null ? Describe(second) + "\n" + tip : "no cut on the leg: " + Parts(yul, leg)));
+                Sample("a second hit, which names no one, dealt inside Zed's", tip);
+
+                // A wild animal's, named by what it is: the article is the language's, "an elephant".
+                Pawn elephant = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDef.Named("Elephant"), null, forceGenerateNewPawn: true));
+                try
+                {
+                    BodyPartRecord otherLeg = yul.RaceProps.body.AllParts.Last(p => p.def.defName == "Leg");
+                    SecondHitWorker.At = otherLeg;
+                    before = yul.health.hediffSet.hediffs.ToList();
+                    DamageInfo wild = new DamageInfo(claws, 3f, 0f, -1f, elephant, yul.RaceProps.body.AllParts.Last(p => p.def.defName == "Arm"));
+                    wild.SetIgnoreArmor(ignoreArmor: true);
+                    yul.TakeDamage(wild);
+                    second = yul.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && OldWounds.Capture.Eligible(h) && h.Part == otherLeg);
+                    tip = second != null ? Tip(second, yul) : "";
+                    Check(elephant.Name == null && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: an elephant"),
+                        "a wild elephant's claws deal Yul a second hit too, and it reads \"Cause: an elephant\"",
+                        (second != null ? Describe(second) + "\n" + tip : "no cut on the other leg: " + Parts(yul, otherLeg)));
+                }
+                finally
+                {
+                    Find.WorldPawns.PassToWorld(elephant, PawnDiscardDecideMode.Discard);
+                }
+
+                before = yul.health.hediffSet.hediffs.ToList();
+                SecondHitWorker.At = PartNamed(yul, "Neck");
+                DamageInfo anonymous = new DamageInfo(claws, 3f, 0f, -1f, null, PartNamed(yul, "Arm"));
+                anonymous.SetIgnoreArmor(ignoreArmor: true);
+                yul.TakeDamage(anonymous);
+                List<Hediff> unnamed = yul.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+                Check(unnamed.Count >= 2 && unnamed.All(h => Cause(h)?.Evidence == Evidence.Unrecorded),
+                    "inside claws that name no one, the second hit isn't recorded either", string.Join("; ", unnamed.Select(Describe)));
+
+                before = yul.health.hediffSet.hediffs.ToList();
+                yul.TakeDamage(Plain(DamageDefOf.Cut, 4f, null, PartNamed(yul, "Jaw")));
+                List<Hediff> after = yul.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+                Check(after.Count == 1 && Cause(after[0])?.Evidence == Evidence.Unrecorded && ActionContexts.Depth == 0,
+                    "after Zed's hit, a cut on Yul that names no one isn't Zed's, and no frame is left open", string.Join("; ", after.Select(Describe)));
+            }
+            finally
+            {
+                SecondHitWorker.At = null;
+            }
+        }
+
+        /// <summary>
+        /// An injury of a kind the game doesn't count as bad, as the one another mod puts on a part growing back, which no
+        /// one dealt, is no wound: it gets nothing, even added with Zed's damage. The def is the test's own, so the injury
+        /// is removed before the game is saved.
+        /// </summary>
+        private void NotBadCheck(Map map, Pawn zed)
+        {
+            Pawn nell = MakeColonist("Nell", map);
+            HediffDef growingDef = new HediffDef
+            {
+                defName = "OWTest_Regrowing",
+                label = "regrowing",
+                hediffClass = typeof(Hediff_Injury),
+                injuryProps = DamageDefOf.Cut.hediff.injuryProps,
+                isBad = false,
+                maxSeverity = 10f,
+            };
+            BodyPartRecord arm = PartNamed(nell, "Arm");
+            Hediff growing = HediffMaker.MakeHediff(growingDef, nell, arm);
+            growing.Severity = 2f;
+            try
+            {
+                nell.health.AddHediff(growing, arm, new DamageInfo(DamageDefOf.Cut, 2f, 0f, -1f, zed, arm));
+                string tip = Tip(growing, nell);
+                Check(nell.health.hediffSet.hediffs.Contains(growing) && !OldWounds.Capture.Eligible(growing) && Cause(growing) == null
+                    && !tip.Contains("Cause:") && !tip.Contains("On record for"),
+                    "an injury the game doesn't count as bad, as on a part growing back, gets nothing from Old Wounds, even added with Zed's damage",
+                    Describe(growing) + "\n" + tip);
+            }
+            finally
+            {
+                if (nell.health.hediffSet.hediffs.Contains(growing))
+                {
+                    nell.health.RemoveHediff(growing);
+                }
+            }
+        }
+
+        /// <summary>
         /// A condition of a def that can be hidden, as another mod's hidden infection, gets nothing, before and after it
         /// shows: its sentence may name a source the player never saw. The def is the test's own, so the condition is
         /// removed before the game is saved.
@@ -2781,6 +3551,46 @@ namespace OWTest
             {
                 goneLoadIDs.Add(wound.loadID);
             }
+        }
+
+        /// <summary>
+        /// Resurrection, as a resurrector mech serum, a ritual or another mod's power does it (ResurrectionUtility.TryResurrect,
+        /// then Pawn_HealthTracker.Notify_Resurrected): the open wounds close and a lost part grows back, each taking its
+        /// cause with it, while a scar stays, the same condition, with the cause it had. A resurrection may also turn an
+        /// open wound into a scar, which keeps its cause too.
+        /// </summary>
+        private void ResurrectionChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle)
+        {
+            Pawn noa = MakeColonist("Noa", map);
+            Hediff_Injury scar = Scar(noa, zed, "Leg");
+            Hediff_Injury cut = Wound(noa, zed, "Torso");
+            Hediff_MissingPart finger = ShootOff(noa, PartNamed(noa, "Finger"), vex, rifle);
+            WoundCause scarCause = Cause(scar);
+            if (!Check(scar != null && scarCause?.Attacker == "Zed" && Cause(cut)?.Attacker == "Zed" && Cause(finger)?.Attacker == "Vex",
+                "Noa has a scar and a cut from Zed, and a finger Vex shot off, each recorded",
+                string.Join("; ", noa.health.hediffSet.hediffs.Select(Describe))))
+            {
+                return;
+            }
+            noa.Kill(null);
+            bool back = noa.Dead && ResurrectionUtility.TryResurrect(noa);
+            string tip = back ? Tip(scar, noa) : "";
+            Check(back && !noa.Dead && noa.health.hediffSet.hediffs.Contains(scar) && Cause(scar) == scarCause
+                && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed"),
+                "Noa dies and is resurrected: the scar stays, with Zed's cause", (back ? "" : "not resurrected; ") + Describe(scar) + "\n" + tip);
+            CheckGone(noa, cut, "the open cut closes as Noa comes back, with its cause");
+            CheckGone(noa, finger, "the finger grows back, and its loss goes, with its cause");
+
+            // Again, with every open wound turned into a scar, as a resurrection with side effects may do.
+            Hediff_Injury fresh = Wound(noa, zed, "Arm");
+            WoundCause freshCause = Cause(fresh);
+            noa.Kill(null);
+            back = noa.Dead && ResurrectionUtility.TryResurrect(noa, new ResurrectionParams { gettingScarsChance = 1f });
+            tip = back && fresh != null ? Tip(fresh, noa) : "";
+            Check(back && fresh != null && freshCause?.Attacker == "Zed" && noa.health.hediffSet.hediffs.Contains(fresh) && fresh.IsPermanent()
+                && Cause(fresh) == freshCause && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: Zed"),
+                "resurrected again, with every open wound scarring, Zed's new cut on Noa's arm is a scar, and keeps its cause",
+                (back ? "" : "not resurrected; ") + Describe(fresh) + "\n" + tip);
         }
 
         /// <summary>
@@ -5155,7 +5965,7 @@ namespace OWTest
         private static string Handling(HediffDef def)
         {
             bool hidden = OldWounds.Capture.CanBeHidden(def);
-            if (OldWounds.Capture.EligibleClass(def.hediffClass))
+            if (OldWounds.Capture.EligibleDef(def))
             {
                 return hidden ? "recorded, can be hidden" : "recorded";
             }
@@ -5168,9 +5978,40 @@ namespace OWTest
         /// def is loaded with only, any one of them, separated by |, as the <c>MayRequire</c> or <c>MayRequireAnyOf</c>
         /// in its XML gives. Lines starting with # are comments.
         /// </summary>
-        private static List<string> ReviewedCoverage()
+        /// <summary>
+        /// The tested mods' wounds: for each mod in coverage-mods.tsv that is loaded, each of its conditions that Old Wounds
+        /// records or that the game shows as a wound, against that list, so that an update of the mod that adds a kind of
+        /// wound, or makes a condition one, fails until the list is reviewed again. Its other conditions get no cause and
+        /// are only counted, above: an update that adds a buff fails nothing. The mods it checks.
+        /// </summary>
+        private HashSet<string> ModCoverageChecks(List<string[]> rows, List<string> running)
         {
-            using (Stream stream = typeof(OWTestComponent).Assembly.GetManifestResourceStream("coverage.tsv"))
+            List<string[]> lines = ReviewedCoverage("coverage-mods.tsv").Select(l => l.Split('\t')).ToList();
+            HashSet<string> mods = new HashSet<string>(lines.Where(f => f.Length == 6).Select(f => f[0]));
+            foreach (string mod in mods.Where(running.Contains).OrderBy(m => m, StringComparer.Ordinal))
+            {
+                Dictionary<string, string> now = rows.Where(r => r[0] == mod && (r[3].StartsWith("recorded", StringComparison.Ordinal) || r[4] == "wound"))
+                    .ToDictionary(r => r[1], r => string.Join("\t", r));
+                // A line with "-" for its def says the mod has none.
+                Dictionary<string, string> reviewed = lines.Where(f => f.Length == 6 && f[0] == mod && f[1] != "-" && (f[5] == "-" || f[5].Split('|').Any(running.Contains)))
+                    .GroupBy(f => f[1]).ToDictionary(g => g.Key, g => string.Join("\t", g.First().Take(5)));
+                List<string> differences = now.Where(n => !reviewed.ContainsKey(n.Key)).Select(n => "new: " + n.Value)
+                    .Concat(reviewed.Where(r => !now.ContainsKey(r.Key)).Select(r => "gone: " + r.Value))
+                    .Concat(now.Where(n => reviewed.TryGetValue(n.Key, out string was) && was != n.Value).Select(n => "changed: " + reviewed[n.Key] + " -> " + n.Value))
+                    .ToList();
+                Check(differences.Count == 0 && lines.All(f => f.Length == 6),
+                    (now.Count == 0 ? "as the reviewed list says, " + mod + " defines no condition that Old Wounds records or the game shows as a wound"
+                        : (now.Count == 1 ? "the one condition " : "each of the " + now.Count + " conditions ") + mod
+                        + " defines that Old Wounds records or the game shows as a wound is in the reviewed list, handled as it says"),
+                    differences.Count + " difference(s)" + (lines.Any(f => f.Length != 6) ? ", and lines without six fields" : "") + ": "
+                    + string.Join(" / ", differences.Take(20)));
+            }
+            return mods;
+        }
+
+        private static List<string> ReviewedCoverage(string resource = "coverage.tsv")
+        {
+            using (Stream stream = typeof(OWTestComponent).Assembly.GetManifestResourceStream(resource))
             {
                 if (stream == null)
                 {
@@ -5241,7 +6082,8 @@ namespace OWTest
             List<string[]> others = rows.Where(r => !OfficialPackages.Contains(r[0])).ToList();
             Log.Message(P + "coverage: " + others.Count + " condition(s) from other mods"
                 + (others.Count > 0 ? ": " + string.Join(", ", others.GroupBy(r => r[3]).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => g.Count() + " " + g.Key)) : ""));
-            foreach (string[] r in others.Where(r => r[4] == "wound" && !r[3].StartsWith("recorded", StringComparison.Ordinal)))
+            HashSet<string> reviewedMods = ModCoverageChecks(rows, running);
+            foreach (string[] r in others.Where(r => !reviewedMods.Contains(r[0]) && r[4] == "wound" && !r[3].StartsWith("recorded", StringComparison.Ordinal)))
             {
                 Log.Message(P + "NOTE coverage: " + r[1] + " (" + r[0] + ", " + r[2] + ") is shown as a wound, but gets no cause; review it");
             }

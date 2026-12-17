@@ -390,7 +390,9 @@ namespace OldWounds
                     text = "OldWounds.Unrecorded".Translate().RawText;
                     break;
                 case Evidence.Observed:
-                    text = AttackText(cause, hediff);
+                    // An attacker alone, with no template around it to do so, gets the language's own fixes too, as the
+                    // English "a" before a vowel: "an elephant".
+                    text = Find.ActiveLanguageWorker.PostProcessed(AttackText(cause, hediff));
                     break;
                 default:
                     string damage = Label<DamageDef>(cause.damageDef, cause.damageLabel);

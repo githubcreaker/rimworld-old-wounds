@@ -9,13 +9,18 @@
 [Hh]ediffs?
 [Hh]umanlikes?
 [Mm]echanitors?
+[Mm]echanoids?
 [Mm]echlinks?
+[Mm]egaspiders?
 [Mm]etalhorrors?
 [Nn]ulled
+[Pp]sycast(s|er|ers)?
+[Pp]syfocus
 [Pp]sylinks?
 [Pp]reset('s)?
 [Qq]uadrums?
 [Rr]enderer('s)?
+[Rr]esurrectors?
 [Ss]carless
 [Ss]creenshots?('s)?
 [Ss]ublinks?
@@ -27,6 +32,9 @@
 Andreas
 Ari('s)?
 Bea('s)?
+Bryn('s)?
+Cy('s)?
+Dax('s)?
 DLCs?
 DLLs
 Eda('s)?
@@ -35,6 +43,7 @@ GitHub
 Hana
 Horaxian
 ILSpy
+Jas('s)?
 Kai
 Lovin('s)?
 Ludeon
@@ -51,6 +60,7 @@ Pia
 Quin
 RimWorld
 rumdl('s)?
+Ren('s)?
 Rio('s)?
 Rook('s)?
 Septober
@@ -62,4 +72,5 @@ Waylith
 Wes
 Wyn('s)?
 Yan('s)?
+Yul('s)?
 gladius

@@ -26,6 +26,7 @@ public static bool WoundCauses.TryGet(Hediff hediff, out WoundCause cause)
 Old Wounds records a cause for injuries, for missing body parts that the health tab lists, and for porcupine quills (Odyssey). It's false for any other condition, and for:
 
 - A missing part the health tab doesn't list, as a hand under a missing arm.
+- One of those whose def the game doesn't count as bad (`HediffDef.isBad` is false), as an injury a mod puts on a part growing back.
 - A wound from before Old Wounds was added to the game, until an injury merges into it.
 - A null hediff.
 
@@ -33,7 +34,7 @@ A `WoundCause` is read only. Its `Evidence` says how the cause is known, and whi
 
 | `Evidence` | Meaning | Values |
 | --- | --- | --- |
-| `Observed` | From the damage: who dealt it, and with what. | `Tick`, `Place`, `Attacker`, `AttackerNamed`, `Unseen`, `WeaponDef` |
+| `Observed` | From the damage: who dealt it, and with what. Damage that names no one, which a mod deals the pawn while the game applies a hit to them that names its attacker, as extra damage from a damage worker, is that hit's. | `Tick`, `Place`, `Attacker`, `AttackerNamed`, `Unseen`, `WeaponDef` |
 | `Contextual` | From what the pawn was going through: `Context` says what. | `Tick`, `Place`, `Context`; for an operation, `Operation`, `Doctor`, `DoctorNamed` and `Failed`; for a brain destroyed as a pawn was downed, who downed them, as for `Observed`; for a porcupine's defensive quill, the porcupine's race in `WeaponDef` |
 | `PreExisting` | The pawn had it when the game made them, or when another mod gave it back from a copy that holds no record, as Character Editor's presets do. | none: when and where are unknown |
 | `Unrecorded` | Added with nothing that says why. | `Tick`, `Place` |

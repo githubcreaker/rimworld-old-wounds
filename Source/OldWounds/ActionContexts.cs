@@ -6,12 +6,13 @@ namespace OldWounds
 {
     /// <summary>
     /// The actions a wound can happen during (DESIGN.md, "Action contexts"): an operation, or exposure to cold, heat,
-    /// burning ground or vacuum. A patch pushes a frame for its patient as the action starts and pops it, in a Harmony
-    /// finalizer, as the action ends, whether it returned or threw. The capture takes the innermost frame for the
-    /// wounded pawn. The prefix gives the finalizer a token, the frame's place counted from 1, as Harmony skips the
-    /// prefix when another mod's prefix before it skips the method, but runs the finalizer, which then gets 0: nothing
-    /// to pop. Frames are structs in an array, as the exposure frames are pushed for every pawn at every health
-    /// interval: pushing and popping one allocates nothing.
+    /// burning ground or vacuum; and the hits the game is applying to a pawn that name who or what dealt them. A patch
+    /// pushes a frame for its patient as the action starts and pops it, in a Harmony finalizer, as the action ends,
+    /// whether it returned or threw. The capture takes the innermost frame for the wounded pawn. The prefix gives the
+    /// finalizer a token, the frame's place counted from 1, as Harmony skips the prefix when another mod's prefix before
+    /// it skips the method, but runs the finalizer, which then gets 0: nothing to pop. Frames are structs in an array, as
+    /// the exposure frames are pushed for every pawn at every health interval, and a hit's for every hit: pushing and
+    /// popping one allocates nothing.
     /// </summary>
     internal static class ActionContexts
     {
@@ -24,6 +25,12 @@ namespace OldWounds
             public bool failed;
             /// <summary>What the context comes from, where it names a thing: the animal whose quills they are.</summary>
             public Thing source;
+            /// <summary>
+            /// A hit being applied to the patient, with no context of its own: the damage it deals names who or what dealt
+            /// it, which damage that names no one, dealt inside it, takes (<see cref="TryFind"/>).
+            /// </summary>
+            public bool hit;
+            public DamageInfo damage;
         }
 
         // One stack per thread: the game adds hediffs on its main thread, but a frame must never leak to another.
@@ -31,7 +38,17 @@ namespace OldWounds
         [ThreadStatic] private static int depth;
 
         /// <summary>Pushes a frame and returns its token, which the finalizer gives back to <see cref="PopTo"/>.</summary>
-        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, string operation = null, Thing source = null)
+        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, string operation = null, Thing source = null) =>
+            Push(new Frame { context = context, patient = patient, doctor = doctor, operation = operation, source = source });
+
+        /// <summary>
+        /// Pushes a frame for a hit on this pawn as the game applies it, if its damage names who or what dealt it, and
+        /// returns its token; 0, pushing nothing, for damage that names no one.
+        /// </summary>
+        internal static int PushHit(Pawn patient, DamageInfo dinfo) =>
+            Capture.NamesAttacker(dinfo) ? Push(new Frame { patient = patient, hit = true, damage = dinfo }) : 0;
+
+        private static int Push(Frame frame)
         {
             if (stack == null)
             {
@@ -41,7 +58,7 @@ namespace OldWounds
             {
                 Array.Resize(ref stack, depth * 2);
             }
-            stack[depth] = new Frame { context = context, patient = patient, doctor = doctor, operation = operation, source = source };
+            stack[depth] = frame;
             return ++depth;
         }
 
@@ -82,22 +99,54 @@ namespace OldWounds
         /// a surgical mod's may, whatever it names as the weapon. Damage naming anyone or anything else, as a trap's, a
         /// pawn's, or a weapon's with no attacker, that another mod deals there, is not the procedure's, nor the
         /// operation's around an emergence.
+        /// <para>
+        /// A hit frame is no context: damage that names no one, dealt to its pawn inside it, as the second hit another
+        /// mod's damage deals the pawn it strikes, takes the hit's attacker, weapon and what it hit with, keeping its own
+        /// kind of damage, in <paramref name="dinfo"/>; each frame around the hit then sees it as the hit's. A frame
+        /// inside the hit sees it as it was dealt, as an emergence the hit sets off that wounds the host. The damage a
+        /// frame inside the hit applies to, as what downed a pawn there, still becomes the hit's beyond it.
+        /// </para>
         /// </summary>
-        internal static bool TryFind(Pawn patient, Hediff hediff, DamageInfo? dinfo, out Frame frame)
+        internal static bool TryFind(Pawn patient, Hediff hediff, ref DamageInfo? dinfo, out Frame frame)
         {
+            frame = default;
+            bool found = false;
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient == patient && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
+                if (stack[i].patient != patient)
+                {
+                    continue;
+                }
+                if (stack[i].hit)
+                {
+                    if (IsAnonymous(dinfo))
+                    {
+                        dinfo = Within(stack[i].damage, dinfo.Value);
+                    }
+                }
+                else if (!found && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
                     && (stack[i].context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo))
                     && (!IsExposure(stack[i].context) || IsAnonymous(dinfo))
                     && (!IsProcedure(stack[i].context) || IsProcedureDamage(dinfo, stack[i].context, stack[i].doctor)))
                 {
                     frame = stack[i];
-                    return true;
+                    found = true;
                 }
             }
-            frame = default;
-            return false;
+            return found;
+        }
+
+        /// <summary>
+        /// Damage dealt inside a hit, as that hit's: the hit's attacker, weapon, what it hit with and the weapon's
+        /// quality, with the damage's own kind, amount and part.
+        /// </summary>
+        private static DamageInfo Within(DamageInfo hit, DamageInfo inner)
+        {
+            DamageInfo within = hit;
+            within.Def = inner.Def;
+            within.SetAmount(inner.Amount);
+            within.SetHitPart(inner.HitPart);
+            return within;
         }
 
         private static bool IsDefenseQuill(Pawn patient, Hediff hediff, DamageInfo? dinfo) =>

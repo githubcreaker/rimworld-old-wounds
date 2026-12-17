@@ -1,0 +1,27 @@
+# The conditions of the mods the tests load with --with-mod that Old Wounds records or that the game shows as wounds,
+# with how Old Wounds handles each: main's coverage check (README.md beside this folder, "Scenarios") fails, for a
+# loaded mod listed here, when the mod's differ. Only those: the mod's other conditions get no cause, so a new one
+# fails nothing. The columns and handling are coverage.tsv's; the package is in lower case. A mod with none has one
+# line with "-" in each column but the package.
+#
+# To review it after a mod's update, compare the reports run.sh keeps, results/<config>-coverage.tsv, with this list.
+
+# Vanilla Expanded Framework, reviewed for its 1.7 folder as of 2026-12-16: its own two injuries.
+oskarpotocki.vanillafactionsexpanded.core	VEF_AcidBurn	Verse.Hediff_Injury	recorded	wound	-
+oskarpotocki.vanillafactionsexpanded.core	VEF_PermanentBurn	Verse.Hediff_Injury	recorded	wound	-
+
+# Vanilla Psycasts Expanded, reviewed for its 1.7 folder as of 2026-12-16: the rot of its liferot; the injury a part
+# regrowing in its regenerative coma has, which no one dealt and the game doesn't count as bad, so no wound; and
+# darkvision, a psycast that shows on the eyes as a wound would, but is no wound either. Neither gets a cause.
+vanillaexpanded.vpsycastse	VPE_Darkvision	VanillaPsycastsExpanded.Nightstalker.Hediff_Darkvision	sentence	wound	-
+vanillaexpanded.vpsycastse	VPE_Darkvision_Display	Verse.Hediff	sentence	wound	-
+vanillaexpanded.vpsycastse	VPE_Regenerating	Verse.Hediff_Injury	sentence	wound	-
+vanillaexpanded.vpsycastse	VPE_Rot	Verse.Hediff_Injury	recorded	wound	-
+
+# Alpha Animals, reviewed for its 1.7 folder as of 2026-12-16: its own lasting burn. Its other damage gives the game's
+# injuries, or Vanilla Expanded Framework's acid burn.
+sarg.alphaanimals	AA_PermanentBurn	Verse.Hediff_Injury	recorded	wound	-
+
+# Expanded Prosthetics and Organ Engineering - Forked, reviewed for the 1.6 folder it loads on 1.7 as of 2026-12-16:
+# no condition of its own is a wound or shown as one; its prostheses and organs are added parts.
+vat.epoeforked	-	-	-	-	-
