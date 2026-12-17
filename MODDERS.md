@@ -2,6 +2,26 @@
 
 Old Wounds has two interfaces for other mods: one reads the cause it recorded for a wound, and one tells it where a pawn is when the game can't say. Everything else in `OldWounds.dll` is internal to the mod and may change in any version. If you need something these two don't give, open an issue on [GitHub](https://github.com/githubcreaker/rimworld-old-wounds/issues).
 
+Most mods need neither: Old Wounds records the wounds a mod deals from what the game itself holds, as it does the game's own.
+
+## How Old Wounds records your mod's wounds
+
+Old Wounds has no code for most mods. It records a wound's cause as the game adds it, from what the game holds then, and a mod's damage and conditions give it the same. What it goes by:
+
+- **Which conditions get a cause.** Those of the game's classes of wound, or of a class of yours built on one, `Hediff_Injury`, `Hediff_MissingPart` or Odyssey's `Hediff_PorcupineQuill`, whose def the game counts as bad (`HediffDef.isBad`). A condition of any other class gets none, even one that shows on the body as a wound does: its tooltip has the game's own cause line, where the game wrote one and the condition can never be hidden. A wound whose def isn't bad, as the injury a mod puts on a part growing back, gets none either.
+- **When.** As the condition is added through `HediffSet.AddDirect`, which `Pawn_HealthTracker.AddHediff` and the game's damage go through. One put straight into the pawn's `health.hediffSet.hediffs` gets none. One hidden from the player as it's added shows nothing, then or later, and a missing part the health tab doesn't list, as a hand under a missing arm, gets none.
+- **Who dealt it.** Damage whose `DamageInfo` names an `Instigator`, a `Weapon` or a `WeaponLinkedHediff` is theirs. To have yours credited, give its `DamageInfo` the attacker and, where there is one, the weapon, then deal it with `Thing.TakeDamage`, or pass it to `AddHediff` with the condition you add.
+- **Damage that names no one, and a wound added with no damage,** take their cause from what is happening to the pawn:
+  - Damage inside a hit on the same pawn that names its attacker, as extra damage a damage worker deals, is that hit's. A wound added there with no damage isn't.
+  - In an operation from a medical bill, a recipe of yours included, either is the operation's, as is damage that names the doctor: its label, the doctor and whether it failed. So is either as a metalhorror emerges (Anomaly).
+  - Damage while the game's own cold, heat, burning ground or vacuum hurts the pawn is theirs.
+  - Otherwise the tooltip says "not recorded", with the damage's kind if there was damage. In developer mode, the log names the method that added it, once for each method: `[Old Wounds] No cause recorded for <def> on <pawn>, added by <Type.Method>.`
+- **A pawn being made.** A wound added while the game generates a pawn, or before a game is under way, is one the pawn arrived with (`PreExisting`).
+- **Merges and copies.** Injuries merge as `Hediff.TryMergeWith` decides, your class's override included: the wound keeps its first cause, and the one merged in becomes its latest. A copy made with `Hediff.CopyFrom`, as Anomaly's duplicates' wounds are, keeps its original's cause. A wound your mod gives back by making a new one, as from a saved copy of a pawn, is recorded as new, dated then. Old Wounds marks Character Editor's presets' wounds as ones the pawn arrived with; if your mod needs the same, open an issue.
+- **Where.** From the map the pawn is on or the caravan they're in; for a place of your mod's that is neither, register a finder ([Saying where a pawn is](#saying-where-a-pawn-is)).
+
+Old Wounds has code for another mod only where the game holds nothing to go by: Character Editor's presets, and the outposts of Vanilla Expanded Framework. Each is used only when that mod is loaded, and if an update of it moves what Old Wounds needs, the log says so once. The in-game tests ([Tests/InGame/README.md](Tests/InGame/README.md)) check these rules against several mods' content, and fail, until the change is reviewed, when one of those mods adds or changes a condition that Old Wounds records or that shows as a wound.
+
 ## Supporting Old Wounds without requiring it
 
 Reference `1.7/Assemblies/OldWounds.dll` from Old Wounds' folder, and don't ship a copy of it: the game would load it a second time. In your project file:
