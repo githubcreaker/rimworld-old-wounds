@@ -62,9 +62,15 @@ That is 88 launches, about 21 minutes. A skipped check must be one the configura
 
 Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers would offer the new version as soon as its commit is there, before it can be downloaded. The Workshop item and the GitHub release come first, from the tag.
 
-1. Set the new version in `Source/OldWounds/OldWounds.csproj`, `About/About.xml` and `About/Manifest.xml`. Add its section to the changelog. Build the DLL, run `check --worktree`, then commit, without pushing.
+1. Set the new version in `Source/OldWounds/OldWounds.csproj`, `About/About.xml` and `About/Manifest.xml`. Add its section to the changelog. Build the DLL and run `check --worktree`. Then check whether Steam has updated the game, Harmony or a group's mods since they were last tested:
 
-2. Run `qualify --out DIR` on that commit, with RimWorld closed.
+   ```bash
+   Tests/InGame/run.sh --check-mods
+   ```
+
+   If anything differs, run with `--record-mods`, with RimWorld closed, each group that loads it, or every group when the game or Harmony differs, as [Tests/InGame/README.md](../InGame/README.md#the-versions-of-the-game-and-the-mods) says, and fix what fails. Once they pass, `Tests/InGame/tested-mods.tsv` lists the new versions, and it goes in the commit. Then commit, without pushing.
+
+2. Run `qualify --out DIR` on that commit, with RimWorld closed. Each group's log warns about anything that differs from the versions `tested-mods.tsv` lists, and `DIR/tests/<group>/results/mods.tsv` lists the versions of the game and the mods it tested with.
 
 3. Tag the commit with an annotated tag, as `git tag -a v0.1.0 -m "Old Wounds 0.1.0"`, without pushing it, then run `verify --report DIR/release-report.json`.
 

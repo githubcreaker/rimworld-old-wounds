@@ -1812,8 +1812,7 @@ namespace OWTest
                 }
                 List<Hediff> left = target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
                 // The parts under a part the second hit takes off, which the health tab doesn't list, record nothing.
-                List<Hediff_MissingPart> listed = target.health.hediffSet.GetMissingPartsCommonAncestors();
-                List<Hediff> under = left.Where(h => h is Hediff_MissingPart missing && !listed.Contains(missing)).ToList();
+                List<Hediff> under = UnderLostParts(target, left);
                 left = left.Except(under).ToList();
                 if (left.FirstOrDefault(FromSecond) is Hediff second)
                 {
@@ -2757,13 +2756,17 @@ namespace OWTest
             List<Hediff> before = gus.health.hediffSet.hediffs.ToList();
             Operate(gus, doctor, inspection, null, null);
             List<Hediff> added = gus.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+            // The parts under a part taken off, as the tongue under a jaw the incision takes off, record nothing.
+            List<Hediff> under = UnderLostParts(gus, added);
+            added = added.Except(under).ToList();
             // The inspection's incision is a cut too, from its own kind of damage.
             List<Hediff> emerged = added.Where(h => Cause(h)?.damageDef != DamageDefOf.SurgicalCut.defName).ToList();
             Hediff incision = added.FirstOrDefault(h => Cause(h)?.damageDef == DamageDefOf.SurgicalCut.defName);
             Check(implant.Emerging && emerged.Count > 0 && emerged.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Contextual
-                    && c.Context == WoundContext.Emergence && c.Operation == inspection.label && c.Doctor == null && c.Attacker == null),
-                "the metalhorror emerges during Gus's surgical inspection, and its wounds are the emergence's, not " + doctorName + "'s",
-                string.Join("; ", added.Select(Describe)));
+                    && c.Context == WoundContext.Emergence && c.Operation == inspection.label && c.Doctor == null && c.Attacker == null)
+                    && under.All(h => Cause(h) == null),
+                "the metalhorror emerges during Gus's surgical inspection, and its wounds are the emergence's, not " + doctorName
+                + "'s; the parts under a part taken off record nothing", string.Join("; ", added.Concat(under).Select(Describe)));
             string tip = emerged.Count > 0 ? Tip(emerged[0], gus) : "";
             Check(tip.Contains("Cause: a metalhorror emerged during " + inspection.label) && !tip.Contains(doctorName) && HasTimeSince(tip),
                 "their tooltip says a metalhorror emerged during the inspection, dated, and doesn't name " + doctorName, tip);
@@ -2784,10 +2787,12 @@ namespace OWTest
             before = hal.health.hediffSet.hediffs.ToList();
             implant.Emerge("test");
             emerged = hal.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
+            under = UnderLostParts(hal, emerged);
+            emerged = emerged.Except(under).ToList();
             tip = emerged.Count > 0 ? Tip(emerged[0], hal) : "";
             Check(emerged.Count > 0 && emerged.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Emergence && c.Operation == null)
-                && tip.Contains("Cause: a metalhorror emerged") && !tip.Contains("emerged during"),
-                "outside an operation, Hal's wounds say only that a metalhorror emerged", tip);
+                && under.All(h => Cause(h) == null) && tip.Contains("Cause: a metalhorror emerged") && !tip.Contains("emerged during"),
+                "outside an operation, Hal's wounds say only that a metalhorror emerged; the parts under a part taken off record nothing", tip);
             Sample("a wound from a metalhorror's emergence", tip);
             hal.health.RemoveHediff(implant);
             Check(ActionContexts.Depth == 0, "no action frame is left open after the emergences");
@@ -6478,6 +6483,16 @@ namespace OWTest
         private static bool HasTimeSince(string tip) => tip != null && Regex.IsMatch(tip, @"\((just now|[^()]+ ago)\)");
 
         private static int CountOf(string text, string part) => text == null ? 0 : Regex.Matches(text, Regex.Escape(part)).Count;
+
+        /// <summary>
+        /// The missing parts among these that the health tab doesn't list, as the tongue under a jaw taken off. They record
+        /// nothing, as Old Wounds records a cause only for the part the tab lists.
+        /// </summary>
+        private static List<Hediff> UnderLostParts(Pawn pawn, IEnumerable<Hediff> hediffs)
+        {
+            List<Hediff_MissingPart> listed = pawn.health.hediffSet.GetMissingPartsCommonAncestors();
+            return hediffs.Where(h => h is Hediff_MissingPart missing && !listed.Contains(missing)).ToList();
+        }
 
         private static string Describe(Hediff hediff)
         {
