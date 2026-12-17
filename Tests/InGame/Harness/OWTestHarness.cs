@@ -476,6 +476,22 @@ namespace OWTest
             {
                 CharacterEditorChecks(map, zed, vex, rifle);
             }
+            if (ModLister.GetActiveModWithIdentifier(EbsgId, ignorePostfix: true) == null)
+            {
+                Log.Message(P + "SKIP the EBSG Framework checks: run.sh --with-mod <its folder> loads it");
+            }
+            else
+            {
+                EbsgChecks(map, zed);
+            }
+            if (ModLister.GetActiveModWithIdentifier(CharacterDevelopmentId, ignorePostfix: true) == null)
+            {
+                Log.Message(P + "SKIP the Character Development checks: run.sh --with-mod <its folder> loads it");
+            }
+            else
+            {
+                CharacterDevelopmentChecks(map);
+            }
             if (OutpostDef() != null)
             {
                 OutpostChecks(map, zed);
@@ -992,6 +1008,199 @@ namespace OWTest
             strikeBy = null;
             strikeAt = pawn.health.hediffSet.hediffs.Count(OldWounds.Capture.Eligible);
             pawn.TakeDamage(Plain(DamageDefOf.Cut, 2f, by, strikePart));
+        }
+
+        private const string EbsgId = "EBSG.Framework";
+
+        /// <summary>
+        /// EBSG Framework, which gene mods build on. Its condition that takes off or damages chosen body parts does so with
+        /// damage of its own kind, genetic damage, from no attacker and with no weapon, then removes itself: nothing says
+        /// which condition it was, so each wound reads "not recorded", with the damage. Its outgoing damage stat scales a
+        /// hit before it lands: a stronger hit still names its attacker. No mod the tests load uses the framework, so they
+        /// make both conditions themselves, from its classes and defs, as a gene mod's XML would.
+        /// </summary>
+        private void EbsgChecks(Map map, Pawn zed)
+        {
+            Type props = AccessTools.TypeByName("EBSGFramework.HediffCompProperties_DamageBodyParts");
+            Type comp = AccessTools.TypeByName("EBSGFramework.HediffComp_DamageBodyParts");
+            Type partToDamage = AccessTools.TypeByName("EBSGFramework.PartToDamage");
+            System.Reflection.FieldInfo toRemove = TypedField(props, "bodyPartsToRemove", typeof(List<BodyPartDef>));
+            System.Reflection.FieldInfo removeCount = TypedField(props, "removeCount", typeof(int));
+            System.Reflection.FieldInfo toDamage = partToDamage != null ? TypedField(props, "bodyPartsToDamage", typeof(List<>).MakeGenericType(partToDamage)) : null;
+            System.Reflection.FieldInfo damageCount = TypedField(props, "damageCount", typeof(int));
+            System.Reflection.FieldInfo damagePart = TypedField(partToDamage, "bodyPart", typeof(BodyPartDef));
+            System.Reflection.FieldInfo damageAmount = TypedField(partToDamage, "damageAmount", typeof(float));
+            DamageDef genetic = DefDatabase<DamageDef>.GetNamedSilentFail("EBSG_GeneticDamage");
+            StatDef outgoing = DefDatabase<StatDef>.GetNamedSilentFail("EBSG_OutgoingDamageFactor");
+            HediffCompProperties settings = props != null && typeof(HediffCompProperties).IsAssignableFrom(props) && props.GetConstructor(Type.EmptyTypes) != null
+                ? (HediffCompProperties)Activator.CreateInstance(props) : null;
+            List<string> lacking = new (object found, string what)[]
+            {
+                (settings != null && comp != null && settings.compClass == comp ? settings : null, "HediffCompProperties_DamageBodyParts, whose comp is HediffComp_DamageBodyParts"),
+                (partToDamage?.GetConstructor(Type.EmptyTypes), "PartToDamage()"),
+                (toRemove, "List<BodyPartDef> bodyPartsToRemove"), (removeCount, "int removeCount"),
+                (toDamage, "List<PartToDamage> bodyPartsToDamage"), (damageCount, "int damageCount"),
+                (damagePart, "BodyPartDef PartToDamage.bodyPart"), (damageAmount, "float PartToDamage.damageAmount"),
+                (genetic?.hediff, "the damage def EBSG_GeneticDamage, with its injury"), (outgoing, "the stat EBSG_OutgoingDamageFactor"),
+            }.Where(m => m.found == null).Select(m => m.what).ToList();
+            if (!Check(lacking.Count == 0, "EBSG Framework has each class, field and def the tests use", "none, or not as the tests take it: " + string.Join("; ", lacking)))
+            {
+                return;
+            }
+
+            // Its condition, set to take off a leg and to deal 3 damage to an arm.
+            Pawn eda = MakeColonist("Eda", map);
+            BodyPartRecord leg = PartNamed(eda, "Leg");
+            BodyPartRecord arm = PartNamed(eda, "Arm");
+            toRemove.SetValue(settings, new List<BodyPartDef> { leg.def });
+            removeCount.SetValue(settings, 1);
+            object armDamage = Activator.CreateInstance(partToDamage);
+            damagePart.SetValue(armDamage, arm.def);
+            damageAmount.SetValue(armDamage, 3f);
+            System.Collections.IList damaged = (System.Collections.IList)Activator.CreateInstance(toDamage.FieldType);
+            damaged.Add(armDamage);
+            toDamage.SetValue(settings, damaged);
+            damageCount.SetValue(settings, 1);
+            HediffDef decayDef = new HediffDef
+            {
+                defName = "OWTest_GeneticDecay", label = "genetic decay", hediffClass = typeof(HediffWithComps),
+                comps = new List<HediffCompProperties> { settings },
+            };
+            List<Hediff> before = eda.health.hediffSet.hediffs.ToList();
+            Hediff decay = eda.health.AddHediff(decayDef);
+            HediffComp acting = (decay as HediffWithComps)?.comps?.FirstOrDefault(comp.IsInstanceOfType);
+            if (Check(acting != null, "Eda has the framework's condition, with its comp", decay != null ? Describe(decay) : "not added"))
+            {
+                // It acts on one tick in twelve of the pawn's: the clock moves on to the next.
+                int offset = (eda.HashOffsetTicks() % 12 + 12) % 12;
+                Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + (12 - offset) % 12);
+                float severity = 0f;
+                acting.CompPostTick(ref severity);
+                string reads = "Cause: not recorded (" + genetic.label + ")";
+                Hediff_MissingPart lost = eda.health.hediffSet.hediffs.OfType<Hediff_MissingPart>()
+                    .FirstOrDefault(h => !before.Contains(h) && h.Part.def == leg.def && !eda.health.hediffSet.PartIsMissing(h.Part.parent));
+                string lostTip = lost != null ? Tip(lost, eda) : "";
+                Check(lost != null && Cause(lost) is WoundCause lc && lc.Evidence == Evidence.Unrecorded && lc.Attacker == null
+                    && CountOf(lostTip, "Cause:") == 1 && lostTip.Contains(reads),
+                    "the framework's condition takes off Eda's leg with its genetic damage, from no one, and the loss reads \"" + reads + "\"",
+                    lost != null ? Describe(lost) + "\n" + lostTip : Parts(eda, leg));
+                Hediff_Injury hurt = eda.health.hediffSet.hediffs.OfType<Hediff_Injury>()
+                    .FirstOrDefault(h => !before.Contains(h) && h.def == genetic.hediff && h.Part.def == arm.def);
+                string hurtTip = hurt != null ? Tip(hurt, eda) : "";
+                Check(hurt != null && Cause(hurt) is WoundCause hc && hc.Evidence == Evidence.Unrecorded && hc.Attacker == null
+                    && CountOf(hurtTip, "Cause:") == 1 && hurtTip.Contains(reads),
+                    "it damages Eda's arm with genetic damage too, which reads the same", hurt != null ? Describe(hurt) + "\n" + hurtTip : Parts(eda, arm));
+                Check(!eda.health.hediffSet.hediffs.Contains(decay), "the condition removes itself once it has acted", Describe(decay));
+            }
+            // The save can't name a def the tests made.
+            if (eda.health.hediffSet.hediffs.Contains(decay))
+            {
+                eda.health.RemoveHediff(decay);
+            }
+
+            // Zed with a condition that doubles Zed's outgoing damage: the cut is twice the plain one, and names Zed. Against
+            // a plain cut, as the game can scale damage to colonists too.
+            Hediff_Injury plain = Wound(eda, zed, "Torso");
+            HediffDef strengthDef = new HediffDef
+            {
+                defName = "OWTest_GeneticStrength", label = "genetic strength", hediffClass = typeof(HediffWithComps), isBad = false,
+                stages = new List<HediffStage> { new HediffStage { statFactors = new List<StatModifier> { new StatModifier { stat = outgoing, value = 2f } } } },
+            };
+            // As the game starts, it reads once and keeps for good a stat that no def loaded then can change
+            // (StatDef.SetImmutability), as this one is without Biotech: the framework gives it stat parts only with Biotech.
+            // A gene mod's condition in its XML would count; one made here doesn't, so the stat is made one the game reads
+            // anew, as it would have been, until the check is done.
+            bool immutable = outgoing.immutable;
+            if (immutable)
+            {
+                outgoing.immutable = false;
+                outgoing.Worker.SetCacheability(false);
+            }
+            Hediff strength = zed.health.AddHediff(strengthDef);
+            try
+            {
+                // The framework reads the stat from the game's cache, which an uncached read refreshes.
+                float factor = zed.GetStatValue(outgoing);
+                Hediff_Injury cut = Wound(eda, zed, "Neck");
+                Check(Mathf.Approximately(factor, 2f) && plain != null && cut != null && Mathf.Approximately(cut.Severity, 2f * plain.Severity)
+                    && Cause(cut) is WoundCause cc && cc.Evidence == Evidence.Observed && cc.Attacker == "Zed",
+                    "with Zed's outgoing damage doubled, Zed's cut on Eda's neck is twice the plain one on Eda's torso, and names Zed",
+                    "factor " + factor + (immutable ? ", the stat made one the game reads anew" : "") + "; plain "
+                    + (plain != null ? plain.Severity.ToString() : "none") + "; " + (cut != null ? "doubled " + cut.Severity + ", " + Describe(cut) : "no cut"));
+            }
+            finally
+            {
+                zed.health.RemoveHediff(strength);
+                outgoing.Worker.ClearCacheForThing(zed);
+                if (immutable)
+                {
+                    outgoing.immutable = true;
+                    outgoing.Worker.SetCacheability(true);
+                }
+            }
+        }
+
+        /// <summary>A field of this type by its name and exact type, or null where the type or the field isn't there.</summary>
+        private static System.Reflection.FieldInfo TypedField(Type type, string name, Type fieldType)
+        {
+            System.Reflection.FieldInfo field = type != null ? AccessTools.Field(type, name) : null;
+            return field != null && !field.IsStatic && field.FieldType == fieldType ? field : null;
+        }
+
+        private const string CharacterDevelopmentId = "ferny.characterdevelopment";
+
+        /// <summary>
+        /// Character Development, which gives pawns wants and a reward for each one fulfilled. Two of the rewards reach a
+        /// pawn's health, each with a condition of its own that isn't a wound: a boost to the immune system, and the quirk
+        /// of walking fast, which goes again with the quirk. Old Wounds gives neither anything. The mod also has rewards
+        /// that heal a scar and restore a lost part, but its defs leave them out, so no player gets them.
+        /// </summary>
+        private void CharacterDevelopmentChecks(Map map)
+        {
+            Type rewardType = AccessTools.TypeByName("WantsAndQuirks.RewardDef");
+            Type quirkType = AccessTools.TypeByName("WantsAndQuirks.Quirk");
+            Type workerType = AccessTools.TypeByName("WantsAndQuirks.RewardWorker");
+            System.Reflection.PropertyInfo worker = rewardType != null ? AccessTools.Property(rewardType, "Worker") : null;
+            System.Reflection.FieldInfo hediff = TypedField(rewardType, "hediff", typeof(HediffDef));
+            System.Reflection.FieldInfo quirkDef = TypedField(quirkType, "def", rewardType);
+            System.Reflection.MethodInfo acquired = quirkType != null
+                ? EditorMethod("WantsAndQuirks.RewardWorker", "OnAcquired", false, typeof(void), typeof(Pawn), quirkType) : null;
+            System.Reflection.MethodInfo removed = quirkType != null
+                ? EditorMethod("WantsAndQuirks.RewardWorker", "OnRemoved", false, typeof(void), typeof(Pawn), quirkType) : null;
+            Def boost = rewardType != null ? GenDefDatabase.GetDefSilentFail(rewardType, "WQ_RewardBoostImmune", false) : null;
+            Def walker = rewardType != null ? GenDefDatabase.GetDefSilentFail(rewardType, "WQ_Quirk_FastWalker", false) : null;
+            List<string> lacking = new (object found, string what)[]
+            {
+                (worker != null && worker.PropertyType == workerType ? worker : null, "RewardWorker RewardDef.Worker"),
+                (hediff, "HediffDef RewardDef.hediff"), (quirkType?.GetConstructor(Type.EmptyTypes), "Quirk()"), (quirkDef, "RewardDef Quirk.def"),
+                (acquired, "void RewardWorker.OnAcquired(Pawn, Quirk)"), (removed, "void RewardWorker.OnRemoved(Pawn, Quirk)"),
+                (boost != null ? hediff?.GetValue(boost) : null, "the reward WQ_RewardBoostImmune, with its condition"),
+                (walker != null ? hediff?.GetValue(walker) : null, "the reward WQ_Quirk_FastWalker, with its condition"),
+            }.Where(m => m.found == null).Select(m => m.what).ToList();
+            if (!Check(lacking.Count == 0, "Character Development has each class, member and reward the tests use",
+                "none, or not as the tests take it: " + string.Join("; ", lacking)))
+            {
+                return;
+            }
+            Pawn uma = MakeColonist("Uma", map);
+            foreach (Def reward in new[] { boost, walker })
+            {
+                HediffDef given = (HediffDef)hediff.GetValue(reward);
+                object quirk = Activator.CreateInstance(quirkType);
+                quirkDef.SetValue(quirk, reward);
+                object rewardWorker = worker.GetValue(reward);
+                acquired.Invoke(rewardWorker, new[] { uma, quirk });
+                Hediff got = uma.health.hediffSet.GetFirstHediffOfDef(given);
+                string tip = got != null ? Tip(got, uma) : "";
+                Check(got != null && Cause(got) == null && !tip.Contains("Cause:") && !tip.Contains("On record for"),
+                    "Character Development's reward \"" + reward.label + "\" gives Uma its condition, " + given.label + ", which gets nothing from Old Wounds",
+                    got != null ? Describe(got) + "\n" + tip : "no " + given.defName);
+                removed.Invoke(rewardWorker, new[] { uma, quirk });
+                if (got != null && uma.health.hediffSet.hediffs.Contains(got))
+                {
+                    uma.health.RemoveHediff(got);
+                }
+            }
         }
 
         // Vanilla Expanded Framework's outposts, on which Vanilla Outposts Expanded and other mods build theirs. An outpost

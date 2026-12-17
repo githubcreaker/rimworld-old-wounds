@@ -107,6 +107,8 @@ Odyssey = ["Odyssey"]
 "the Quality Colors checks" = { mods = ["dawnsglow.qualcolor"] }
 "the checks of another mod's weapons" = { mods = ["vanillaexpanded.vwe", "vanillaexpanded.vwehw"] }
 "the outpost checks" = { mods = ["vanillaexpanded.outposts"] }
+"the EBSG Framework checks" = { mods = ["EBSG.Framework"] }
+"the Character Development checks" = { mods = ["ferny.characterdevelopment"] }
 
 # The runs a release needs, with the mods from the Steam Workshop that
 # Tests/InGame/README.md has recipes for: every configuration with Harmony
@@ -137,4 +139,18 @@ configs = ["core", "all"]
 mods = [
     { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
     { workshop_id = "2688941031", package_id = "vanillaexpanded.outposts", name = "Vanilla Outposts Expanded" },
+]
+
+[[tests.groups]]
+name = "ebsg"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "3112549163", package_id = "EBSG.Framework", name = "EBSG Framework" },
+]
+
+[[tests.groups]]
+name = "character-development"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "3770112044", package_id = "ferny.characterdevelopment", name = "Character Development" },
 ]

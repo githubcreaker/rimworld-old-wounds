@@ -683,7 +683,19 @@ vanilla's fields at draw time:
   its maps: `core` and `all` pass as without it, and `main` checks its own
   case: a wound dealt to a pawn at an outpost records the outpost's name and
   tile, with the date there, kept through a load. Until capture asked the
-  outposts, it had no place and no date (4.4; Appendix B).
+  outposts, it had no place and no date (4.4; Appendix B). EBSG Framework
+  (`EBSG.Framework`), which gene mods build on, and whose Workshop page
+  lists conditions that damage or take off chosen body parts: `core` and
+  `all` pass as without it, and `main` makes such a condition, as a gene mod
+  would, and checks its case. The leg it takes off and the arm it damages
+  have no attacker and no weapon, only its own kind of damage, so each reads
+  "Cause: not recorded (genetic damage)", once. The framework's "outgoing
+  damage factor" stat, at 2, doubles a pawn's cut, which still names the attacker.
+  Character Development (`ferny.characterdevelopment`), which rewards a
+  pawn's fulfilled wants, among others with an immune system boost or the
+  quirk of walking fast, each a condition of its own: `core` and `all` pass
+  as without it, and `main` checks that neither condition gets anything
+  from Old Wounds.
 - Not built yet (phase 3): coexistence with "Who shot my leg off?"
   (`packageId` `Tixiv.WhoShotMyLegOff`). With both active, a wound's tooltip
   says how long ago twice while the battle log has the fight, and gives the

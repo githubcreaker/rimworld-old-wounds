@@ -48,8 +48,10 @@ The runner is [`Tests/InGame/run.sh`](../InGame/run.sh), which keeps the contrac
 | `ebf-mse2` | `core` | Elite Bionics Framework, Medical System Expansion 2 |
 | `character-editor` | `core`, `all` | Character Editor |
 | `outposts` | `core`, `all` | Vanilla Expanded Framework, Vanilla Outposts Expanded |
+| `ebsg` | `core`, `all` | EBSG Framework |
+| `character-development` | `core`, `all` | Character Development |
 
-That is 48 launches, about 11 minutes. A skipped check must be one the configuration explains: the Anomaly checks without Anomaly, the Character Editor checks without Character Editor. A check skipped where it should run, such as the porcupine quill checks with Odyssey, fails the group. [`test_repository.py`](test_repository.py) checks that `release.toml` lists every check the harness can skip, and that `run.sh` writes its outcomes as `release.py` reads them.
+That is 64 launches, about 15 minutes. A skipped check must be one the configuration explains: the Anomaly checks without Anomaly, the Character Editor checks without Character Editor. A check skipped where it should run, such as the porcupine quill checks with Odyssey, fails the group. [`test_repository.py`](test_repository.py) checks that `release.toml` lists every check the harness can skip, and that `run.sh` writes its outcomes as `release.py` reads them.
 
 `qualify` says how to publish on the Steam Workshop, and lists what is left to check by hand: the preview image and the wording of the changelog.
 
