@@ -141,6 +141,47 @@ class Runner(unittest.TestCase):
             "brrainz.harmony,v1024.ebframework,githubcreaker.oldwounds",
         )
 
+    def test_a_mod_changed_during_the_run_is_marked_for_workshop_py(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import workshop
+
+        with tempfile.TemporaryDirectory() as results:
+            listed = Path(results) / "mods.tsv"
+            listed.write_text(
+                workshop.LIST_HEADER
+                + "\nludeon.rimworld\tsteam 294100\t1.7\t\t1\tg\tas tested"
+                + "\nSome.Mod\tworkshop 1\t1.0\t\t2\ts\tnew: not in the list\n"
+            )
+            code = run_sh_function("lower") + run_sh_function("mark_changed")
+            code += 'RESULTS=$1; changed_in_run=; mark_changed Some.Mod; mark_changed ludeon.rimworld; echo "$changed_in_run"'
+            done = bash(code, results)
+            self.assertEqual(
+                (done.returncode, done.stdout), (0, "Some.Mod, ludeon.rimworld\n")
+            )
+            rows = workshop.read_rows(listed, workshop.LIST_HEADER)
+            assert rows is not None
+            self.assertEqual(
+                [row[6] for row in rows],
+                [
+                    "changed during the run: as tested",
+                    "changed during the run: new: not in the list",
+                ],
+            )
+            self.assertTrue(
+                all(row[6].startswith(workshop.CHANGED_IN_RUN) for row in rows)
+            )
+            lines, *_ = workshop.record(None, rows, {"some.mod"})
+            self.assertEqual(lines, [])
+
+    def test_run_sh_names_the_list_release_toml_does(self):
+        tests = settings().tests
+        assert tests is not None
+        self.assertEqual(tests.tested_mods, "Tests/InGame/tested-mods.tsv")
+        self.assertIn("brrainz.harmony", {m.package_id for m in tests.base_mods})
+        text = RUN_SH.read_text()
+        self.assertIn("Tests/InGame/tested-mods.tsv", text)
+        self.assertIn('"$ROOT/Tests/Release/workshop.py"', text)
+
 
 if __name__ == "__main__":
     unittest.main()

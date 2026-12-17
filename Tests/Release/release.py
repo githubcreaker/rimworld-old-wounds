@@ -262,6 +262,9 @@ class Tests:
     mod_skips: dict  # a check skipped as expected without any of these mods
     without_mod: tuple = ()  # the scenarios that run without the mod itself
     runner_mods: tuple = ()  # the mods the runner loads itself, as a test harness, by package ID, lower-cased
+    base_mods: tuple = ()  # the Workshop items every launch loads besides a group's mods, as Harmony
+    # The list of the versions last tested, which workshop.py keeps, from the repository's root.
+    tested_mods: str | None = None
 
 
 @dataclass(frozen=True)
@@ -367,6 +370,24 @@ def load_config(text, where=CONFIG):
             fail(name, f"is {value!r}, not {A_WORKSHOP_ID}")
         return value
 
+    def workshop_mods(parent, key, name):
+        """A list of Steam Workshop items, each with its ID, package ID and name."""
+        value = parent.get(key, [])
+        if not isinstance(value, list):
+            fail(name, "must be a list of tables")
+        mods = []
+        for j, item in enumerate(value):
+            item = table({"m": item}, "m", f"{name}[{j}]", ("workshop_id", "package_id", "name"))  # fmt: skip
+            assert item is not None
+            mods.append(
+                Mod(
+                    workshop_item(string(item, "workshop_id", f"{name}[{j}].workshop_id"), f"{name}[{j}].workshop_id"),
+                    string(item, "package_id", f"{name}[{j}].package_id"),
+                    string(item, "name", f"{name}[{j}].name"),
+                )
+            )  # fmt: skip
+        return tuple(mods)
+
     top = data
     for unknown in sorted(
         set(top) - {"mod", "release", "build", "translations", "tests"}
@@ -470,7 +491,7 @@ def load_config(text, where=CONFIG):
         )
 
     tests = None
-    if (section := table(top, "tests", "tests", ("runner", "scenarios", "without_mod", "configs", "groups", "skips", "runner_mods"), required=False)) is not None:  # fmt: skip
+    if (section := table(top, "tests", "tests", ("runner", "scenarios", "without_mod", "configs", "groups", "skips", "runner_mods", "base_mods", "tested_mods"), required=False)) is not None:  # fmt: skip
         configs = table(section, "configs", "tests.configs", None)
         assert configs is not None
         configs = {
@@ -500,20 +521,7 @@ def load_config(text, where=CONFIG):
                         f"{name}.configs",
                         f"names {config!r}, which tests.configs doesn't",
                     )
-            mods = []
-            for j, item in enumerate(entry.get("mods", [])):
-                item = table({"m": item}, "m", f"{name}.mods[{j}]", ("workshop_id", "package_id", "name"))  # fmt: skip
-                assert item is not None
-                mods.append(
-                    Mod(
-                        workshop_item(
-                            string(item, "workshop_id", f"{name}.mods[{j}].workshop_id"),
-                            f"{name}.mods[{j}].workshop_id",
-                        ),
-                        string(item, "package_id", f"{name}.mods[{j}].package_id"),
-                        string(item, "name", f"{name}.mods[{j}].name"),
-                    )
-                )  # fmt: skip
+            mods = workshop_mods(entry, "mods", f"{name}.mods")
             group_name = one_name(string(entry, "name", f"{name}.name"), f"{name}.name")
             found.append(Group(group_name, group_configs, tuple(mods)))
         if len({g.name for g in found}) != len(found):
@@ -536,6 +544,10 @@ def load_config(text, where=CONFIG):
                     m.lower()
                     for m in strings(rule, "mods", f"{name}.mods", empty=False)
                 )
+        base_mods = workshop_mods(section, "base_mods", "tests.base_mods")
+        tested_mods = section.get("tested_mods")
+        if tested_mods is not None:
+            tested_mods = relative(string(section, "tested_mods", "tests.tested_mods"), "tests.tested_mods")  # fmt: skip
         tests = Tests(
             command(section, "runner", "tests.runner"),
             scenarios,
@@ -550,6 +562,8 @@ def load_config(text, where=CONFIG):
                     section, "runner_mods", "tests.runner_mods", required=False
                 )
             ),
+            base_mods,
+            tested_mods,
         )
 
     return Config(
@@ -1599,14 +1613,14 @@ def contradictions(
             f"with the expansions {sorted(expansions)} loaded, not {sorted(wanted)}"
         )
     allowed = {"ludeon.rimworld", package_id.lower(), *tests.runner_mods, *others}
-    allowed |= {m.package_id.lower() for m in group.mods}
+    allowed |= {m.package_id.lower() for m in (*tests.base_mods, *group.mods)}
     extra = [
         m for m in loaded if m not in allowed and not m.startswith("ludeon.rimworld.")
     ]
     if extra:
         found.append(
-            f"with other mods loaded, {', '.join(extra)}, than the group's, the mod's dependencies and"
-            " tests.runner_mods"
+            f"with other mods loaded, {', '.join(extra)}, than the group's, tests.base_mods, the mod's"
+            " dependencies and tests.runner_mods"
         )
     return found
 

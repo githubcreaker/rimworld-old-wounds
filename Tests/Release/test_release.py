@@ -1459,7 +1459,7 @@ class Outcomes(unittest.TestCase):
             self.problems()[2],
             [
                 ("baseline: core main PASSED, but with other mods loaded, owtest.harness, other.mod, than the"
-                " group's, the mod's dependencies and tests.runner_mods")
+                " group's, tests.base_mods, the mod's dependencies and tests.runner_mods")
             ],
         )  # fmt: skip
         # The runner's own mods, and the mod's dependencies, are expected.

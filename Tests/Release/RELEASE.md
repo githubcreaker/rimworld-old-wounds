@@ -12,6 +12,8 @@ The files that go together, in one folder:
 | `test_release.py` | Its tests, on a made-up mod. |
 | `xmlcheck.py` | The XML check, its first stage, which also runs alone: see [XML.md](XML.md). |
 | `test_xmlcheck.py` | The XML check's tests. |
+| `workshop.py` | Keeps the Steam Workshop mods the tests load in step: the groups of tests, the Steam subscriptions they come from and the versions last tested. See [workshop.py](#workshoppy). |
+| `test_workshop.py` | Its tests, with neither Steam nor the game. |
 | `RELEASE.md`, `XML.md` | These pages. |
 | `release.toml` | The mod's own settings. |
 
@@ -26,6 +28,14 @@ python3 Tools/Release/release.py verify --report ~/Releases/MyMod-1.0.0/release-
 ```
 
 Each exits 2 when it can't do its work at all, as with settings it can't read, a `--out` folder it can't use, or a report, inventory or ZIP that isn't there.
+
+To add a mod from the Steam Workshop to the in-game tests, or take one out, with `workshop.py`:
+
+```bash
+python3 Tools/Release/workshop.py add 1874644848 --group character-editor --config core
+python3 Tools/Release/workshop.py status
+python3 Tools/Release/workshop.py remove 1874644848
+```
 
 Its own tests, and the XML check's, run in a few seconds, without the game:
 
@@ -117,6 +127,10 @@ runner = ["bash", "Tests/run.sh"]
 scenarios = ["main", "load", "remove"]  # the launches each configuration runs
 without_mod = ["remove"]                # optional: the scenarios that run without the mod itself
 runner_mods = ["someone.mymodtests"]    # optional: the mods the runner loads itself, by package ID
+base_mods = [                           # optional: the Workshop items every launch loads besides a group's
+    { workshop_id = "2009463077", package_id = "brrainz.harmony", name = "Harmony" },
+]
+tested_mods = "Tests/tested-mods.tsv"   # optional: the versions last tested, which workshop.py keeps
 
 [tests.configs]                         # each configuration, with the expansions it loads
 core = []
@@ -146,7 +160,9 @@ In more detail:
 - **`lint`** commands each fail the check on an exit status other than 0, or on a line of output that names a place in a file, as `path:3:7:`, since some linters exit 0 on a warning.
 - **Commands** can hold `{python}`, the Python running `release.py`. The build command can also hold `{rimworld}`, the game's folder, `{managed}`, the folder of the game's own DLLs, and `{harmony}`, Harmony's folder. Nothing else in braces is changed.
 - **A skip** is expected where the configuration lacks its `expansion`, or where the group loads none of its `mods`, by package ID. The expansion must be one a configuration in `tests.configs` loads, and `mods` must name at least one. A check the runner skips that isn't listed fails the group, as does a listed one skipped where it should run.
-- **`runner_mods`** are the mods the runner adds to every launch itself, such as a mod that runs the tests in the game, by package ID. A launch that loads any other mod than the configuration's expansions, the group's mods, the mod, its dependencies and these fails the group.
+- **`runner_mods`** are the mods the runner adds to every launch itself, such as a mod that runs the tests in the game, by package ID. A launch that loads any other mod than the configuration's expansions, the group's mods, `base_mods`, the mod, its dependencies and these fails the group.
+- **`base_mods`** are the Steam Workshop items the runner loads in every launch, besides a group's mods, as Harmony. `workshop.py` lists them with the groups' mods, and never adds them to a group or unsubscribes from them.
+- **`tested_mods`** is the list of the versions of the game and the mods the tests last passed with, from the repository's root, which `workshop.py` keeps: see [workshop.py](#workshoppy). `workshop.py` needs it to list or record versions.
 - **A group's mods** are Steam Workshop items, loaded in the order given. The package ID is checked against the item's About.xml, case ignored, so that another item can't be tested in its place.
 - **`tag`** must hold `{version}`, which becomes the version in About.xml, and be a name git takes for a tag: letters, digits, `.`, `-`, `_` and `/`, with no part between slashes empty, starting with `.` or ending in `.lock`, and no `..` or `.` at the end.
 
@@ -190,12 +206,67 @@ Then one line per launch:
 
 A configuration that couldn't run at all, as one whose expansions aren't installed, has one line with `*` as its scenario and `NOT RUN` as its outcome. No field holds a tab or a line break.
 
+## workshop.py
+
+Steam updates the game, and every mod on the Steam Workshop, whenever a new version comes out, so a test run that passes doesn't say by itself which versions it tested. `workshop.py` keeps three things in step: the groups of tests in `release.toml`, the Steam subscriptions their mods come from, and the list of the versions the tests last passed with, which `tests.tested_mods` names. Like `release.py`, it needs Python 3.11 or later and nothing to install. Its commands, from the repository's root:
+
+```bash
+python3 Tools/Release/workshop.py add ITEM --group NAME [--config NAME ...]
+python3 Tools/Release/workshop.py remove ITEM [--group NAME] [--keep-subscribed]
+python3 Tools/Release/workshop.py status [--mod DIR ...]
+python3 Tools/Release/workshop.py subscribe ITEM ...
+python3 Tools/Release/workshop.py unsubscribe ITEM ...
+```
+
+- **`add`** subscribes to a Workshop item, waits until Steam has downloaded it, and adds it to a group: at the end of an existing group's `mods`, or in a new group after the last one, which needs its configurations, each with `--config`. It reads the item's About.xml for the mod's package ID and name, and for the mods it depends on, as the game reads them when it runs the installed game's version. Each dependency comes first, from the Workshop item its About.xml names in `<steamWorkshopUrl>`, subscribed to and added the same way, unless the group, `base_mods`, the mod itself or `runner_mods` has it already. A dependency on an expansion must be one each of the group's configurations loads. A dependency whose About.xml entry names no Workshop item, or names one that is another mod, stops it before `release.toml` changes, as does a mod whose package ID the group loads already from another item. It then names the group's mods: run the group's tests, and record the versions they passed with, as [In a test runner](#in-a-test-runner) says.
+- **`remove`** takes an item out of every group, or out of the one `--group` names. A group left with no mods goes, with the comment above it, except the first group's, which can be the section's own and stays. It refuses while a mod left in the group needs the item, by that mod's About.xml. Once no group and no `base_mods` entry loads the item, it takes the item's line out of the list of the versions tested, unsubscribes from it unless `--keep-subscribed` is given, and lists the repository's lines that still name the item or its package ID, such as checks of the mod, skips in `[tests.skips]` or docs, to review by hand.
+- **`status`** lists the game, `base_mods` and every group's mods, or the game and the mods in the folders `--mod` gives, each against the version last tested, as a runner's list does. It warns about another installed Workshop item with the package ID of one of them, as a port of a mod has: with both subscribed, the game logs an error as it starts, even with neither active. It changes nothing, and exits with 0 when each is the version last tested and no package ID is shared, with 1 if not.
+- **`subscribe`** and **`unsubscribe`** change only the subscriptions, and wait until Steam has done it: a subscription, until Steam has downloaded the item's newest version. `unsubscribe` refuses an item that a group or `base_mods` loads: `remove` it instead.
+
+Each exits with 2 when it can't do its work, saying why. The commands that change subscriptions need the Steam client running and signed in, and RimWorld closed, as Steam removes an item's files when it's unsubscribed. They go through Steam's library in the game's own folder, `RimWorld.app/Contents/MacOS/libsteam_api.dylib`, or the one `STEAM_API_LIB` names, as the game and mod managers do, so Steam shows RimWorld as running while they work. `RIMWORLD_DIR` and `WORKSHOP_DIR` give other places for the game and for the Workshop's folder of RimWorld's items; by default they are Steam's on macOS.
+
+`add` and `remove` edit `release.toml` as text, so its comments stay, and need its groups laid out as in [The settings](#the-settings): a `[[tests.groups]]` table each, with `mods = [` on a line of its own and one mod's table a line. Before writing the file, they check that it reads as the change they meant and that `release.py` takes it. With another layout they stop, and the change is to make by hand.
+
+### The list of the versions tested
+
+Each line of the list, and of a run's own list, has these fields, separated by tabs:
+
+| Field | What it holds |
+| --- | --- |
+| `package_id` | The package ID; `ludeon.rimworld` for the game. |
+| `source` | `steam 294100` for the game; `workshop <item>` for a mod whose folder, its links followed, is directly in the Workshop's folder; or `folder <path>` for any other, which is listed but never compared or recorded. |
+| `version` | The first line of the game's `Version.txt`, or the mod's `<modVersion>`. Empty when a mod gives none. |
+| `updated` | In UTC, as `2026-12-17 14:55`: when Steam installed the game's build, or when the item's maker published its version. |
+| `steam_version` | Steam's ID for that version: the game's build ID, or the item's content manifest ID. |
+| `sha256` | The SHA-256 of the game's `Assembly-CSharp.dll`, or of the mod's files: of a list of its files, each with its own SHA-256, in the order of their paths, as `find -L . -type f \| LC_ALL=C sort \| xargs shasum -a 256 \| shasum -a 256` gives it, leaving out `About/PublishedFileId.txt` and the `.DS_Store` files Finder adds. `workshop.py sum DIR` gives it. Empty when a mod isn't installed. |
+
+The list of the versions tested starts with a line of the fields' names, then has the game's line, then the mods' in the order of their package IDs, case ignored, and sources. Each Workshop item has a line of its own, even where two share a package ID.
+
+A mod is the version last tested when it has the same files, and the game when it has the same build and the same `Assembly-CSharp.dll`. The mod's `<modVersion>` is shown too, but many mods don't give one, and some don't change it. Each line's status is one of:
+
+- `as tested`, or `as tested (Steam republished it with the same files)`.
+- `changed since tested`, with how: its files, the game's build or DLL, the version, and when the item was published, or when Steam installed the game.
+- `new: not in <list>`, or `not installed`.
+- `not compared, as it isn't from Steam`, for a folder elsewhere.
+
+Any of them can end with `; Steam has a newer version it hasn't downloaded yet`: Steam downloads updates only while the game isn't running. All but `as tested` and `not compared` call for a warning, as does one with an update not yet downloaded.
+
+### In a test runner
+
+A runner keeps the list with these commands, run from the repository's root, with `RIMWORLD_DIR` and `WORKSHOP_DIR` set where they aren't Steam's places:
+
+1. Before its first launch, `workshop.py list --out FILE --mod DIR ...`, with a `--mod` for each mod the run loads besides the mod itself and the runner's own, such as Harmony and a group's mods. It prints the list with each line's status, and writes it to FILE with the status as a seventh field, `status`, after a first line of the fields' names. `workshop.py differ FILE` then names, separated by commas, those that call for a warning. Keep FILE with the run's results, as `results/mods.tsv` beside `outcomes.tsv`.
+2. If a mod or the game changes during the run, as when Steam updates one after the list was made, put `changed during the run:` and a space before its status in `mods.tsv`. `workshop.py sum DIR` gives a mod folder's SHA-256 as it is now, and `workshop.py game` the game's line.
+3. Once the run has passed, `workshop.py record --results DIR`, with the folder of `outcomes.tsv` and `mods.tsv`. Only if every launch in `outcomes.tsv` passed, it writes into the list of the versions tested the game's line and the line of each mod from Steam that a launch loaded, by `outcomes.tsv`'s `mods`, in place of their earlier lines, leaving out those `mods.tsv` marks as changed during the run. The lines of the mods the run didn't load stay, as each group tests its own mods. It prints which lines are new there or at another version.
+
+Old Wounds' runner, `Tests/InGame/run.sh`, does all three, the last with `--record-mods`, and its `--check-mods` runs `status`.
+
 ## Using it in another mod
 
-1. Copy the six files above, all from one commit, into one folder of the repository, such as `Tools/Release`. Say in the commit which commit of Old Wounds they came from, so that a later fix can be copied again the same way.
+1. Copy the eight files above, all from one commit, into one folder of the repository, such as `Tools/Release`. Say in the commit which commit of Old Wounds they came from, so that a later fix can be copied again the same way.
 2. Write `release.toml` beside them. Start with `[mod]` alone, with every file the mod ships in `files`, then add `[mod.declarations]` as `check` reports them, `[release]` with the name of the changelog and the docs' lint commands, `[build]` for a mod with code and `[translations]` for keys named in code.
 3. Run `python3 -m unittest discover -s Tools/Release`, then `python3 Tools/Release/release.py check --worktree`, and fix what it reports, or ask why if it seems wrong.
-4. If the mod has in-game tests, make its runner keep the contract above, then add `[tests]`. Tests of its own, such as Old Wounds' `test_repository.py`, which checks that its runner writes the outcomes' first line as `release.py` reads it, can sit in the same folder.
+4. If the mod has in-game tests, make its runner keep the contract above, then add `[tests]`. To keep track of the versions of the game and the mods the tests passed with, give `tested_mods`, and `base_mods` for Harmony or any other mod every launch loads, have the runner call `workshop.py` as [In a test runner](#in-a-test-runner) says, and add each group's mods with `workshop.py add`. Tests of its own, such as Old Wounds' `test_repository.py`, which checks that its runner writes the outcomes' first line as `release.py` reads it, can sit in the same folder.
 5. Run `qualify` on a commit, with RimWorld closed.
 
 To run the XML check on every push on GitHub, see [XML.md](XML.md).

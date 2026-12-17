@@ -1,0 +1,1553 @@
+#!/usr/bin/env python3
+"""Keeps the Steam Workshop mods a RimWorld mod's in-game tests load in step: the groups of tests in release.toml,
+the list of the versions last tested, and the Steam subscriptions the mods come from. RELEASE.md here says how; the
+settings are release.toml's tests.groups, tests.base_mods and tests.tested_mods.
+
+From the repository root, with Python 3.11 or later and nothing to install:
+
+    python3 <this folder>/workshop.py status [--mod DIR ...]
+    python3 <this folder>/workshop.py add ITEM --group NAME [--config NAME ...]
+    python3 <this folder>/workshop.py remove ITEM [--group NAME] [--keep-subscribed]
+    python3 <this folder>/workshop.py subscribe ITEM ...
+    python3 <this folder>/workshop.py unsubscribe ITEM ...
+
+and, for a test runner:
+
+    python3 <this folder>/workshop.py list --out FILE [--mod DIR ...]
+    python3 <this folder>/workshop.py record --results DIR
+    python3 <this folder>/workshop.py differ FILE
+    python3 <this folder>/workshop.py sum DIR
+    python3 <this folder>/workshop.py game
+
+status lists the game, the base mods and every group's mods, or the game and the mods in the folders --mod gives,
+against the versions last tested, and warns about another subscribed item with the package ID of one of them. add
+subscribes to a Workshop item and to the Workshop items it depends on, waits for Steam to download them, and adds them
+to a group of tests. remove takes an item out of the groups, and, when no group loads it any more, out of the list of
+the versions tested and out of the subscriptions. subscribe and unsubscribe change only the subscriptions, through the
+Steam client, which must be running and signed in, as the game's own library does it: Steam shows the game as running
+meanwhile.
+
+list prints and writes the list of the game and the mods a run starts with, each with how it compares with the version
+last tested, and differ names those of a list that call for a warning. record writes the versions a run that passed
+tested into the list of the versions last tested: the game and each mod from Steam its launches loaded, unless the
+runner marked it as changed during the run. sum gives a mod folder's SHA-256 as the lists give it, and game the game's
+line.
+"""
+
+import argparse
+import contextlib
+import ctypes
+import datetime
+import hashlib
+import json
+import os
+import re
+import struct
+import subprocess
+import sys
+import time
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+# release is beside this file; python3 -I would leave this folder off the path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import release
+from release import Failure, say
+
+APP_ID = 294100
+GAME_ID = "ludeon.rimworld"
+GAME_SOURCE = f"steam {APP_ID}"
+MOD_FIELDS = ("package_id", "source", "version", "updated", "steam_version", "sha256")
+MOD_HEADER = "\t".join(MOD_FIELDS)
+LIST_HEADER = MOD_HEADER + "\tstatus"
+# The status a runner gives a mod in its list when the version its launches loaded isn't the one listed, as when
+# Steam updated it during the run: record leaves it out.
+CHANGED_IN_RUN = "changed during the run"
+STEAM_DEFAULT = Path.home() / "Library/Application Support/Steam/steamapps"
+
+
+# ----- Where things are
+
+
+@dataclass(frozen=True)
+class Places:
+    """The game's folder, and Steam's records of the game and of the Workshop items, as the runner finds them."""
+
+    rimworld: Path
+    game_acf: (
+        Path | None
+    )  # Steam's record of the game, when the game is in a Steam library
+    workshop: Path  # the Workshop's folder of RimWorld's items
+    workshop_acf: Path  # Steam's record of them
+
+    @property
+    def app(self):
+        return release.app_dir(self.rimworld)
+
+    @property
+    def managed(self):
+        return release.managed_dir(self.rimworld)
+
+
+def absolute(path):
+    """A path made absolute, without ./, ../ or repeated and trailing slashes, as the runner's own helper gives it."""
+    return Path(os.path.abspath(path))
+
+
+def places(environ=None):
+    """Where things are: RIMWORLD_DIR and WORKSHOP_DIR, or Steam's places on macOS."""
+    environ = os.environ if environ is None else environ
+    rimworld = absolute(
+        environ.get("RIMWORLD_DIR") or STEAM_DEFAULT / "common/RimWorld"
+    )
+    game_acf = None
+    steamapps = STEAM_DEFAULT
+    if (
+        rimworld.name == "RimWorld"
+        and rimworld.parent.name == "common"
+        and rimworld.parent.parent.name == "steamapps"
+    ):
+        steamapps = rimworld.parent.parent
+        game_acf = steamapps / f"appmanifest_{APP_ID}.acf"
+    workshop = absolute(
+        environ.get("WORKSHOP_DIR") or steamapps / f"workshop/content/{APP_ID}"
+    )
+    base = str(workshop).removesuffix(f"/content/{APP_ID}")
+    return Places(
+        rimworld, game_acf, workshop, Path(base) / f"appworkshop_{APP_ID}.acf"
+    )
+
+
+# ----- Steam's records
+
+
+def parse_vdf(text):
+    """Steam's KeyValues text, as in its .acf files: nested tables of strings. A key given twice keeps its last value."""
+    root, stack, key = {}, [], None
+    stack.append(root)
+    for token in re.finditer(r'"((?:[^"\\]|\\.)*)"|([{}])', text):
+        if token.group(2) == "{":
+            if key is None:
+                raise ValueError("a block with no name")
+            child = {}
+            stack[-1][key] = child
+            stack.append(child)
+            key = None
+        elif token.group(2) == "}":
+            if len(stack) == 1:
+                raise ValueError("a } with no block to close")
+            stack.pop()
+            key = None
+        else:
+            value = re.sub(
+                r"\\(.)",
+                lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)),
+                token.group(1),
+            )
+            if key is None:
+                key = value
+            else:
+                stack[-1][key] = value
+                key = None
+    return root
+
+
+def read_vdf(path):
+    """A record of Steam's, or an empty one where it is missing or unreadable, which tells nothing."""
+    try:
+        return parse_vdf(Path(path).read_text(encoding="utf-8", errors="replace"))
+    except (OSError, ValueError):
+        return {}
+
+
+def table(parent, *keys):
+    for key in keys:
+        parent = parent.get(key) if isinstance(parent, dict) else None
+    return parent if isinstance(parent, dict) else {}
+
+
+def value(parent, key):
+    found = parent.get(key)
+    return found if isinstance(found, str) and found else None
+
+
+@dataclass(frozen=True)
+class ItemRecord:
+    """What Steam's record says of a Workshop item: the installed version's content manifest ID and when its maker
+    published it, and the newest version's manifest ID, which differs while Steam has an update it hasn't downloaded
+    yet, as it downloads them only while the game isn't running."""
+
+    manifest: str | None = None
+    published: str | None = None
+    latest: str | None = None
+
+
+def item_record(record, item):
+    workshop = table(record, "AppWorkshop")
+    installed = table(workshop, "WorkshopItemsInstalled", item)
+    details = table(workshop, "WorkshopItemDetails", item)
+    return ItemRecord(
+        value(installed, "manifest"),
+        value(installed, "timeupdated"),
+        value(details, "latest_manifest"),
+    )
+
+
+def utc_time(seconds):
+    """A time in seconds since 1970 as YYYY-MM-DD HH:MM in UTC; empty for anything else."""
+    if not seconds or not re.fullmatch(r"[0-9]+", seconds):
+        return ""
+    return datetime.datetime.fromtimestamp(int(seconds), datetime.UTC).strftime(
+        "%Y-%m-%d %H:%M"
+    )
+
+
+# ----- The lines of the lists
+
+
+def folder_sum(folder):
+    """A mod folder's SHA-256: of a list of its files, each with its own SHA-256, in the order of their paths, as
+    `find -L . -type f | sort | xargs shasum -a 256 | shasum -a 256` gives it. Links are followed, as the copies a
+    runner makes follow them. About/PublishedFileId.txt, which the copies leave out, and the .DS_Store files Finder adds
+    don't count."""
+    folder = os.fspath(folder)
+    paths = []
+    for top, _, names in os.walk(folder, followlinks=True):
+        for name in names:
+            full = os.path.join(top, name)
+            path = "./" + os.path.relpath(full, folder).replace(os.sep, "/")
+            if (
+                name == ".DS_Store"
+                or path == "./About/PublishedFileId.txt"
+                or not os.path.isfile(full)
+            ):
+                continue
+            paths.append((os.fsencode(path), full))
+    listing = hashlib.sha256()
+    for encoded, full in sorted(paths):
+        digest = hashlib.sha256()
+        with open(full, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                digest.update(chunk)
+        line = digest.hexdigest().encode() + b"  "
+        # shasum marks a name with a backslash or a line break, and escapes both.
+        if b"\\" in encoded or b"\n" in encoded:
+            line = b"\\" + line + encoded.replace(b"\\", b"\\\\").replace(b"\n", b"\\n")
+        else:
+            line += encoded
+        listing.update(line + b"\n")
+    return listing.hexdigest()
+
+
+def about(folder):
+    """A mod's About.xml, or None where it is missing or isn't a mod's."""
+    try:
+        root = release.parse_xml((Path(folder) / "About/About.xml").read_bytes())
+    except OSError:
+        return None
+    return root if root is not None and root.tag == "ModMetaData" else None
+
+
+def text_of(root, tag):
+    """An element's whole text, empty where there is none, as xmllint's string() gives it."""
+    element = root.find(tag) if root is not None else None
+    return "" if element is None else "".join(element.itertext())
+
+
+def game_version(places):
+    """The game's version, the first line of its Version.txt, without carriage returns and tabs."""
+    try:
+        lines = (
+            (places.app / "Version.txt")
+            .read_text(encoding="utf-8", errors="replace")
+            .split("\n")
+        )
+    except OSError:
+        return ""
+    return lines[0].replace("\r", "").replace("\t", "")
+
+
+def game_line(places):
+    """The list's line for the game: its version, when Steam installed it, its build ID and the SHA-256 of its
+    Assembly-CSharp.dll."""
+    build = updated = ""
+    if places.game_acf is not None:
+        try:
+            text = places.game_acf.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        if found := re.search(r'"buildid"\s+"([^"]*)"', text):
+            build = found.group(1)
+        if found := re.search(r'"LastUpdated"\s+"([^"]*)"', text):
+            updated = utc_time(found.group(1))
+    dll = places.managed / "Assembly-CSharp.dll"
+    try:
+        digest = release.sha256(dll.read_bytes())
+    except OSError:
+        digest = ""
+    return (GAME_ID, GAME_SOURCE, game_version(places), updated, build, digest), False
+
+
+def mod_line(places, package_id, folder, record=None):
+    """The list's line for a mod in a folder, and whether Steam has a newer version of it than the one installed. Its
+    source is "workshop <item>" for a folder, its links followed, directly in the Workshop's folder, and otherwise
+    "folder <path>", which is listed but never compared or recorded. A mod that isn't installed has only the first two
+    fields."""
+    folder = absolute(folder)
+    workshop = places.workshop.resolve() if places.workshop.is_dir() else None
+    item = version = digest = updated = steam = ""
+    pending = False
+    if folder.is_dir():
+        real = folder.resolve()
+        if workshop is not None and real.parent == workshop:
+            item = real.name
+        version = re.sub(r"[\t\r\n]", "", text_of(about(folder), "modVersion"))
+        digest = folder_sum(folder)
+    elif folder.parent == places.workshop:
+        item = folder.name
+    source = f"folder {folder}"
+    if item:
+        source = f"workshop {item}"
+        if digest:
+            found = item_record(
+                read_vdf(places.workshop_acf) if record is None else record, item
+            )
+            steam = found.manifest or ""
+            updated = utc_time(found.published)
+            pending = found.latest is not None and found.latest != found.manifest
+    return (package_id, source, version, updated, steam, digest), pending
+
+
+def read_rows(path, header):
+    """A tab-separated list's lines after its header, each padded to the header's fields; none where it is missing."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    lines = text.split("\n")
+    if lines[0].rstrip("\r") != header:
+        raise Failure(f"{path} doesn't start with the header {header!r}")
+    width = header.count("\t") + 1
+    return [
+        (row + [""] * width)[:width]
+        for row in (line.rstrip("\r").split("\t") for line in lines[1:] if line)
+    ]
+
+
+def tested_row(rows, package_id, source):
+    """The tested list's line for a package ID, case ignored, from a source: two Workshop items can share a package
+    ID, as a mod and another maker's port of it do, and each has a line of its own."""
+    for row in rows or ():
+        if row[0].lower() == package_id.lower() and row[1] == source:
+            return row
+    return None
+
+
+def mod_status(line, pending, rows, tested_name):
+    """How a line compares with the version last tested: "as tested", or what differs."""
+    package_id, source, version, updated, steam, digest = line
+    if source.startswith("folder "):
+        return "not compared, as it isn't from Steam"
+    tested = tested_row(rows, package_id, source)
+    is_game = package_id.lower() == GAME_ID
+    if not digest:
+        status = "not installed"
+    elif tested is None:
+        status = f"new: not in {tested_name}"
+    elif digest == tested[5] and (not is_game or steam == tested[4]):
+        status = "as tested"
+        # Only when Steam's record gives a manifest ID now and gave one then: one missing tells nothing.
+        if steam and tested[4] and steam != tested[4]:
+            status = "as tested (Steam republished it with the same files)"
+    else:
+        details = []
+        when = "published on Steam"
+        if is_game:
+            when = "installed by Steam"
+            if steam != tested[4]:
+                details.append(
+                    f"build {tested[4] or 'unknown'} when tested, {steam or 'unknown'} now"
+                )
+            if digest != tested[5]:
+                details.append("its Assembly-CSharp.dll differs")
+        else:
+            details.append("its files differ")
+        if version != tested[2]:
+            details.append(
+                f"version {tested[2] or 'none'} when tested, {version or 'none'} now"
+            )
+        if updated != tested[3]:
+            details.append(
+                f"{when} {updated or 'at an unknown time'}, the tested one {tested[3] or 'at an unknown time'}"
+            )
+        status = "changed since tested: " + "; ".join(details)
+    if pending:
+        status += "; Steam has a newer version it hasn't downloaded yet"
+    return status
+
+
+def warns(status):
+    """Whether a status calls for a warning: all do but "as tested" and "not compared", and any with an update Steam
+    hasn't downloaded yet."""
+    if status.endswith("hasn't downloaded yet"):
+        return True
+    return not status.startswith(("as tested", "not compared"))
+
+
+# ----- The settings
+
+
+@dataclass(frozen=True)
+class Project:
+    root: Path
+    settings_path: str  # release.toml, from the root
+    text: str
+    config: release.Config
+
+    @property
+    def tests(self):
+        if self.config.tests is None:
+            raise Failure(
+                f"{self.settings_path} has no [tests]: RELEASE.md says what it holds"
+            )
+        return self.config.tests
+
+    @property
+    def tested_name(self):
+        if self.tests.tested_mods is None:
+            raise Failure(
+                f"{self.settings_path} gives no tests.tested_mods, the list of the versions last tested: give the"
+                ' path of one, from the repository\'s root, as tested_mods = "Tests/tested-mods.tsv"'
+            )
+        return self.tests.tested_mods
+
+    @property
+    def tested_path(self):
+        return self.root / self.tested_name
+
+    def group_items(self):
+        """Every Workshop item a group or the base mods load."""
+        return {m.workshop_id for m in self.tests.base_mods} | {
+            m.workshop_id for g in self.tests.groups for m in g.mods
+        }
+
+
+def project(root=None):
+    root = release.repository_root() if root is None else Path(root)
+    relative = release.config_path(root)
+    path = root / relative
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise Failure(
+            f"there is no {relative}; RELEASE.md, beside workshop.py, says what it holds"
+        ) from None
+    return Project(root, relative, text, release.load_config(text, relative))
+
+
+def tool_command(proj, *args):
+    """How to run this tool from the repository's root, for a message."""
+    here = Path(__file__).resolve()
+    try:
+        shown = here.relative_to(proj.root).as_posix()
+    except ValueError:
+        shown = str(here)
+    return " ".join(["python3", shown, *args])
+
+
+# ----- The list of the game and the mods
+
+
+def entries_of(proj, folders, place):
+    """The mods to list, each with its package ID and folder: those in the folders given, read from their About.xml,
+    or without any, the base mods and every group's mods in the Workshop's folder. A folder given that isn't there is
+    listed as not installed when it would be a Workshop item the settings name. Each once, by package ID and folder, in
+    the order of their package IDs, case ignored."""
+    tests = proj.tests
+    named = {
+        m.workshop_id: m
+        for m in (*tests.base_mods, *(m for g in tests.groups for m in g.mods))
+    }
+    found = []
+    if folders:
+        for given in folders:
+            folder = absolute(given)
+            if (
+                not folder.is_dir()
+                and folder.parent == place.workshop
+                and folder.name in named
+            ):
+                found.append((named[folder.name].package_id, folder))
+                continue
+            package_id = text_of(about(folder), "packageId").strip()
+            if not re.fullmatch(r"[A-Za-z0-9._]+", package_id):
+                raise Failure(
+                    f"{given}/About/About.xml has no packageId the game would take: {package_id!r}"
+                )
+            found.append((package_id, folder))
+    else:
+        found = [(m.package_id, place.workshop / item) for item, m in named.items()]
+    seen, entries = set(), []
+    for package_id, folder in found:
+        key = (package_id.lower(), str(folder))
+        if key not in seen:
+            seen.add(key)
+            entries.append((package_id, folder))
+    return sorted(
+        entries,
+        key=lambda e: (
+            e[0].lower().encode(),
+            f"{e[0].lower()}\t{e[0]}\t{e[1]}".encode(),
+        ),
+    )
+
+
+def mod_list(proj, folders, place):
+    """The list as installed now: the game, then the mods, each line with its status."""
+    rows = read_rows(proj.tested_path, MOD_HEADER)
+    record = read_vdf(place.workshop_acf)
+    lines = [game_line(place)] + [
+        mod_line(place, pid, folder, record)
+        for pid, folder in entries_of(proj, folders, place)
+    ]
+    return [
+        (line, mod_status(line, pending, rows, proj.tested_name))
+        for line, pending in lines
+    ], rows is not None
+
+
+def show_list(proj, listed, exists):
+    """Prints the list, and returns the package IDs of the lines that call for a warning."""
+    if exists:
+        say(
+            f"The game and the mods, against the versions last tested, which {proj.tested_name} lists:"
+        )
+    else:
+        say(
+            f"The game and the mods ({proj.tested_name}, which lists the versions last tested, isn't there yet:"
+            " recording a run that passed writes it):"
+        )
+    differ = []
+    for (package_id, source, version, updated, steam, _), status in listed:
+        day = updated[:10]
+        if source.startswith("steam "):
+            where = (
+                "Steam"
+                + (f" build {steam}" if steam else "")
+                + (f", installed {day}" if day else "")
+            )
+        elif source.startswith("workshop "):
+            where = f"Workshop item {source.removeprefix('workshop ')}" + (
+                f", published {day}" if day else ""
+            )
+        else:
+            where = source.removeprefix("folder ")
+        say(f"  {package_id} {version or '(no version)'}, {where}: {status}")
+        if warns(status):
+            differ.append(package_id)
+    return differ
+
+
+def shared_package_ids(listed, place):
+    """Other Workshop items with the package ID of a listed one: with both subscribed, the game logs an error as it
+    starts, even with neither active."""
+    used = {}
+    for (package_id, source, *_), _ in listed:
+        if source.startswith("workshop "):
+            used.setdefault(package_id.lower(), set()).add(
+                source.removeprefix("workshop ")
+            )
+    found = []
+    if not used or not place.workshop.is_dir():
+        return found
+    for folder in sorted(place.workshop.iterdir()):
+        package_id = text_of(about(folder), "packageId").strip().lower()
+        items = used.get(package_id)
+        if items and folder.name not in items:
+            found.append((folder.name, package_id, sorted(items)))
+    return found
+
+
+def command_status(args):
+    proj, place = project(), places()
+    listed, exists = mod_list(proj, args.mod, place)
+    differ = show_list(proj, listed, exists)
+    shared = shared_package_ids(listed, place)
+    for item, package_id, items in shared:
+        say(
+            f"WARNING: Workshop item {item} is also {package_id}, as item {', '.join(items)} the tests load: with both"
+            " subscribed, the game logs an error as it starts. Unsubscribe from the one the tests don't load:"
+            f" {tool_command(proj, 'unsubscribe', item)}"
+        )
+    if differ:
+        say(f"These differ from the versions last tested: {', '.join(differ)}.")
+    return 1 if differ or shared else 0
+
+
+def command_list(args):
+    proj, place = project(), places()
+    listed, exists = mod_list(proj, args.mod, place)
+    show_list(proj, listed, exists)
+    out = Path(args.out)
+    text = (
+        LIST_HEADER
+        + "\n"
+        + "".join("\t".join(line) + f"\t{status}\n" for line, status in listed)
+    )
+    try:
+        out.write_text(text, encoding="utf-8")
+    except OSError as e:
+        raise Failure(f"couldn't write {out}: {e}") from None
+    return 0
+
+
+def command_differ(args):
+    listed = read_rows(args.list, LIST_HEADER)
+    if listed is None:
+        raise Failure(f"there is no {args.list}")
+    say(", ".join(row[0] for row in listed if warns(row[6])))
+    return 0
+
+
+def command_sum(args):
+    if not Path(args.folder).is_dir():
+        raise Failure(f"{args.folder} isn't a folder")
+    say(folder_sum(args.folder))
+    return 0
+
+
+def command_game(_args):
+    line, _ = game_line(places())
+    say("\t".join(line))
+    return 0
+
+
+# ----- Recording what a run tested
+
+
+def order_key(row):
+    """The tested list's order: the game first, then the mods by package ID, case ignored, and source."""
+    key = "0" if row[0].lower() == GAME_ID else f"1{row[0].lower()} {row[1]}"
+    return key.encode(), "\t".join(row).encode()
+
+
+def record(rows, listed, loaded):
+    """The tested list's new lines, and what changed: the run's line for the game and for each mod from Steam that its
+    launches loaded, in place of their earlier lines, unless it changed during the run. The lines of the mods the run
+    didn't load stay, as each group tests other mods."""
+    new, keys, recorded, added, updated, left_out = [], set(), [], [], [], []
+    for row in listed:
+        line, status = tuple(row[:6]), row[6]
+        package_id, source = line[0], line[1]
+        if not line[5] or source.startswith("folder "):
+            continue
+        if package_id.lower() != GAME_ID and package_id.lower() not in loaded:
+            continue
+        if status.startswith(CHANGED_IN_RUN):
+            left_out.append(package_id)
+            continue
+        new.append(line)
+        recorded.append(package_id)
+        # Package ID and source, which together pick a line: the line of another item with this package ID stays.
+        keys.add((package_id.lower(), source))
+        tested = tested_row(rows, package_id, source)
+        if tested is None:
+            added.append(package_id)
+        elif tuple(tested) != line:
+            updated.append(package_id)
+    kept = [tuple(r) for r in rows or () if (r[0].lower(), r[1]) not in keys]
+    return sorted(new + kept, key=order_key), recorded, added, updated, left_out
+
+
+def command_record(args):
+    proj = project()
+    results = Path(args.results)
+    outcomes = read_rows(results / "outcomes.tsv", release.OUTCOMES_HEADER)
+    listed = read_rows(results / "mods.tsv", LIST_HEADER)
+    if outcomes is None or listed is None:
+        raise Failure(
+            f"{results} needs both outcomes.tsv and mods.tsv, which a run writes"
+        )
+    if not outcomes or any(row[2] != "PASSED" for row in outcomes):
+        say(f"Nothing recorded: not every launch in {results / 'outcomes.tsv'} passed.")
+        return 1
+    loaded = {
+        m.strip().lower() for row in outcomes for m in row[5].split(",") if m.strip()
+    }
+    rows = read_rows(proj.tested_path, MOD_HEADER)
+    lines, recorded, added, updated, left_out = record(rows, listed, loaded)
+    write_tested(proj, lines)
+    say(
+        f"Recorded as tested in {proj.tested_name}: {', '.join(recorded) or 'nothing'}."
+    )
+    if added:
+        say(f"  New there: {', '.join(added)}.")
+    if updated:
+        say(f"  At another version than before: {', '.join(updated)}.")
+    if left_out:
+        say(f"  Left out, as they changed during the run: {', '.join(left_out)}.")
+    return 0
+
+
+def write_tested(proj, lines):
+    path = proj.tested_path
+    temp = path.with_name(path.name + ".new")
+    try:
+        temp.write_text(
+            MOD_HEADER + "\n" + "".join("\t".join(line) + "\n" for line in lines),
+            encoding="utf-8",
+        )
+        os.replace(temp, path)
+    except OSError as e:
+        temp.unlink(missing_ok=True)
+        raise Failure(f"couldn't write {path}: {e}") from None
+
+
+# ----- Steam
+
+
+(
+    ITEM_SUBSCRIBED,
+    ITEM_INSTALLED,
+    ITEM_NEEDS_UPDATE,
+    ITEM_DOWNLOADING,
+    ITEM_DOWNLOAD_PENDING,
+) = 1, 4, 8, 16, 32
+SUBSCRIBE_RESULT, UNSUBSCRIBE_RESULT = (
+    1313,
+    1315,
+)  # their callbacks' IDs, in Steam's remote storage range
+RESULT_NAMES = {
+    2: "it failed",
+    3: "no connection to Steam",
+    8: "the item's ID isn't valid",
+    9: "there is no such item",
+    15: "access denied",
+    16: "it timed out",
+    20: "Steam's service is unavailable",
+    21: "not signed in",
+    25: "a limit was reached",
+    84: "too many requests: try again later",
+}
+
+
+# The answer to a subscription or an unsubscription: a 32-bit result, then the item's 64-bit ID, packed to 4 bytes, as
+# Steam's library lays it out on macOS and Linux.
+CALL_RESULT = struct.Struct("<iQ")
+
+
+def steam_library(place, environ=None):
+    """The game's own copy of Steam's library, or the one STEAM_API_LIB names."""
+    environ = os.environ if environ is None else environ
+    if given := environ.get("STEAM_API_LIB"):
+        return Path(given)
+    return place.managed / "libsteam_api.dylib"
+
+
+@contextlib.contextmanager
+def silenced():
+    """Sends what Steam's library prints nowhere: as it starts, it names the Steam account signed in, which stays
+    private. Its C buffers are emptied before the output goes back, so nothing it printed comes out later."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    libc = ctypes.CDLL(None)
+    saved = [os.dup(1), os.dup(2)]
+    null = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(null, 1)
+        os.dup2(null, 2)
+        yield
+    finally:
+        libc.fflush(None)
+        os.dup2(saved[0], 1)
+        os.dup2(saved[1], 2)
+        for fd in (*saved, null):
+            os.close(fd)
+
+
+def game_running():
+    try:
+        return (
+            subprocess.run(
+                ["pgrep", "-x", "RimWorld"], check=False, capture_output=True
+            ).returncode
+            == 0
+        )
+    except FileNotFoundError:
+        return False
+
+
+class Steam:
+    """The Steam client, through Steam's library, as the game itself: it changes the subscriptions of whoever is signed
+    in to Steam, which downloads and removes the items as it does for the game."""
+
+    def __init__(self, library, wait=0.25, clock=time.monotonic, sleep=time.sleep):
+        self.library, self.wait, self.clock, self.sleep = (
+            Path(library),
+            wait,
+            clock,
+            sleep,
+        )
+        self.lib = None
+
+    def __enter__(self):
+        if game_running():
+            raise Failure(
+                "RimWorld is running: quit it first. Change the subscriptions only between test runs, as Steam"
+                " removes an item's files when it's unsubscribed"
+            )
+        try:
+            lib = ctypes.CDLL(str(self.library))
+        except OSError as e:
+            raise Failure(
+                f"couldn't load Steam's library, {self.library}: {e}; give another with STEAM_API_LIB"
+            ) from None
+        lib.SteamAPI_IsSteamRunning.restype = ctypes.c_bool
+        if not lib.SteamAPI_IsSteamRunning():
+            raise Failure("Steam isn't running: start it and sign in, then try again")
+        os.environ["SteamAppId"] = os.environ["SteamGameId"] = str(APP_ID)
+        message = ctypes.create_string_buffer(1024)
+        if hasattr(lib, "SteamAPI_InitFlat"):
+            lib.SteamAPI_InitFlat.restype = ctypes.c_int
+            lib.SteamAPI_InitFlat.argtypes = [ctypes.c_char_p]
+            with silenced():
+                code = lib.SteamAPI_InitFlat(message)
+            if code != 0:
+                text = message.value.decode(errors="replace") or f"code {code}"
+                raise Failure(
+                    f"Steam's library didn't start: {text}; Steam must be running and signed in"
+                )
+        else:
+            lib.SteamAPI_InitSafe.restype = ctypes.c_bool
+            with silenced():
+                started = lib.SteamAPI_InitSafe()
+            if not started:
+                raise Failure(
+                    "Steam's library didn't start; Steam must be running and signed in"
+                )
+        self.lib = lib
+        try:
+            self.ugc = self.interface("SteamAPI_SteamUGC_v", range(30, 13, -1))
+            self.utils = self.interface("SteamAPI_SteamUtils_v", range(15, 8, -1))
+            self.declare()
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+        return self
+
+    @property
+    def api(self) -> ctypes.CDLL:
+        assert self.lib is not None, (
+            "Steam's library is loaded only inside a with block"
+        )
+        return self.lib
+
+    def __exit__(self, *_):
+        if self.lib is not None:
+            with silenced():
+                self.lib.SteamAPI_Shutdown()
+            self.lib = None
+
+    def interface(self, prefix, versions):
+        for version in versions:
+            accessor = getattr(self.lib, f"{prefix}{version:03d}", None)
+            if accessor is not None:
+                accessor.restype = ctypes.c_void_p
+                if pointer := accessor():
+                    return pointer
+        raise Failure(
+            f"Steam's library, {self.library}, has no {prefix.removeprefix('SteamAPI_Steam')[:-2]} interface workshop.py knows"
+        )
+
+    def declare(self):
+        lib, p, item = self.lib, ctypes.c_void_p, ctypes.c_uint64
+        for name, restype, argtypes in (
+            ("SteamAPI_RunCallbacks", None, []),
+            ("SteamAPI_ISteamUGC_SubscribeItem", ctypes.c_uint64, [p, item]),
+            ("SteamAPI_ISteamUGC_UnsubscribeItem", ctypes.c_uint64, [p, item]),
+            ("SteamAPI_ISteamUGC_GetItemState", ctypes.c_uint32, [p, item]),
+            ("SteamAPI_ISteamUGC_DownloadItem", ctypes.c_bool, [p, item, ctypes.c_bool]),
+            ("SteamAPI_ISteamUGC_GetItemDownloadInfo", ctypes.c_bool,
+             [p, item, ctypes.POINTER(ctypes.c_uint64), ctypes.POINTER(ctypes.c_uint64)]),
+            ("SteamAPI_ISteamUGC_GetItemInstallInfo", ctypes.c_bool,
+             [p, item, ctypes.POINTER(ctypes.c_uint64), ctypes.c_char_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]),
+            ("SteamAPI_ISteamUtils_IsAPICallCompleted", ctypes.c_bool, [p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_bool)]),
+            ("SteamAPI_ISteamUtils_GetAPICallResult", ctypes.c_bool,
+             [p, ctypes.c_uint64, p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_bool)]),
+        ):  # fmt: skip
+            function = getattr(lib, name)
+            function.restype, function.argtypes = restype, argtypes
+
+    def until(self, done, what, timeout, progress=None):
+        """Runs Steam's callbacks until done() is true, or fails after timeout seconds; progress() every 5 s."""
+        start = last = self.clock()
+        while True:
+            self.api.SteamAPI_RunCallbacks()
+            if done():
+                return
+            now = self.clock()
+            if now - start > timeout:
+                raise Failure(f"{what}: Steam didn't finish within {timeout:g} s")
+            if progress is not None and now - last >= 5:
+                progress()
+                last = now
+            self.sleep(self.wait)
+
+    def call(self, handle, callback, what):
+        """The result Steam gives for a call it answers later."""
+        if not handle:
+            raise Failure(f"{what}: Steam refused the request")
+        failed = ctypes.c_bool()
+        self.until(
+            lambda: self.api.SteamAPI_ISteamUtils_IsAPICallCompleted(
+                self.utils, handle, ctypes.byref(failed)
+            ),
+            what,
+            60,
+        )
+        answer = ctypes.create_string_buffer(CALL_RESULT.size)
+        if (
+            not self.api.SteamAPI_ISteamUtils_GetAPICallResult(
+                self.utils,
+                handle,
+                answer,
+                CALL_RESULT.size,
+                callback,
+                ctypes.byref(failed),
+            )
+            or failed.value
+        ):
+            raise Failure(f"{what}: Steam gave no answer")
+        return CALL_RESULT.unpack(answer.raw)[0]
+
+    def state(self, item):
+        return self.api.SteamAPI_ISteamUGC_GetItemState(self.ugc, int(item))
+
+    def folder(self, item):
+        """The folder Steam installed an item in, or None."""
+        size, stamp, folder = (
+            ctypes.c_uint64(),
+            ctypes.c_uint32(),
+            ctypes.create_string_buffer(4096),
+        )
+        if not self.api.SteamAPI_ISteamUGC_GetItemInstallInfo(
+            self.ugc,
+            int(item),
+            ctypes.byref(size),
+            folder,
+            len(folder),
+            ctypes.byref(stamp),
+        ):
+            return None
+        return (
+            Path(folder.value.decode(errors="surrogateescape"))
+            if folder.value
+            else None
+        )
+
+    def installed(self, item):
+        state = self.state(item)
+        busy = ITEM_NEEDS_UPDATE | ITEM_DOWNLOADING | ITEM_DOWNLOAD_PENDING
+        return bool(
+            state & ITEM_SUBSCRIBED and state & ITEM_INSTALLED and not state & busy
+        )
+
+    def subscribe(self, item, timeout=600):
+        """Subscribes to an item, if it isn't yet, and waits until Steam has downloaded its newest version. Returns
+        whether it subscribed, and the item's folder."""
+        what = f"subscribing to Workshop item {item}"
+        subscribed = False
+        if not self.state(item) & ITEM_SUBSCRIBED:
+            result = self.call(
+                self.api.SteamAPI_ISteamUGC_SubscribeItem(self.ugc, int(item)),
+                SUBSCRIBE_RESULT,
+                what,
+            )
+            if result != 1:
+                raise Failure(
+                    f"{what}: {RESULT_NAMES.get(result, f'Steam answered with result {result}')}"
+                )
+            subscribed = True
+        if not self.installed(item):
+            self.api.SteamAPI_ISteamUGC_DownloadItem(self.ugc, int(item), True)
+
+            def progress():
+                done, total = ctypes.c_uint64(), ctypes.c_uint64()
+                if self.api.SteamAPI_ISteamUGC_GetItemDownloadInfo(self.ugc, int(item), ctypes.byref(done), ctypes.byref(total)) and total.value:  # fmt: skip
+                    say(
+                        f"  item {item}: {done.value / 1e6:.1f} of {total.value / 1e6:.1f} MB"
+                    )
+                else:
+                    say(f"  item {item}: waiting for Steam to download it")
+
+            self.until(
+                lambda: self.installed(item),
+                f"downloading Workshop item {item}",
+                timeout,
+                progress,
+            )
+        folder = self.folder(item)
+        if folder is None or not (folder / "About/About.xml").is_file():
+            raise Failure(
+                f"{what}: Steam says it's installed, but its About/About.xml isn't in {folder}"
+            )
+        return subscribed, folder
+
+    def unsubscribe(self, item, timeout=60):
+        """Unsubscribes from an item, if it is subscribed. Returns whether it unsubscribed."""
+        what = f"unsubscribing from Workshop item {item}"
+        if not self.state(item) & ITEM_SUBSCRIBED:
+            return False
+        result = self.call(
+            self.api.SteamAPI_ISteamUGC_UnsubscribeItem(self.ugc, int(item)),
+            UNSUBSCRIBE_RESULT,
+            what,
+        )
+        if result != 1:
+            raise Failure(
+                f"{what}: {RESULT_NAMES.get(result, f'Steam answered with result {result}')}"
+            )
+        self.until(lambda: not self.state(item) & ITEM_SUBSCRIBED, what, timeout)
+        return True
+
+
+def item_ids(items):
+    for item in items:
+        if not release.is_workshop_id(item):
+            raise Failure(f"{item!r} isn't {release.A_WORKSHOP_ID}")
+    return items
+
+
+def command_subscribe(args):
+    with Steam(steam_library(places())) as steam:
+        for item in item_ids(args.items):
+            subscribed, folder = steam.subscribe(item, args.timeout)
+            name = text_of(about(folder), "name").strip() or "?"
+            say(
+                f"{'Subscribed to' if subscribed else 'Already subscribed to'} Workshop item {item}, {name}, in {folder}"
+            )
+    return 0
+
+
+def command_unsubscribe(args):
+    proj = project()
+    used = proj.group_items()
+    items = item_ids(args.items)
+    for item in items:
+        if item in used:
+            raise Failure(
+                f"Workshop item {item} is in release.toml's tests: take it out first, which also unsubscribes:"
+                f" {tool_command(proj, 'remove', item)}"
+            )
+    with Steam(steam_library(places())) as steam:
+        for item in items:
+            done = steam.unsubscribe(item, args.timeout)
+            say(
+                f"{'Unsubscribed from' if done else 'Not subscribed to'} Workshop item {item}"
+            )
+    return 0
+
+
+# ----- Editing release.toml
+
+
+def toml_string(text):
+    return json.dumps(text, ensure_ascii=False)
+
+
+def mod_entry(mod, indent="    "):
+    return (
+        f"{indent}{{ workshop_id = {toml_string(mod.workshop_id)}, package_id = {toml_string(mod.package_id)},"
+        f" name = {toml_string(mod.name)} }},"
+    )
+
+
+GROUP_HEADER = re.compile(r"\[\[\s*tests\.groups\s*\]\]\s*(#.*)?$")
+
+
+def group_blocks(lines):
+    """Each [[tests.groups]] entry's lines, as (start, header, end): from the comment lines right above its header to
+    its last line that isn't blank, before the next table."""
+    headers = [i for i, line in enumerate(lines) if line.startswith("[")]
+    blocks = []
+    for n, header in enumerate(headers):
+        if not GROUP_HEADER.fullmatch(lines[header].rstrip()):
+            continue
+        start = header
+        while start > 0 and lines[start - 1].startswith("#"):
+            start -= 1
+        end = headers[n + 1] if n + 1 < len(headers) else len(lines)
+        while end > header + 1 and (
+            lines[end - 1].startswith("#") or not lines[end - 1].strip()
+        ):
+            end -= 1
+        blocks.append((start, header, end))
+    return blocks
+
+
+def checked_edit(proj, new_text, want):
+    """The edited settings, once they read as want, the settings' data as they should be, and release.py takes them."""
+    try:
+        read = tomllib.loads(new_text)
+    except tomllib.TOMLDecodeError:
+        read = None
+    if read != want:
+        raise Failure(
+            f"couldn't edit {proj.settings_path} as needed, as its [[tests.groups]] aren't laid out as workshop.py"
+            " edits them: one table a line in each group's mods = [ ... ]. Make the change by hand"
+        )
+    return release.load_config(new_text, proj.settings_path)
+
+
+def add_to_settings(proj, group, configs, mods):
+    """release.toml with mods added to a group, at its end, or in a new group after the last one."""
+    lines = proj.text.split("\n")
+    data = tomllib.loads(proj.text)
+    entries = [
+        {"workshop_id": m.workshop_id, "package_id": m.package_id, "name": m.name}
+        for m in mods
+    ]
+    blocks = group_blocks(lines)
+    names = [g.name for g in proj.tests.groups]
+    if group in names:
+        index = names.index(group)
+        data["tests"]["groups"][index].setdefault("mods", []).extend(entries)
+        if index >= len(blocks):
+            raise Failure(
+                f"couldn't find group {group} in {proj.settings_path}: add the mods by hand"
+            )
+        _, header, end = blocks[index]
+        opening = next(
+            (
+                i
+                for i in range(header, end)
+                if re.fullmatch(r"\s*mods\s*=\s*\[\s*(#.*)?", lines[i])
+            ),
+            None,
+        )
+        if opening is None:
+            lines[end:end] = ["mods = ["] + [mod_entry(m) for m in mods] + ["]"]
+        else:
+            closing = next(
+                (
+                    i
+                    for i in range(opening, end)
+                    if re.fullmatch(r"\s*\]\s*(#.*)?", lines[i])
+                ),
+                None,
+            )
+            if closing is None:
+                raise Failure(
+                    f"couldn't find the end of group {group}'s mods in {proj.settings_path}: add them by hand"
+                )
+            first = lines[opening + 1] if closing > opening + 1 else "    "
+            indent = first[: len(first) - len(first.lstrip())] or "    "
+            lines[closing:closing] = [mod_entry(m, indent) for m in mods]
+    else:
+        data["tests"]["groups"].append(
+            {"name": group, "configs": list(configs), "mods": entries}
+        )
+        if not blocks:
+            raise Failure(
+                f"couldn't find [[tests.groups]] in {proj.settings_path}: add the group by hand"
+            )
+        end = blocks[-1][2]
+        lines[end:end] = (
+            ["", "[[tests.groups]]", f"name = {toml_string(group)}"]
+            + [f"configs = [{', '.join(toml_string(c) for c in configs)}]", "mods = ["]
+            + [mod_entry(m) for m in mods]
+            + ["]"]
+        )
+    new_text = "\n".join(lines)
+    return new_text, checked_edit(proj, new_text, data)
+
+
+def remove_from_settings(proj, item, group=None):
+    """release.toml without an item in a group, or in any group; a group left with no mods goes. Returns the text,
+    the settings and the names of the groups it left and of those it removed."""
+    lines = proj.text.split("\n")
+    data = tomllib.loads(proj.text)
+    blocks = group_blocks(lines)
+    groups = proj.tests.groups
+    if len(blocks) != len(groups):
+        raise Failure(
+            f"couldn't match [[tests.groups]] in {proj.settings_path} to its groups: take it out by hand"
+        )
+    left, removed = [], []
+    entry = re.compile(
+        r'\s*\{[^{}]*\bworkshop_id\s*=\s*"'
+        + re.escape(item)
+        + r'"[^{}]*\}\s*,?\s*(#.*)?'
+    )
+    # From the last group up, so that the lines of the groups above stay where they are.
+    for index in range(len(groups) - 1, -1, -1):
+        g = groups[index]
+        if (group is not None and g.name != group) or item not in {
+            m.workshop_id for m in g.mods
+        }:
+            continue
+        start, header, end = blocks[index]
+        kept = [
+            m
+            for m in data["tests"]["groups"][index].get("mods", [])
+            if m.get("workshop_id") != item
+        ]
+        if kept:
+            data["tests"]["groups"][index]["mods"] = kept
+            found = [i for i in range(header, end) if entry.fullmatch(lines[i])]
+            if len(found) != 1:
+                raise Failure(
+                    f"couldn't find item {item}'s line in group {g.name} in {proj.settings_path}: take it out by hand"
+                )
+            del lines[found[0]]
+            left.append(g.name)
+        else:
+            del data["tests"]["groups"][index]
+            if index == 0:
+                # The comment above the first group can be the section's own: it stays, right above the next group.
+                start = header
+                if len(blocks) > 1:
+                    end = blocks[1][0]
+            elif start > 0 and not lines[start - 1].strip():
+                start -= 1  # the blank line before the group
+            del lines[start:end]
+            removed.append(g.name)
+    new_text = "\n".join(lines)
+    return new_text, checked_edit(proj, new_text, data), left[::-1], removed[::-1]
+
+
+def write_settings(proj, text):
+    path = proj.root / proj.settings_path
+    temp = path.with_name(path.name + ".new")
+    try:
+        temp.write_text(text, encoding="utf-8")
+        os.replace(temp, path)
+    except OSError as e:
+        temp.unlink(missing_ok=True)
+        raise Failure(f"couldn't write {path}: {e}") from None
+
+
+# ----- Adding and removing
+
+
+@dataclass(frozen=True)
+class Dependency:
+    package_ids: tuple  # the package ID, then any alternatives the game takes in its place, lower-cased
+    name: str
+    workshop_id: str | None
+
+
+def dependencies(root, version):
+    """What a mod's About.xml says it depends on, as the game reads it when it runs this version, as release.py reads
+    it, with each one's Workshop item from its steamWorkshopUrl."""
+    element = None
+    by_version = root.find("modDependenciesByVersion")
+    if by_version is not None and (by_version.get("IsNull") or "").lower() != "true":
+        for child in by_version:
+            if child.tag.lower().removeprefix("v") == version:
+                element = (
+                    None if (child.get("IsNull") or "").lower() == "true" else child
+                )
+                break
+    if element is None:
+        element = root.find("modDependencies")
+    found = []
+    for li in [] if element is None else element.findall("li"):
+        ids = [(li.findtext("packageId") or "").strip()] + [
+            (a.text or "").strip() for a in li.findall("alternativePackageIds/li")
+        ]
+        url = (li.findtext("steamWorkshopUrl") or "").strip()
+        # As https://steamcommunity.com/sharedfiles/filedetails/?id=<item> or steam://url/CommunityFilePage/<item>.
+        match = re.search(r"(?:[?&]id=|/filedetails/|/CommunityFilePage/)([0-9]+)", url)
+        item = (
+            match.group(1) if match and release.is_workshop_id(match.group(1)) else None
+        )
+        name = (li.findtext("displayName") or "").strip() or ids[0]
+        found.append(Dependency(tuple(i.lower() for i in ids if i), name, item))
+    return found
+
+
+def short_version(place):
+    """The game's version as mods name it, as 1.7."""
+    match = re.match(r"([0-9]+\.[0-9]+)", game_version(place))
+    return match.group(1) if match else ""
+
+
+def plan_additions(proj, steam, item, group_mods, configs, version, planned=None):
+    """The mods to add for an item, its dependencies first, each subscribed and downloaded; none for one already in the
+    group. Fails for a dependency it can't add: an expansion a configuration doesn't load, or a mod with no Workshop
+    item named."""
+    planned = [] if planned is None else planned
+    tests = proj.tests
+    if item in {m.workshop_id for m in (*group_mods, *planned)}:
+        return planned
+    subscribed, folder = steam.subscribe(item)
+    if subscribed:
+        say(f"Subscribed to Workshop item {item}, in {folder}")
+    root = about(folder)
+    package_id = text_of(root, "packageId").strip()
+    name = text_of(root, "name").strip() or package_id
+    if not package_id:
+        raise Failure(f"{folder}/About/About.xml gives no packageId")
+    present = {m.package_id.lower() for m in (*tests.base_mods, *group_mods, *planned)}
+    present |= {proj.config.package_id.lower(), *tests.runner_mods}
+    if package_id.lower() in present:
+        raise Failure(
+            f"Workshop item {item}, {name}, is {package_id}, which the group loads already from another item"
+        )
+    for dependency in dependencies(root, version):
+        first = dependency.package_ids[0] if dependency.package_ids else ""
+        if first == GAME_ID or any(p in present for p in dependency.package_ids):
+            continue
+        if first.startswith(GAME_ID + "."):
+            expansion = first.removeprefix(GAME_ID + ".")
+            for config in configs:
+                if expansion not in {e.lower() for e in tests.configs[config]}:
+                    raise Failure(
+                        f"{name} needs {dependency.name}, which configuration {config} doesn't load: give configurations that do"
+                    )
+            continue
+        if dependency.workshop_id is None:
+            raise Failure(
+                f"{name} needs {dependency.name} ({first}), and its About.xml names no Workshop item for it: add that first"
+            )
+        plan_additions(
+            proj, steam, dependency.workshop_id, group_mods, configs, version, planned
+        )
+        present |= {m.package_id.lower() for m in planned}
+        if not any(p in present for p in dependency.package_ids):
+            raise Failure(
+                f"{name} needs {first}, but the Workshop item its About.xml names for it, {dependency.workshop_id}, is another mod"
+            )
+    planned.append(release.Mod(item, package_id, name))
+    return planned
+
+
+def command_add(args):
+    proj, place = project(), places()
+    tests = proj.tests
+    item = item_ids([args.item])[0]
+    if not release.NAME.fullmatch(args.group):
+        raise Failure(
+            f"{args.group!r} can't name a group: give letters, digits, '.', '-' or '_' only, starting with a letter or digit"
+        )
+    existing = next((g for g in tests.groups if g.name == args.group), None)
+    if existing is not None:
+        if args.config:
+            raise Failure(
+                f"group {args.group} is there already, with {', '.join(existing.configs)}: leave out --config"
+            )
+        configs, group_mods = existing.configs, existing.mods
+    else:
+        if not args.config:
+            raise Failure(
+                f"group {args.group} is new: give its configurations with --config, from {', '.join(tests.configs)}"
+            )
+        for config in args.config:
+            if config not in tests.configs:
+                raise Failure(
+                    f"there's no configuration {config} in tests.configs: give one of {', '.join(tests.configs)}"
+                )
+        configs, group_mods = tuple(args.config), ()
+    with Steam(steam_library(place)) as steam:
+        mods = plan_additions(
+            proj, steam, item, group_mods, configs, short_version(place)
+        )
+    if not mods:
+        say(f"Workshop item {item} is in group {args.group} already.")
+        return 0
+    text, config = add_to_settings(proj, args.group, configs, mods)
+    write_settings(proj, text)
+    group = next(g for g in config.tests.groups if g.name == args.group)
+    say(
+        f"Group {args.group} in {proj.settings_path}, with {', '.join(group.configs)}, now loads: {', '.join(m.name for m in group.mods)}."
+    )
+    say(
+        "Next, run its tests, then record the versions they passed with, as RELEASE.md says: "
+        f"{tool_command(proj, 'record', '--results', '<the run results folder>')}"
+    )
+    return 0
+
+
+def mentions(proj, terms):
+    """The repository's lines, besides the tested list, that name a Workshop item or a package ID, case ignored."""
+    skip = [f":(exclude){proj.tests.tested_mods}"] if proj.tests.tested_mods else []
+    patterns = [arg for term in terms for arg in ("-e", term)]
+    done = subprocess.run(
+        ["git", "-C", str(proj.root), "grep", "-n", "-I", "-F", "-i", *patterns, "--", ".", *skip],
+        check=False, capture_output=True, text=True,
+    )  # fmt: skip
+    return [line[:200] for line in done.stdout.splitlines()]
+
+
+def dependents(proj, item, groups, place):
+    """The mods left in these groups whose About.xml says they need the item's mod, with nothing else in its place."""
+    package_id = next(
+        (m.package_id.lower() for g in groups for m in g.mods if m.workshop_id == item),
+        None,
+    )
+    found = []
+    if package_id is None:
+        return found
+    for g in groups:
+        others = [m for m in g.mods if m.workshop_id != item]
+        present = {m.package_id.lower() for m in (*proj.tests.base_mods, *others)}
+        for mod in others:
+            root = about(place.workshop / mod.workshop_id)
+            for dependency in (
+                dependencies(root, short_version(place)) if root is not None else ()
+            ):
+                if package_id in dependency.package_ids and not any(
+                    p in present for p in dependency.package_ids
+                ):
+                    found.append(f"{mod.name} in group {g.name}")
+    return found
+
+
+def command_remove(args):
+    proj, place = project(), places()
+    tests = proj.tests
+    item = item_ids([args.item])[0]
+    if args.group is not None and args.group not in {g.name for g in tests.groups}:
+        raise Failure(f"there's no group {args.group} in {proj.settings_path}")
+    groups = [
+        g
+        for g in tests.groups
+        if item in {m.workshop_id for m in g.mods} and args.group in (None, g.name)
+    ]
+    if blocking := dependents(proj, item, groups, place):
+        raise Failure(
+            f"these need Workshop item {item}: {'; '.join(blocking)}. Take them out first, or the whole group"
+        )
+    config = proj.config
+    package_id = next(
+        (m.package_id for g in tests.groups for m in g.mods if m.workshop_id == item),
+        None,
+    )
+    if groups:
+        text, config, left, removed = remove_from_settings(proj, item, args.group)
+        write_settings(proj, text)
+        for name in left:
+            say(
+                f"Took Workshop item {item} out of group {name} in {proj.settings_path}."
+            )
+        for name in removed:
+            say(
+                f"Removed group {name} from {proj.settings_path}, as it loaded no other mod."
+            )
+    else:
+        say(
+            f"Workshop item {item} isn't in {'group ' + args.group if args.group else 'any group'} in {proj.settings_path}."
+        )
+    assert config.tests is not None
+    still = {m.workshop_id for m in config.tests.base_mods} | {
+        m.workshop_id for g in config.tests.groups for m in g.mods
+    }
+    if item in still:
+        say(
+            f"Another group still loads it, so it stays subscribed and in {proj.tests.tested_mods or 'the tested list'}."
+        )
+        return 0
+    if proj.tests.tested_mods:
+        rows = read_rows(proj.tested_path, MOD_HEADER)
+        if rows is not None:
+            kept = [row for row in rows if row[1] != f"workshop {item}"]
+            if len(kept) != len(rows):
+                write_tested(proj, [tuple(row) for row in kept])
+                say(f"Took its line out of {proj.tests.tested_mods}.")
+    if args.keep_subscribed:
+        say("It stays subscribed, as --keep-subscribed asks.")
+    else:
+        with Steam(steam_library(place)) as steam:
+            done = steam.unsubscribe(item)
+        say(
+            f"{'Unsubscribed from' if done else 'It was not subscribed to'} Workshop item {item}."
+        )
+    if found := mentions(proj, [item, *([package_id] if package_id else [])]):
+        say("The repository still names it here, to review by hand:")
+        for line in found:
+            say(f"  {line}")
+    return 0
+
+
+# ----- The command line
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("status", "list"):
+        command = commands.add_parser(name)
+        command.add_argument(
+            "--mod",
+            action="append",
+            metavar="DIR",
+            help="list the mod in DIR; give it again for more",
+        )
+    commands.choices["list"].add_argument(
+        "--out", required=True, help="the file to write the list in"
+    )
+    add = commands.add_parser("add")
+    add.add_argument("item", help="the Workshop item's ID")
+    add.add_argument(
+        "--group",
+        required=True,
+        help="the group of tests to add it to; a new one needs --config",
+    )
+    add.add_argument(
+        "--config",
+        action="append",
+        metavar="NAME",
+        help="a new group's configuration; give it again for more",
+    )
+    remove = commands.add_parser("remove")
+    remove.add_argument("item", help="the Workshop item's ID")
+    remove.add_argument("--group", help="take it out of this group only")
+    remove.add_argument(
+        "--keep-subscribed",
+        action="store_true",
+        help="leave the Steam subscription as it is",
+    )
+    for name in ("subscribe", "unsubscribe"):
+        command = commands.add_parser(name)
+        command.add_argument(
+            "items", nargs="+", metavar="ITEM", help="a Workshop item's ID"
+        )
+        command.add_argument(
+            "--timeout",
+            type=float,
+            default=600 if name == "subscribe" else 60,
+            help="seconds to wait for Steam",
+        )
+    commands.add_parser("record").add_argument(
+        "--results",
+        required=True,
+        help="a run's results folder, with its outcomes.tsv and mods.tsv",
+    )
+    commands.add_parser("sum").add_argument("folder", help="a mod's folder")
+    commands.add_parser("differ").add_argument(
+        "list", help="a list the list command wrote"
+    )
+    commands.add_parser("game")
+    args = parser.parse_args(argv)
+    try:
+        return {
+            "status": command_status,
+            "list": command_list,
+            "add": command_add,
+            "remove": command_remove,
+            "subscribe": command_subscribe,
+            "unsubscribe": command_unsubscribe,
+            "record": command_record,
+            "sum": command_sum,
+            "differ": command_differ,
+            "game": command_game,
+        }[args.command](args)
+    except Failure as e:
+        say(f"FAILED: {e}")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

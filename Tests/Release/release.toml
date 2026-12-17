@@ -75,6 +75,14 @@ without_mod = ["remove"]
 # The mods run.sh adds itself: the harness that runs the checks in the game,
 # and the one that only saves a colony, in the run without Old Wounds.
 runner_mods = ["owtest.harness", "owtest.plain"]
+# The Workshop items every launch loads besides a group's: Harmony, which Old
+# Wounds needs. run.sh loads it from the Workshop's folder, or from HARMONY_DIR.
+base_mods = [
+    { workshop_id = "2009463077", package_id = "brrainz.harmony", name = "Harmony" },
+]
+# The versions of the game and the mods the tests last passed with, which
+# workshop.py keeps: run.sh --record-mods records a run that passed there.
+tested_mods = "Tests/InGame/tested-mods.tsv"
 
 # Each configuration run.sh takes, with the expansions it loads.
 [tests.configs]

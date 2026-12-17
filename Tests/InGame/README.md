@@ -4,7 +4,7 @@ These tests run the mod in RimWorld 1.7 itself, in seven expansion configuration
 
 ## Running them
 
-Requirements: macOS, RimWorld 1.7.5031 or later from Steam in its default place (or set `RIMWORLD_DIR`), Harmony from the Steam Workshop (or set `HARMONY_DIR` to its folder), the .NET 10 SDK or a later one, and `timeout`, which recent macOS has. `--check-mods` without `--with-mod` also needs Python 3.11 or later. RimWorld must not be running.
+Requirements: macOS, RimWorld 1.7.5031 or later from Steam in its default place (or set `RIMWORLD_DIR`), Harmony from the Steam Workshop (or set `HARMONY_DIR` to its folder), the .NET 10 SDK or a later one, `timeout`, which recent macOS has, and Python 3.11 or later as `python3`, for [`Tests/Release/workshop.py`](../Release/workshop.py). RimWorld must not be running.
 
 From the repository root:
 
@@ -173,9 +173,7 @@ A launch that can't pass is stopped early rather than left to wait out its time.
 
 ## The versions of the game and the mods
 
-Steam updates the game, and every Workshop mod, whenever a new version comes out, so a run that passes doesn't say by itself which versions it tested. Before anything else, the script lists the game and the mods the run loads besides Old Wounds and its test mods, as installed now: Harmony and each `--with-mod` mod. It compares each with the version last tested, which [`tested-mods.tsv`](tested-mods.tsv) here lists, and prints the list with each one's status.
-
-A mod is the version last tested when it has the same files: the script compares a SHA-256 of a list of its files, each with its own SHA-256, leaving out `About/PublishedFileId.txt` and the `.DS_Store` files Finder adds. Same Room Lovin' (Continued) computes it the same way. The mod's `modVersion` is shown too, but many mods don't give one, and some don't change it. The game is the version last tested when it has the same Steam build and the same `Assembly-CSharp.dll`.
+Steam updates the game, and every Workshop mod, whenever a new version comes out, so a run that passes doesn't say by itself which versions it tested. Before anything else, the script lists the game and the mods the run loads besides Old Wounds and its test mods, as installed now: Harmony and each `--with-mod` mod. It compares each with the version last tested, which [`tested-mods.tsv`](tested-mods.tsv) here lists, and prints the list with each one's status. [`Tests/Release/workshop.py`](../Release/workshop.py) makes the list and keeps `tested-mods.tsv`, as [RELEASE.md](../Release/RELEASE.md#workshoppy) describes, with the fields of each line and how a version is told from another: a mod by a SHA-256 of its files, which Same Room Lovin' (Continued) computes the same way, and the game by its Steam build and its `Assembly-CSharp.dll`.
 
 These are warnings, which the summary repeats, and never failures: the run goes on with what's installed.
 
@@ -188,18 +186,7 @@ These are warnings, which the summary repeats, and never failures: the run goes 
 
 A mod whose folder isn't directly in the Workshop's folder, `WORKSHOP_DIR`, as a `--with-mod` mod of your own, is listed but not compared. A link to a Workshop item's folder counts as that item.
 
-The run keeps the list as `mods.tsv` in `results` in the work folder, so the results that `release.py qualify` keeps for each group say what it tested. It has a line for the game, then one for each mod by package ID, with these fields, separated by tabs, then the status:
-
-| Field | What it holds |
-| --- | --- |
-| `package_id` | The package ID; `ludeon.rimworld` for the game. |
-| `source` | `steam 294100` for the game, `workshop <item>` for a Workshop item, or `folder <path>`. |
-| `version` | The first line of the game's `Version.txt`, or the mod's `modVersion`. Empty when a mod gives none. |
-| `updated` | In UTC, when Steam installed the game's build, or when the item's maker published its version. |
-| `steam_version` | Steam's ID for that version: the game's build ID, or the item's content manifest ID. |
-| `sha256` | The SHA-256 of the game's `Assembly-CSharp.dll`, or of the mod's files, as above. Empty when a mod isn't installed. |
-
-`tested-mods.tsv` has the same first six fields, the game's line first, then the mods' in the order of their package IDs, case ignored, and sources. Each Workshop item has a line of its own, even where two share a package ID, as Who shot my leg off? and its port would.
+The run keeps the list as `mods.tsv` in `results` in the work folder, so the results that `release.py qualify` keeps for each group say what it tested: a line for the game, then one for each mod by package ID, with the status last.
 
 To check without running anything, as after Steam has updated mods:
 
@@ -207,9 +194,9 @@ To check without running anything, as after Steam has updated mods:
 Tests/InGame/run.sh --check-mods
 ```
 
-It lists the game, Harmony and every mod the release groups in [`Tests/Release/release.toml`](../Release/release.toml) load, so that one command shows what Steam has changed for any group. It reads them with Python, which must be 3.11 or later. With `--with-mod`, it lists the game, Harmony and those mods instead. It changes nothing and takes no lock, so it can run at any time, even during a run. It exits with 0 when each is the version last tested, with 1 if not, and with 2 for a wrong option.
+It lists the game, Harmony and every mod the release groups in [`Tests/Release/release.toml`](../Release/release.toml) load, so that one command shows what Steam has changed for any group, and warns about another subscribed Workshop item with the package ID of one of them, as Who shot my leg off?'s 1.7 port has. With `--with-mod`, it lists the game, Harmony and those mods instead. It changes nothing and takes no lock, so it can run at any time, even during a run. It exits with 0 when each is the version last tested and no package ID is shared, with 1 if not, and with 2 for a wrong option. Without `--with-mod` it is `python3 Tests/Release/workshop.py status`.
 
-Once a run has passed, it can record the versions it tested: give it `--record-mods`. That writes the game's line, and the line of each mod from Steam that a launch which passed loaded, into `tested-mods.tsv`, in place of their earlier lines, and prints which lines are new there or at another version. A mod or a game that changed during the run isn't recorded, and a run that didn't pass records nothing. The lines of the mods the run didn't load stay, as each release group tests its own mods. So to record the versions for every group, as before a release when the game or Harmony has changed, run each group by hand, with its configurations and its mods in the order its `[[tests.groups]]` entry in `release.toml` gives them, as `qualify` runs it. The `baseline` group is a plain run with all seven configurations, and the `alpha-animals` group, for example:
+Once a run has passed, it can record the versions it tested: give it `--record-mods`. That writes the game's line, and the line of each mod from Steam that a launch which passed loaded, into `tested-mods.tsv`, in place of their earlier lines, and prints which lines are new there or at another version. A mod or a game that changed during the run isn't recorded, and its line in `mods.tsv` says so; a run that didn't pass records nothing. The lines of the mods the run didn't load stay, as each release group tests its own mods. So to record the versions for every group, as before a release when the game or Harmony has changed, run each group by hand, with its configurations and its mods in the order its `[[tests.groups]]` entry in `release.toml` gives them, as `qualify` runs it. The `baseline` group is a plain run with all seven configurations, and the `alpha-animals` group, for example:
 
 ```bash
 workshop="$HOME/Library/Application Support/Steam/steamapps/workshop/content/294100"

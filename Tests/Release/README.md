@@ -60,6 +60,27 @@ That is 104 launches, about 25 minutes. A skipped check must be one the configur
 
 `qualify` says how to publish on the Steam Workshop, and lists what is left to check by hand: the preview image and the wording of the changelog.
 
+## Adding and removing a mod
+
+[`workshop.py`](workshop.py) adds a mod from the Steam Workshop to the tests and takes one out, changing the Steam subscriptions with them, as [RELEASE.md](RELEASE.md#workshoppy) describes. Run it with RimWorld closed and Steam running. To test Old Wounds with Character Editor in a group of its own, with `core` and `all`:
+
+```bash
+python3 Tests/Release/workshop.py add 1874644848 --group character-editor --config core --config all
+```
+
+That subscribes to the item and to the Workshop items it depends on, waits for Steam to download them, and adds them to the group in `release.toml`. Without `--config`, it adds them to a group already there. Then:
+
+1. Run the group with `--record-mods`, as [Tests/InGame/README.md](../InGame/README.md#the-versions-of-the-game-and-the-mods) says, so that `Tests/InGame/tested-mods.tsv` lists the versions it passed with.
+2. Add the group to the table above, with the count of launches, and to [Tests/InGame/README.md](../InGame/README.md)'s recipes. Checks of the mod's own conditions go in the harness, with their skip in `[tests.skips]`, so that the groups without the mod expect it.
+
+To take a mod out of every group, or out of one with `--group`:
+
+```bash
+python3 Tests/Release/workshop.py remove 1874644848
+```
+
+A group left with no mods goes. Once no group loads the mod, its line leaves `tested-mods.tsv` and the subscription ends, unless `--keep-subscribed` is given, and the command lists the lines of the repository that still name it, such as the harness's checks, the skips and these pages, to review by hand.
+
 ## Releasing, by hand
 
 Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers would offer the new version as soon as its commit is there, before it can be downloaded. The Workshop item and the GitHub release come first, from the tag.
@@ -67,10 +88,10 @@ Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers w
 1. Set the new version in `Source/OldWounds/OldWounds.csproj`, `About/About.xml` and `About/Manifest.xml`. Add its section to the changelog. Build the DLL and run `check --worktree`. Then check whether Steam has updated the game, Harmony or a group's mods since they were last tested:
 
    ```bash
-   Tests/InGame/run.sh --check-mods
+   python3 Tests/Release/workshop.py status
    ```
 
-   If anything differs, run with `--record-mods`, with RimWorld closed, each group that loads it, or every group when the game or Harmony differs, as [Tests/InGame/README.md](../InGame/README.md#the-versions-of-the-game-and-the-mods) says, and fix what fails. Once they pass, `Tests/InGame/tested-mods.tsv` lists the new versions, and it goes in the commit. Then commit, without pushing.
+   It warns too about a subscribed Workshop item with the package ID of a tested one, which makes the game log an error: unsubscribe from it. If anything differs, run with `--record-mods`, with RimWorld closed, each group that loads it, or every group when the game or Harmony differs, as [Tests/InGame/README.md](../InGame/README.md#the-versions-of-the-game-and-the-mods) says, and fix what fails. Once they pass, `Tests/InGame/tested-mods.tsv` lists the new versions, and it goes in the commit. Then commit, without pushing.
 
 2. Run `qualify --out DIR` on that commit, with RimWorld closed. Each group's log warns about anything that differs from the versions `tested-mods.tsv` lists, and `DIR/tests/<group>/results/mods.tsv` lists the versions of the game and the mods it tested with.
 
