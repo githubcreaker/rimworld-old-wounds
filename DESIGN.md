@@ -326,7 +326,10 @@ that override `ExposeData` call the base method, so the postfix runs for
 each. In memory, causes sit in a weak table keyed by the hediff object.
 Without the mod, the loader never reads the unknown node (it has no
 unread-node check), and the next save drops it. The in-game tests' `remove`
-scenario checks this with a populated save, in every configuration.
+scenario checks this with a populated save, in every configuration. With
+the mod, the node of a hediff that gets no cause is left unread the same
+way, as one an earlier build recorded for an injury of a kind the game
+doesn't count as bad: it keeps no cause, which `load` checks.
 
 Every pawn's eligible hediffs carry their cause, so a captured raider's wounds
 stay explained after recruitment.
@@ -717,7 +720,7 @@ vanilla's fields at draw time:
   wounds, and the framework's. Alpha Animals (`sarg.alphaanimals`), on
   Vanilla Expanded Framework, which adds many animals, with bodies and
   attacks of their own: `core` and `all` pass as without it, and `main`
-  wounds one animal of each of its 51 bodies. A cut and a shot that takes a
+  wounds one animal of each of its bodies. A cut and a shot that takes a
   part off are each their attacker's, and the parts under a lost part
   record nothing, as on the game's own animals; the smallest die of the
   cut. Its animals' attacks name the animal as the game does, wild, one of
@@ -725,7 +728,10 @@ vanilla's fields at draw time:
   on every wound. Its rending claws, tusks and bites do extra damage to an
   insect or a mechanoid, as their descriptions say, which names no one of
   its own: done during the animal's hit, it is the animal's too (4.4, action
-  contexts). Its one lasting burn is in the tests' reviewed list. Expanded Prosthetics and
+  contexts). Its one lasting burn is in the tests' reviewed list. With
+  Vanilla Psycasts Expanded too, `Royalty` and `all` pass, and the reviewed
+  list holds the malevolent eye of its ocular psycast, an infection that
+  shows as a wound but that no one dealt. Expanded Prosthetics and
   Organ Engineering - Forked (`vat.epoeforked`), which adds prostheses,
   organs and synthetic tissue that mends scars, with Elite Bionics
   Framework, which it supports: `core` and `all` pass as without them, and

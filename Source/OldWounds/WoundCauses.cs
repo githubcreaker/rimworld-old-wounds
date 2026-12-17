@@ -112,8 +112,10 @@ namespace OldWounds
             else if (Scribe.mode == LoadSaveMode.LoadingVars)
             {
                 // A hediff saved without the mod has no node: it keeps no cause, and the display falls back to the
-                // game's own fields.
-                if (!Scribe.EnterNode(NodeName))
+                // game's own fields. One that gets no cause now, as an injury of a kind the game doesn't count as bad,
+                // which an earlier build of the mod recorded, leaves its node unread: it keeps no cause, and the next
+                // save drops the node. The game has read the def and made the hediff of its class by now.
+                if (!Capture.Eligible(hediff) || !Scribe.EnterNode(NodeName))
                 {
                     return;
                 }

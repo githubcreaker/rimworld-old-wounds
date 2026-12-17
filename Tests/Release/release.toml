@@ -174,6 +174,17 @@ mods = [
     { workshop_id = "1541721856", package_id = "sarg.alphaanimals", name = "Alpha Animals" },
 ]
 
+# The two together: with Vanilla Psycasts Expanded, Alpha Animals adds a psycast and a summoned animal of its own,
+# which neither group above loads.
+[[tests.groups]]
+name = "psycasts-alpha-animals"
+configs = ["Royalty", "all"]
+mods = [
+    { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
+    { workshop_id = "2842502659", package_id = "VanillaExpanded.VPsycastsE", name = "Vanilla Psycasts Expanded" },
+    { workshop_id = "1541721856", package_id = "sarg.alphaanimals", name = "Alpha Animals" },
+]
+
 [[tests.groups]]
 name = "who-shot"
 configs = ["core", "all"]

@@ -52,9 +52,12 @@ The runner is [`Tests/InGame/run.sh`](../InGame/run.sh), which keeps the contrac
 | `character-development` | `core`, `all` | Character Development |
 | `psycasts` | `Royalty`, `all` | Vanilla Expanded Framework, Vanilla Psycasts Expanded |
 | `alpha-animals` | `core`, `all` | Vanilla Expanded Framework, Alpha Animals |
+| `psycasts-alpha-animals` | `Royalty`, `all` | Vanilla Expanded Framework, Vanilla Psycasts Expanded, Alpha Animals |
+| `who-shot` | `core`, `all` | Who shot my leg off? |
+| `who-shot-port` | `core`, `all` | Who shot my leg off? (Updated for 1.7) |
 | `epoe-ebf` | `core`, `all` | Elite Bionics Framework, Expanded Prosthetics and Organ Engineering - Forked |
 
-That is 88 launches, about 21 minutes. A skipped check must be one the configuration explains: the Anomaly checks without Anomaly, the Character Editor checks without Character Editor. A check skipped where it should run, such as the porcupine quill checks with Odyssey, fails the group. [`test_repository.py`](test_repository.py) checks that `release.toml` lists every check the harness can skip, and that `run.sh` writes its outcomes as `release.py` reads them.
+That is 112 launches, about 27 minutes. A skipped check must be one the configuration explains: the Anomaly checks without Anomaly, the Character Editor checks without Character Editor. A check skipped where it should run, such as the porcupine quill checks with Odyssey, fails the group. [`test_repository.py`](test_repository.py) checks that `release.toml` lists every check the harness can skip, and that `run.sh` writes its outcomes as `release.py` reads them.
 
 `qualify` says how to publish on the Steam Workshop, and lists what is left to check by hand: the preview image and the wording of the changelog.
 

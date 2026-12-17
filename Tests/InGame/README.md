@@ -71,6 +71,12 @@ And for [Alpha Animals](https://steamcommunity.com/sharedfiles/filedetails/?id=1
 Tests/InGame/run.sh --config core --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/1541721856"
 ```
 
+And for the two together, with which Alpha Animals adds a psycast and a summoned animal of its own:
+
+```bash
+Tests/InGame/run.sh --config Royalty --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/2842502659" --with-mod "$workshop/1541721856"
+```
+
 And for Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) (`Tixiv.WhoShotMyLegOff`), which shows the game's cause line on every wound the battle log wrote one for, with how long ago. It lists support up to 1.6, and the game loads it on 1.7 all the same:
 
 ```bash

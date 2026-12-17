@@ -3436,6 +3436,7 @@ namespace OWTest
             // wound's "On record for" line from showing until the clock catches up.
             List<string> ahead = DatedAfterClock(map);
             Check(ahead.Count == 0, "no test wound is dated after the clock the colony is saved at", string.Join("; ", ahead));
+            Hediff stale = StaleCause(map);
             List<string> expected = Signatures(map);
             File.WriteAllLines(ExpectFile, expected);
             // Saved without this component, so that the loader without the mod can load the colony with no error about
@@ -3475,10 +3476,32 @@ namespace OWTest
             }).ToList();
             Check(expected.Count > 0 && wrong.Count == 0, "each test wound's node in the save has a cause where the wound has one, and none where not",
                 string.Join("; ", wrong));
+            Check(stale != null && hediffNodes.TryGetValue(stale.loadID.ToString(), out XmlNode staleNode) && staleNode["oldWounds"] != null,
+                "Sal's bad back is saved with the cause it was given, as an earlier build could have saved one", stale != null ? Describe(stale) : "no bad back");
             Check(!text.Contains("Class=\"OWTest."), "the save names no class of the harness");
             List<int> notGone = goneLoadIDs.Where(id => hediffNodes.ContainsKey(id.ToString())).ToList();
             Check(goneLoadIDs.Count > 0 && notGone.Count == 0, "the " + goneLoadIDs.Count + " healed and cured wounds have no node in the save",
                 string.Join(", ", notGone));
+        }
+
+        /// <summary>
+        /// Sal's bad back, with a cause, as a build before this one could have recorded and saved for a condition that
+        /// gets none now: an injury of a kind the game doesn't count as bad, as on a part growing back. The game has no
+        /// such injury, and the save can't name a def the tests made, so a bad back, which gets no cause either, stands
+        /// in. The load must drop it. Null if the check fails.
+        /// </summary>
+        private Hediff StaleCause(Map map)
+        {
+            Pawn sal = MakeColonist("Sal", map);
+            Hediff back = sal.health.AddHediff(HediffDef.Named("BadBack"), PartNamed(sal, "Spine"));
+            WoundCause cause = AllTestPawns(map).SelectMany(p => p.health.hediffSet.hediffs).Select(Cause).FirstOrDefault(c => c != null);
+            if (!Check(back != null && !OldWounds.Capture.Eligible(back) && Cause(back) == null && cause != null,
+                "Sal has a bad back, which gets no cause", back != null ? Describe(back) : Parts(sal, sal.RaceProps.body.corePart)))
+            {
+                return null;
+            }
+            WoundCauses.Set(back, cause.Copy());
+            return back;
         }
 
         /// <summary>
@@ -6353,6 +6376,10 @@ namespace OWTest
             List<string> gained = found.Except(expected).ToList();
             Check(lost.Count == 0 && gained.Count == 0 && expected.Count > 0, "every test wound has the cause it was saved with (" + expected.Count + " wounds)",
                 "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
+            Pawn sal = TestPawn(map, "Sal");
+            Hediff back = sal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "BadBack");
+            Check(back != null && Cause(back) == null, "Sal's bad back loads without the cause it was saved with, as a condition of its kind gets none",
+                back != null ? Describe(back) : "no bad back");
             Pawn bob = TestPawn(map, "Bob");
             Hediff missing = bob != null ? MissingPart(bob, PartNamed(bob, "Arm").parent) : null;
             string tip = missing != null ? Tip(missing, bob) : "";
