@@ -386,6 +386,14 @@ def load_config(text, where=CONFIG):
                     string(item, "name", f"{name}[{j}].name"),
                 )
             )  # fmt: skip
+        items, package_ids = set(), set()
+        for j, mod in enumerate(mods):
+            if mod.workshop_id in items:
+                fail(f"{name}[{j}]", f"gives Workshop item {mod.workshop_id} again")
+            if mod.package_id.lower() in package_ids:
+                fail(f"{name}[{j}]", f"gives package ID {mod.package_id} again: the game loads one mod of a package ID")  # fmt: skip
+            items.add(mod.workshop_id)
+            package_ids.add(mod.package_id.lower())
         return tuple(mods)
 
     top = data
@@ -515,6 +523,8 @@ def load_config(text, where=CONFIG):
             entry = table({"g": entry}, "g", name, ("name", "configs", "mods"))
             assert entry is not None
             group_configs = strings(entry, "configs", f"{name}.configs", empty=False)
+            if len(set(group_configs)) != len(group_configs):
+                fail(f"{name}.configs", "names a configuration twice")
             for config in group_configs:
                 if config not in configs:
                     fail(

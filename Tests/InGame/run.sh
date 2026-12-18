@@ -358,7 +358,8 @@ python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null ||
 # Field or fields $1 of the tab-separated line $2: cut, as read would merge empty fields.
 field() { cut -f "$1" <<<"$2"; }
 
-mod_args=(--mod "$HARMONY_DIR")
+# Harmony as a base mod: workshop.py checks that HARMONY_DIR holds it, and lists it in the Workshop's copy's place.
+mod_args=(--base "$HARMONY_DIR")
 for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
   mod_args+=(--mod "${extra_dirs[$i]}")
 done

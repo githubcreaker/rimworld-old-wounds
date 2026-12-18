@@ -68,7 +68,7 @@ That is 104 launches, about 25 minutes. A skipped check must be one the configur
 python3 Tests/Release/workshop.py add ITEM --group new-group --config core --config all
 ```
 
-That subscribes to the item and to the Workshop items it depends on, waits for Steam to download them, and adds them to the group in `release.toml`. A dependency comes from the item another group tests it with, or else the one installed, before the one the mod's About.xml names, which can be out of date. Without `--config`, it adds them to a group already there. If it fails, it unsubscribes from what it subscribed to and leaves `release.toml` as it was. Then:
+That subscribes to the item and to the Workshop items it depends on, waits for Steam to download them, and adds them to the group in `release.toml`. A dependency comes from the item another group tests it with, or else the one installed, before the one the mod's About.xml names, which can be out of date. Without `--config`, it adds them to a group already there. If anything stops it, it puts back the subscriptions it changed, as Steam has them, and leaves `release.toml` as it was. Then:
 
 1. Run the group with `--record-mods`, as [Tests/InGame/README.md](../InGame/README.md#the-versions-of-the-game-and-the-mods) says, so that `Tests/InGame/tested-mods.tsv` lists the versions it passed with.
 2. Add the group to the table above, with the count of launches, and to [Tests/InGame/README.md](../InGame/README.md)'s recipes. Checks of the mod's own conditions go in the harness, with their skip in `[tests.skips]`, so that the groups without the mod expect it.
