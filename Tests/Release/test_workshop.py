@@ -6,6 +6,7 @@ import ctypes
 import io
 import itertools
 import os
+import re
 import shlex
 import signal
 import stat
@@ -1258,8 +1259,9 @@ class Adding(Steamless):
             planner.add(item)
         return planner.planned
 
-    def command(self, steam, *args):
-        with mock.patch.object(workshop, "project", return_value=self.proj), mock.patch.object(workshop, "places", return_value=self.place), mock.patch.object(workshop, "Steam", return_value=steam):  # fmt: skip
+    def command(self, steam, *args, project=None):
+        found = {"side_effect": project} if project else {"return_value": self.proj}
+        with mock.patch.object(workshop, "project", **found), mock.patch.object(workshop, "places", return_value=self.place), mock.patch.object(workshop, "Steam", return_value=steam):  # fmt: skip
             return self.output(workshop.main, list(args))
 
     def library(self, subscribed=("111", "222")):
@@ -1657,12 +1659,66 @@ class Adding(Steamless):
         lib.script[("subscribe", 445)], lib.script[("unsubscribe", 111)] = [9], [2]
         result, out = self.command(WiredSteam(lib, SteppedClock()), "add", "444", "--group", "new", "--config", "core")  # fmt: skip
         self.assertEqual(result, 2, out)
-        self.assertIn("  111, not subscribed before: unsubscribing from Workshop item 111: it failed (result 2). To put it back, unsubscribe from it in Steam, on its Workshop page, https://steamcommunity.com/sharedfiles/filedetails/?id=111: as release.toml's tests use it, workshop.py unsubscribe refuses to\n", out)  # fmt: skip
+        self.assertIn("  111, not subscribed before: unsubscribing from Workshop item 111: it failed (result 2). To put it back, unsubscribe from it in Steam, on its Workshop page, https://steamcommunity.com/sharedfiles/filedetails/?id=111: workshop.py unsubscribe refuses it, as Tests/Release/release.toml's tests use it\n", out)  # fmt: skip
         self.assertIn("Put Workshop item 444 back as it was: not subscribed.", out)
         self.assertEqual(lib.held(), ["111", "222"])
         self.assertEqual(
             (self.root / "Tests/Release/release.toml").read_text(), SETTINGS
         )
+
+    def test_advice_by_release_toml_as_it_is_now(self):
+        """Putting back an unsubscribe is left to the item's Workshop page whenever workshop.py unsubscribe would
+        refuse it, by release.toml as it is when the advice is given."""
+        steam = WiredSteam(FakeLibrary(self.dir))
+        page = "To put it back, unsubscribe from it in Steam, on its Workshop page, https://steamcommunity.com/sharedfiles/filedetails/?id="  # fmt: skip
+        command = r"To put it back: python3 \S*workshop\.py "
+        missing = Failure("there is no Tests/Release/release.toml; RELEASE.md, beside workshop.py, says what it holds")  # fmt: skip
+        no_tests = self.project(SETTINGS.split("[tests]")[0])
+        unreadable = (
+            "workshop.py unsubscribe won't, as it can't read release.toml's tests"
+        )
+        in_use = "workshop.py unsubscribe refuses it, as Tests/Release/release.toml's tests use it"
+        no_section = (
+            "Tests/Release/release.toml has no [tests]: RELEASE.md says what it holds"
+        )
+        for name, found, item, was, advice in (
+            ("missing", missing, "444", False, re.escape(f"{page}444: {unreadable} ({missing})")),
+            ("no tests", no_tests, "444", False, re.escape(f"{page}444: {unreadable} ({no_section})")),
+            ("in use", self.proj, "111", False, re.escape(f"{page}111: {in_use}")),
+            ("not in use", self.proj, "444", False, command + "unsubscribe 444"),
+            ("subscribe", missing, "111", True, command + "subscribe 111"),
+        ):  # fmt: skip
+            with self.subTest(name), mock.patch.object(workshop, "project", side_effect=found if isinstance(found, Exception) else (lambda found=found: found)):  # fmt: skip
+                self.assertRegex(steam.how_to_put_back(item, was), f"^{advice}$")
+
+    def test_an_item_added_to_a_group_meanwhile(self):
+        """An item another invocation adds to a group while add downloads it is left to its Workshop page, as
+        workshop.py unsubscribe would refuse it then."""
+        settings = self.root / "Tests/Release/release.toml"
+        line = (
+            '    { workshop_id = "111", package_id = "Some.Mod", name = "Some Mod" },\n'
+        )
+        edited = SETTINGS.replace(line, line + '    { workshop_id = "444", package_id = "Top.Mod", name = "Top Mod" },\n')  # fmt: skip
+        self.mod("444", "Top.Mod")
+        lib = self.library()
+        lib.script[("unsubscribe", 444)] = [2]
+        download = lib.SteamAPI_ISteamUGC_DownloadItem
+
+        def downloading(ugc, item, high_priority):
+            write(settings, edited)
+            return download(ugc, item, high_priority)
+
+        lib.SteamAPI_ISteamUGC_DownloadItem = downloading
+
+        def reread():
+            text = settings.read_text()
+            return workshop.Project(self.root, "Tests/Release/release.toml", text, release.load_config(text))  # fmt: skip
+
+        result, out = self.command(WiredSteam(lib, SteppedClock()), "add", "444", "--group", "new", "--config", "core", project=reread)  # fmt: skip
+        self.assertEqual(result, 2, out)
+        self.assertIn("release.toml changed while workshop.py worked, so it wrote nothing", out)  # fmt: skip
+        self.assertIn("  444, not subscribed before: unsubscribing from Workshop item 444: it failed (result 2). To put it back, unsubscribe from it in Steam, on its Workshop page, https://steamcommunity.com/sharedfiles/filedetails/?id=444: workshop.py unsubscribe refuses it, as Tests/Release/release.toml's tests use it\n", out)  # fmt: skip
+        self.assertEqual(lib.held(), ["111", "222", "444"])
 
     def test_commands_with_spaces(self):
         """The commands it gives work as given, with spaces in the path."""
@@ -1895,6 +1951,7 @@ class SteamCalls(unittest.TestCase):
         write(self.dir / "123/About/About.xml", about("Some.Mod"))
         self.lib = FakeLibrary(self.dir)
         self.steam = WiredSteam(self.lib).__enter__()
+        self.enterContext(mock.patch.object(workshop, "unsubscribe_refusal", return_value=None))  # fmt: skip
 
     def test_subscribing_waits_for_the_download(self):
         with contextlib.redirect_stdout(io.StringIO()):
@@ -2011,7 +2068,7 @@ class SteamCalls(unittest.TestCase):
         lib.stop_at = lib.runs + 2
         with contextlib.redirect_stdout(io.StringIO()) as out:
             steam.restore()
-        self.assertIn("  123, not subscribed before: stopped before it was put back. To put it back: ", out.getvalue())  # fmt: skip
+        self.assertIn("  123, not subscribed before: Steam hadn't finished subscribing to it before workshop.py was stopped, and may yet. To put it back: ", out.getvalue())  # fmt: skip
 
     def stepped(self, lib=None):
         clock = SteppedClock()
@@ -2142,21 +2199,57 @@ class SteamCalls(unittest.TestCase):
         self.assertIn("  waiting 15 s, as Steam answered with too many requests", out.getvalue())  # fmt: skip
         self.assertNotIn("WARNING", out.getvalue())
 
-    def test_a_late_refusal_of_a_request_putting_back(self):
-        """A request putting back a change that Steam answers too late, then with result 84, stops the others."""
-        _, lib, steam = self.stepped()
-        self.subscribed_to(steam, ("1", "2", "3"))
-        lib.script[("subscribe", 4)] = [9]
-        with self.assertRaisesRegex(Failure, r"there is no such item \(result 9\)"):
-            steam.set_subscribed("4", True)
-        lib.script[("unsubscribe", 1)], lib.script[("unsubscribe", 2)] = [(84, 244)], [(1, 12)]  # fmt: skip
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            steam.restore()
-        self.assertEqual([(o, i) for o, i, _ in self.times(lib)[4:]], [("unsubscribe", "1"), ("unsubscribe", "2")])  # fmt: skip
-        self.assertEqual(lib.held(), ["1", "3"])
-        text = out.getvalue()
-        self.assertRegex(text, r"  1, not subscribed before: unsubscribing from Workshop item 1: Steam didn't finish within 60 s\. To put it back: python3 \S*workshop\.py unsubscribe 1\n")  # fmt: skip
-        self.assertRegex(text, r"  3, not subscribed before: unsubscribing from Workshop item 3: not asked, as Steam answered a request putting back another with too many requests\. To put it back: python3 \S*workshop\.py unsubscribe 3\n")  # fmt: skip
+    def test_late_answers_to_requests_putting_back(self):
+        """What Steam answers too late to a request putting back a change, while workshop.py puts back others, is in the
+        warning at the end: a change done after all isn't named, and result 84 stops the requests after it."""
+        words = {84: r"too many requests: try again later \(result 84\)", 9: r"there is no such item \(result 9\)"}  # fmt: skip
+        for result, held in ((1, []), (84, ["1", "3"]), (9, ["1"])):
+            with self.subTest(result=result):
+                _, lib, steam = self.stepped()
+                self.subscribed_to(steam, ("1", "2", "3"))
+                lib.script[("subscribe", 4)] = [9]
+                with self.assertRaisesRegex(
+                    Failure, r"there is no such item \(result 9\)"
+                ):
+                    steam.set_subscribed("4", True)
+                lib.script[("unsubscribe", 1)], lib.script[("unsubscribe", 2)] = [(result, 244)], [(1, 12)]  # fmt: skip
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    steam.restore()
+                asked = ["1", "2"] if result == 84 else ["1", "2", "3"]
+                self.assertEqual([(o, i) for o, i, _ in self.times(lib)[4:]], [("unsubscribe", i) for i in asked])  # fmt: skip
+                self.assertEqual(lib.held(), held)
+                text = out.getvalue()
+                self.assertNotIn("didn't finish within 60 s", text)
+                if result == 1:
+                    self.assertIn("Workshop item 1 is back as it was after all: not subscribed.", text)  # fmt: skip
+                    self.assertNotIn("WARNING", text)
+                else:
+                    self.assertRegex(text, rf"  1, not subscribed before: unsubscribing from Workshop item 1: {words[result]}\. To put it back: python3 \S*workshop\.py unsubscribe 1\n")  # fmt: skip
+                if result == 84:
+                    self.assertRegex(text, r"  3, not subscribed before: unsubscribing from Workshop item 3: not asked, as Steam answered a request putting back another with too many requests\. To put it back: python3 \S*workshop\.py unsubscribe 3\n")  # fmt: skip
+
+    def test_a_change_elsewhere_before_steam_answers(self):
+        """An item changed elsewhere while Steam has yet to answer the request for it isn't counted as changed by
+        Steam: once Steam refuses the request, putting back leaves the item as it is, after any pause."""
+        for wanted, result in itertools.product((True, False), (84, 9)):
+            with self.subTest(wanted=wanted, result=result):
+                clock, lib, steam = self.stepped()
+                if not wanted:
+                    lib.states.update({444: workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED, 445: workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED})  # fmt: skip
+                operation, undo = ("subscribe", "unsubscribe") if wanted else ("unsubscribe", "subscribe")  # fmt: skip
+                steam.set_subscribed("444", wanted)
+                lib.script[(operation, 445)], clock.stop_at = [(result, 8)], 3
+                elsewhere = (lambda states=lib.states: states.__setitem__(445, workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED)) if wanted else (lambda states=lib.states: states.pop(445))  # fmt: skip
+                clock.events.append((3.25, elsewhere))
+                with self.assertRaises(KeyboardInterrupt):
+                    steam.set_subscribed("445", wanted)
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    steam.restore()
+                answered = lib.answered_at[lib.calls[1][3]]
+                self.assertEqual(answered, 3.75)
+                self.assertEqual(self.times(lib), [(operation, "444", 0), (operation, "445", 2), (undo, "444", answered + 15 if result == 84 else 4)])  # fmt: skip
+                self.assertEqual(lib.held(), ["445"] if wanted else ["444"])
+                self.assertNotIn("WARNING", out.getvalue())
 
     def test_a_change_made_elsewhere_during_a_pause(self):
         """An item subscribed to elsewhere while workshop.py waits to ask again, after Steam refused its every

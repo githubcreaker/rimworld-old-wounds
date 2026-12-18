@@ -899,6 +899,22 @@ def own_command(*args):
     return shlex.join(["python3", shown, *args])
 
 
+def doing_to(wanted):
+    return "subscribing to" if wanted else "unsubscribing from"
+
+
+def unsubscribe_refusal(item):
+    """Why workshop.py unsubscribe would refuse an item, by release.toml as it is now, or None if it would take it."""
+    try:
+        proj = project()
+        used = proj.group_items()
+    except (Failure, OSError, ValueError) as e:
+        return f"workshop.py unsubscribe won't, as it can't read release.toml's tests ({e})"
+    if item in used:
+        return f"workshop.py unsubscribe refuses it, as {proj.settings_path}'s tests use it"
+    return None
+
+
 @dataclass
 class Request:
     """A change to an item's subscription asked of Steam, outstanding until Steam's state of the item shows it or
@@ -909,6 +925,7 @@ class Request:
     handle: int = 0
     result: int | None = None  # Steam's answer once it came, 0 when it came without one
     undo: bool = False  # whether it puts back a change, for restore()
+    waited: bool = False  # whether the wait for Steam's answer ran out: then Steam's state of the item alone shows it
 
 
 class Steam:
@@ -936,9 +953,6 @@ class Steam:
         self.throttles = 0  # results 84 in a row, until a change is done
         self.carried = set()  # items whose state in Steam showed a request carried out
         self.stop_undoing = False  # whether Steam answered a request putting back a change with result 84
-        self.in_use = (
-            set()
-        )  # items release.toml's tests use, which workshop.py unsubscribe refuses
 
     def __enter__(self):
         if game_running():
@@ -1013,49 +1027,83 @@ class Steam:
     def restore(self, settle=30):
         """Puts back each subscription changed since its item was noted. First it waits up to settle seconds for each
         request still outstanding, to know what Steam did with it and any pause Steam asked for. Then it takes the
-        items in turn, with what Steam has done since: it leaves an item alone while a request for it is outstanding,
-        and asks once to put back each other one Steam changed, as set_subscribed() does with undo. It names those it
-        couldn't put back or can't tell about, with how to put each back."""
-        left, items, n = [], list(self.before.items()), 0
+        items in turn, with what Steam has done since, and asks once to put back each one Steam changed, as
+        set_subscribed() does with undo; an item whose request is still outstanding has one more turn at the end, and
+        is left alone if it still is. Last, with Steam's answers taken in once more, it names those it couldn't put
+        back or can't tell about, with Steam's last answer and how to put each back."""
+        items, failed, undos, settled, stopped = list(self.before.items()), {}, {}, False, False  # fmt: skip
 
-        def note(item, was, why):
-            left.append(f"  {item}, {'subscribed' if was else 'not subscribed'} before: {why}. {self.how_to_put_back(item, was)}")  # fmt: skip
+        def as_it_was(was):
+            return (
+                "subscribed, as Steam downloads it again" if was else "not subscribed"
+            )
 
         try:
             for item in list(self.pending):
                 self.settle(item, settle)
-            for n, (item, was) in enumerate(items):
+            settled, queue, later = True, list(items), set()
+            while queue:
+                item, was = queue.pop(0)
                 try:
                     self.reconcile()
                     if item not in self.before:
                         continue  # Steam refused every request for it
-                    request = self.pending.get(item)
-                    if request is not None:
-                        doing = (
-                            "subscribing to" if request.wanted else "unsubscribing from"
+                    if item in self.pending:
+                        if item not in later:
+                            later.add(item)
+                            queue.append((item, was))
+                        continue
+                    if self.set_subscribed(item, was, undo=True):
+                        say(
+                            f"Put Workshop item {item} back as it was: {as_it_was(was)}."
                         )
-                        note(item, was, f"Steam hadn't finished {doing} it within {settle:g} s, and may yet")  # fmt: skip
-                    elif self.set_subscribed(item, was, undo=True):
-                        state = "subscribed, as Steam downloads it again" if was else "not subscribed"  # fmt: skip
-                        say(f"Put Workshop item {item} back as it was: {state}.")
                 except (Failure, OSError) as e:
-                    note(item, was, str(e))
+                    failed[item] = str(e)
+                    if (request := self.pending.get(item)) is not None and request.undo:
+                        undos[item] = request
         except KeyboardInterrupt:
-            for item, was in items[n:]:
-                if item in self.before:
-                    note(item, was, "stopped before it was put back")
+            stopped = True
+        left = []
+        with contextlib.suppress(KeyboardInterrupt):
+            self.reconcile()
+            for item, was in items:
+                if item not in self.before:
+                    continue
+                request, undo = self.pending.get(item), undos.get(item)
+                if request is not None and request.undo:
+                    why = "Steam hadn't finished putting it back, and may yet"
+                elif request is not None:
+                    waited = (
+                        f"within {settle:g} s"
+                        if settled
+                        else "before workshop.py was stopped"
+                    )
+                    why = f"Steam hadn't finished {doing_to(request.wanted)} it {waited}, and may yet"
+                elif self.subscribed(item) == was:
+                    if item in failed:
+                        say(
+                            f"Workshop item {item} is back as it was after all: {as_it_was(was)}."
+                        )
+                    continue
+                elif undo is not None and undo.result not in (None, 0, 1):
+                    why = f"{doing_to(was)} Workshop item {item}: {described(undo.result)}"
+                elif item in failed:
+                    why = failed[item]
+                elif stopped:
+                    why = "stopped before it was put back"
+                else:
+                    why = f"Steam finished {doing_to(not was)} it only after its turn to be put back"
+                left.append(f"  {item}, {'subscribed' if was else 'not subscribed'} before: {why}. {self.how_to_put_back(item, was)}")  # fmt: skip
         if left:
             say("WARNING: couldn't put back these subscriptions as they were: check them in Steam.")  # fmt: skip
             for line in left:
                 say(line)
 
     def how_to_put_back(self, item, was):
-        """What puts an item's subscription back as it was, for a message."""
-        if not was and item in self.in_use:
-            return (
-                f"To put it back, unsubscribe from it in Steam, on its Workshop page, {WORKSHOP_PAGE}{item}: as"
-                " release.toml's tests use it, workshop.py unsubscribe refuses to"
-            )
+        """What puts an item's subscription back as it was, for a message: unsubscribing on its Workshop page when
+        workshop.py unsubscribe would refuse it, by release.toml as it is now."""
+        if not was and (why := unsubscribe_refusal(item)) is not None:
+            return f"To put it back, unsubscribe from it in Steam, on its Workshop page, {WORKSHOP_PAGE}{item}: {why}"
         return f"To put it back: {own_command('subscribe' if was else 'unsubscribe', item)}"
 
     def pace(self):
@@ -1095,13 +1143,15 @@ class Steam:
 
     def close(self, item, request):
         """Takes in Steam's answer to an item's outstanding request, if it has come, and returns whether the request
-        is done: Steam refused it, or Steam's state of the item shows it carried out."""
+        is done: Steam refused it, or answered it and its state of the item shows it carried out. Until Steam answers,
+        that state can come from elsewhere, so only once the wait for the answer has run out does it count alone, as
+        Steam can lose an answer."""
         with shielded():
             if request.result is None and request.handle and self.answered(request.handle):  # fmt: skip
                 self.noted(request, self.answer(request.handle, request.callback))
             if request.result not in (None, 0, 1):
                 self.refused(item)
-            elif self.subscribed(item) == request.wanted:
+            elif (request.result is not None or request.waited) and self.subscribed(item) == request.wanted:  # fmt: skip
                 del self.pending[item]
                 self.carried.add(item)
             else:
@@ -1114,17 +1164,18 @@ class Steam:
             self.close(item, request)
 
     def settle(self, item, timeout):
-        """Waits up to timeout seconds for the request outstanding for an item, if any, to be done, as close() says.
-        Returns whether nothing is outstanding."""
+        """Waits up to timeout seconds for the request outstanding for an item, if any, to be done, as close() says;
+        then Steam's state of the item alone counts. Returns whether nothing is outstanding."""
         request = self.pending.get(item)
         if request is None:
             return True
-        doing = "subscribing to" if request.wanted else "unsubscribing from"
+        doing = doing_to(request.wanted)
         say(f"Waiting up to {timeout:g} s for Steam to finish {doing} Workshop item {item}...")  # fmt: skip
         try:
             self.until(lambda: self.close(item, request), f"{doing} Workshop item {item}", timeout)  # fmt: skip
         except Failure:
-            return False
+            request.waited = True
+            return self.close(item, request)
         return True
 
     def interface(self, prefix, versions):
@@ -1239,7 +1290,7 @@ class Steam:
         too many requests, is made again, up to RETRIES times. With undo, it puts back a change, for restore(): it
         asks once, and not at all once Steam has answered another such request with result 84. Before the first
         request, it notes whether the item was subscribed to."""
-        what = f"{'subscribing to' if wanted else 'unsubscribing from'} Workshop item {item}"
+        what = f"{doing_to(wanted)} Workshop item {item}"
         function, callback = (
             (self.api.SteamAPI_ISteamUGC_SubscribeItem, SUBSCRIBE_RESULT)
             if wanted
@@ -1276,7 +1327,11 @@ class Steam:
                     self.refused(item)
             if not request.handle:
                 raise Failure(f"{what}: Steam refused the request")
-            self.until(lambda r=request: self.answered(r.handle), what, 60)
+            try:
+                self.until(lambda r=request: self.answered(r.handle), what, 60)
+            except Failure:
+                request.waited = True
+                raise
             with shielded():
                 self.noted(request, self.answer(request.handle, callback))
                 if request.result not in (0, 1):
@@ -1342,12 +1397,7 @@ def item_ids(items):
 
 
 def command_subscribe(args):
-    try:
-        in_use = project().group_items()
-    except Failure:
-        in_use = set()  # with no release.toml, or none it can read, workshop.py unsubscribe refuses nothing
     with Steam(steam_library(places())) as steam:
-        steam.in_use = in_use
         for item in item_ids(args.items):
             subscribed, folder = steam.subscribe(item, args.timeout)
             name = text_of(about(folder), "name").strip() or "?"
@@ -1936,7 +1986,6 @@ def command_add(args):
     settings = proj.root / proj.settings_path
     # If anything stops it, leaving the with block puts back the subscriptions it changed.
     with Steam(steam_library(place)) as steam:
-        steam.in_use = proj.group_items()
         planner = Planner(proj, steam, place, group_mods, configs, game)
         planner.add(item)
         planner.check_unique()
