@@ -42,11 +42,13 @@ import hashlib
 import json
 import os
 import re
+import signal
 import stat
 import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 from dataclasses import dataclass
@@ -502,11 +504,9 @@ def entries_of(proj, folders, place, groups=False, bases=()):
         elif not (folder / "About/About.xml").is_file():
             raise Failure(f"{given} isn't a mod's folder: it has no About/About.xml")
         else:
-            package_id = text_of(about(folder), "packageId").strip()
-            if not re.fullmatch(r"[A-Za-z0-9._]+", package_id):
-                raise Failure(
-                    f"{given}/About/About.xml has no packageId the game would take: {package_id!r}"
-                )
+            package_id = text_of(about(folder), "packageId")
+            if problem := release.package_id_problem(package_id):
+                raise Failure(f"{given}/About/About.xml gives packageId {package_id!r}, which the game doesn't take: {problem}")  # fmt: skip
         if is_base:
             if package_id.lower() not in base_ids:
                 bases_named = (
@@ -825,6 +825,33 @@ def silenced():
             os.close(fd)
 
 
+class Stopped(KeyboardInterrupt):
+    """SIGTERM or SIGHUP, taken as an interruption, so that workshop.py puts back what it changed as for Ctrl-C."""
+
+
+STOPPING = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+@contextlib.contextmanager
+def shielded():
+    """Holds back SIGINT, SIGTERM and SIGHUP until the block is done, then delivers the first that came, so that a
+    change and workshop.py's note of it, as a file moved into place and the list of files to put back, happen
+    together. Signals reach Python only in the main thread: elsewhere it holds back nothing."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    held, old = [], {}
+    try:
+        for signum in STOPPING:
+            old[signum] = signal.signal(signum, lambda n, _: held.append(n))
+        yield
+    finally:
+        for signum, handler in old.items():
+            signal.signal(signum, handler)
+        if held:
+            signal.raise_signal(held[0])
+
+
 def game_running():
     """Whether RimWorld is running, by pgrep, which exits with 1 only when it finds none: any other answer stops."""
     try:
@@ -842,12 +869,24 @@ def game_running():
     return code == 0
 
 
+@dataclass
+class Request:
+    """A change to an item's subscription asked of Steam, outstanding until Steam's state of the item shows it or
+    Steam refuses it."""
+
+    wanted: bool  # whether the item is to be subscribed to
+    callback: int
+    handle: int = 0
+    result: int | None = None  # Steam's answer once it came, 0 when it came without one
+
+
 class Steam:
     """The Steam client, through Steam's library, as the game itself: it changes the subscriptions of whoever is signed
-    in to Steam, which downloads and removes the items as it does for the game. It notes whether each item was
-    subscribed to before it first asks Steam to change that, and when the with block it opens ends with an error,
-    interruptions included, it puts back each subscription Steam has changed since, by Steam's own state of the item,
-    whatever Steam answered or failed to answer."""
+    in to Steam, which downloads and removes the items as it does for the game. Steam answers each request later and
+    can apply it later still. So before it asks Steam to change an item's subscription, it notes whether the item was
+    subscribed to, and the request as outstanding. When the with block it opens ends with an error, interruptions
+    included, it waits a while for any request still outstanding, then puts back each subscription Steam has changed,
+    by Steam's own state of the item, and names those it couldn't put back or can't tell about."""
 
     def __init__(self, library, wait=0.25, clock=time.monotonic, sleep=time.sleep):
         self.library, self.wait, self.clock, self.sleep = (
@@ -857,7 +896,8 @@ class Steam:
             sleep,
         )
         self.lib = None
-        self.before = {}
+        self.before = {}  # item: whether it was subscribed to before the first request to change that
+        self.pending = {}  # item: the Request outstanding for it
 
     def __enter__(self):
         if game_running():
@@ -923,27 +963,61 @@ class Steam:
             self.lib = None
         return False
 
-    def restore(self):
-        """Puts back each subscription changed since its item was noted; warns about those it couldn't."""
-        left = []
-        for item, was in self.before.items():
-            try:
-                if self.subscribed(item) != was:
-                    self.set_subscribed(item, was)
-                    state = (
-                        "subscribed, as Steam downloads it again"
-                        if was
-                        else "not subscribed"
-                    )
-                    say(f"Put Workshop item {item} back as it was: {state}.")
-            except (Failure, OSError) as e:
-                left.append(
-                    f"{item}, {'subscribed' if was else 'not subscribed'} before ({e})"
-                )
+    def keep(self):
+        """Keeps the changes made so far: leaving the with block with an error no longer puts them back."""
+        self.before.clear()
+        self.pending.clear()
+
+    def restore(self, settle=30):
+        """Puts back each subscription changed since its item was noted, once a request still outstanding for it is
+        done, or after settle seconds; warns about those it couldn't put back, or can't tell about."""
+        left, items, n = [], list(self.before.items()), 0
+
+        def before(was):
+            return "subscribed" if was else "not subscribed"
+
+        try:
+            for n, (item, was) in enumerate(items):
+                try:
+                    settled = self.settle(item, settle)
+                    if self.subscribed(item) != was:
+                        self.set_subscribed(item, was)
+                        state = "subscribed, as Steam downloads it again" if was else "not subscribed"  # fmt: skip
+                        say(f"Put Workshop item {item} back as it was: {state}.")
+                    elif not settled:
+                        doing = "subscribing to" if not was else "unsubscribing from"
+                        left.append(f"{item}, {before(was)} before: Steam hadn't finished {doing} it within {settle:g} s, and may yet")  # fmt: skip
+                except (Failure, OSError) as e:
+                    left.append(f"{item}, {before(was)} before ({e})")
+        except KeyboardInterrupt:
+            left.extend(f"{item}, {before(was)} before (stopped before it was put back)" for item, was in items[n:])  # fmt: skip
         if left:
             say(
                 f"WARNING: couldn't put back as they were the subscriptions to {'; '.join(left)}: check them in Steam."
             )
+
+    def settle(self, item, timeout):
+        """Waits up to timeout seconds for the request outstanding for an item, if any, to be done: until Steam's
+        state of the item shows it, or Steam refuses it. Returns whether nothing is outstanding."""
+        request = self.pending.get(item)
+        if request is None:
+            return True
+        doing = "subscribing to" if request.wanted else "unsubscribing from"
+        say(f"Waiting up to {timeout:g} s for Steam to finish {doing} Workshop item {item}...")  # fmt: skip
+
+        def done():
+            if self.subscribed(item) == request.wanted:
+                return True
+            if request.result is None and request.handle and self.answered(request.handle):  # fmt: skip
+                request.result = self.answer(request.handle, request.callback)
+            return request.result not in (None, 0, 1)
+
+        try:
+            self.until(done, f"{doing} Workshop item {item}", timeout)
+        except Failure:
+            return False
+        del self.pending[item]
+        return True
 
     def interface(self, prefix, versions):
         for version in versions:
@@ -990,19 +1064,18 @@ class Steam:
                 last = now
             self.sleep(self.wait)
 
-    def call(self, handle, callback, what):
-        """The result Steam gives for a call it answers later."""
-        if not handle:
-            raise Failure(f"{what}: Steam refused the request")
+    def answered(self, handle):
+        """Whether Steam has answered a call it answers later."""
         failed = ctypes.c_bool()
-        self.until(
-            lambda: self.api.SteamAPI_ISteamUtils_IsAPICallCompleted(
+        return bool(
+            self.api.SteamAPI_ISteamUtils_IsAPICallCompleted(
                 self.utils, handle, ctypes.byref(failed)
-            ),
-            what,
-            60,
+            )
         )
-        answer = ctypes.create_string_buffer(CALL_RESULT.size)
+
+    def answer(self, handle, callback):
+        """The result Steam answered a call with, or 0 when its answer holds none."""
+        failed, answer = ctypes.c_bool(), ctypes.create_string_buffer(CALL_RESULT.size)
         if (
             not self.api.SteamAPI_ISteamUtils_GetAPICallResult(
                 self.utils,
@@ -1014,7 +1087,7 @@ class Steam:
             )
             or failed.value
         ):
-            raise Failure(f"{what}: Steam gave no answer")
+            return 0
         return CALL_RESULT.unpack(answer.raw)[0]
 
     def state(self, item):
@@ -1059,17 +1132,29 @@ class Steam:
             return False
         self.before.setdefault(item, not wanted)
         what = f"{'subscribing to' if wanted else 'unsubscribing from'} Workshop item {item}"
-        request, callback = (
+        function, callback = (
             (self.api.SteamAPI_ISteamUGC_SubscribeItem, SUBSCRIBE_RESULT)
             if wanted
             else (self.api.SteamAPI_ISteamUGC_UnsubscribeItem, UNSUBSCRIBE_RESULT)
         )
-        result = self.call(request(self.ugc, int(item)), callback, what)
-        if result != 1:
-            raise Failure(
-                f"{what}: {RESULT_NAMES.get(result, f'Steam answered with result {result}')}"
-            )
+        # Noted as outstanding before it's made, and its handle and Steam's answer as they come, so that whatever
+        # stops workshop.py, restore() knows what Steam may still do.
+        with shielded():
+            request = self.pending[item] = Request(wanted, callback)
+            request.handle = function(self.ugc, int(item))
+        if not request.handle:
+            del self.pending[item]
+            raise Failure(f"{what}: Steam refused the request")
+        self.until(lambda: self.answered(request.handle), what, 60)
+        with shielded():
+            request.result = self.answer(request.handle, callback)
+        if request.result == 0:
+            raise Failure(f"{what}: Steam gave no answer")
+        if request.result != 1:
+            del self.pending[item]
+            raise Failure(f"{what}: {RESULT_NAMES.get(request.result, f'Steam answered with result {request.result}')}")  # fmt: skip
         self.until(lambda: self.subscribed(item) == wanted, what, timeout)
+        del self.pending[item]
         return True
 
     def subscribe(self, item, timeout=600):
@@ -1347,28 +1432,31 @@ def check_unchanged(changes):
 
 
 def replace_files(changes):
-    """Writes the files of changes, (path, the text read, the new text or None to remove it), all or none. It writes
-    each new text beside its file first, then moves each into place once its file is checked again as it was read. If
-    anything stops it, interruptions included, it puts back the files it replaced, but for one edited since, which
-    it leaves and names."""
+    """Writes the files of changes, (path, the text read, the new text or None to remove it), all or none, as far as
+    it can. It writes each new text beside its file first, then moves each into place once its file is checked again
+    as it was read, with SIGINT, SIGTERM and SIGHUP held back until it has noted the file as replaced. If anything
+    stops it, those signals included, it puts back the files it replaced, but for one edited since, which it leaves
+    and names. A SIGKILL or a crash can still leave some replaced."""
     check_unchanged(changes)
     temps, done = [], []
     try:
         for path, _, new in changes:
             temps.append(None if new is None else staged(path, new))
         for (path, old, new), temp in zip(changes, temps, strict=True):
-            check_unchanged([(path, old, new)])
-            if temp is None:
-                Path(path).unlink(missing_ok=True)
-            else:
-                os.replace(temp, path)
-            done.append((path, old, new))
+            with shielded():
+                check_unchanged([(path, old, new)])
+                if temp is None:
+                    Path(path).unlink(missing_ok=True)
+                else:
+                    os.replace(temp, path)
+                done.append((path, old, new))
     except BaseException as e:
-        left = put_back(done)
-        if left:
-            say(
-                f"WARNING: couldn't put back as they were: {'; '.join(left)}. Restore them from git."
-            )
+        with shielded():
+            left = put_back(done)
+            if left:
+                say(
+                    f"WARNING: couldn't put back as they were: {'; '.join(left)}. Restore them from git."
+                )
         if isinstance(e, OSError):
             raise Failure(f"couldn't write {e.filename or 'a file'}: {e.strerror or e}{'' if left else ', so it changed nothing'}") from None  # fmt: skip
         raise
@@ -1379,20 +1467,22 @@ def replace_files(changes):
 
 
 def put_back(done):
-    """Puts back the files replace_files replaced, (path, the text before, the text it wrote), last first; returns
-    those it couldn't, as one edited since it wrote it."""
+    """Puts back the files replace_files replaced, (path, the text before, the text it wrote), last first, each once
+    it is checked again, right before, as it was written; returns those it couldn't, as one edited since."""
     left = []
     for path, old, new in reversed(done):
+        edited = f"{path}, which was edited after workshop.py wrote it"
         try:
-            if read_text(path) != new:
-                left.append(f"{path}, which was edited after workshop.py wrote it")
-            elif old is None:
-                Path(path).unlink(missing_ok=True)
-            else:
-                temp = staged(path, old)
-                try:
+            temp = None if old is None else staged(path, old)
+            try:
+                if read_text(path) != new:
+                    left.append(edited)
+                elif temp is None:
+                    Path(path).unlink(missing_ok=True)
+                else:
                     os.replace(temp, path)
-                finally:
+            finally:
+                if temp is not None:
                     temp.unlink(missing_ok=True)
         except OSError as e:
             left.append(f"{path} ({e})")
@@ -1410,16 +1500,8 @@ class Dependency:
 
 
 def valid_package_id(text):
-    """Whether the game keeps a dependency with this package ID: at most 60 letters, digits and dots, with a dot but
-    not first, never two dots in a row, and a letter or digit last."""
-    return (
-        2 <= len(text) <= 60
-        and all(c.isascii() and (c.isalnum() or c == ".") for c in text)
-        and "." in text
-        and not text.startswith(".")
-        and ".." not in text
-        and text[-1] != "."
-    )
+    """Whether the game keeps a dependency with this package ID, by release.package_id_problem."""
+    return release.package_id_problem(text, dependency=True) is None
 
 
 def release_of(text):
@@ -1476,17 +1558,18 @@ def dependencies(root, game):
                 break
     found = []
     for li in [] if element is None else element.findall("li"):
-        package_id = (li.findtext("packageId") or "").strip()
-        name = (li.findtext("displayName") or "").strip()
-        url = (li.findtext("steamWorkshopUrl") or "").strip()
-        download = (li.findtext("downloadUrl") or "").strip()
+        # As the game reads them, as written: it drops a packageId with spaces around it, but keeps a name or a URL
+        # of spaces.
+        package_id = li.findtext("packageId") or ""
+        name = li.findtext("displayName") or ""
+        url = li.findtext("steamWorkshopUrl") or ""
+        download = li.findtext("downloadUrl") or ""
         if not valid_package_id(package_id) or not name:
             continue
         if not url and not download and "ludeon" not in package_id.lower():
             continue
-        alternatives = [
-            (a.text or "").strip() for a in li.findall("alternativePackageIds/li")
-        ]
+        name = name.strip() or package_id
+        alternatives = [a.text or "" for a in li.findall("alternativePackageIds/li")]
         # As https://steamcommunity.com/sharedfiles/filedetails/?id=<item> or steam://url/CommunityFilePage/<item>.
         match = re.search(r"(?:[?&]id=|/filedetails/|/CommunityFilePage/)([0-9]+)", url)
         item = (
@@ -1505,7 +1588,7 @@ def installed_items(place):
     found = {}
     if place.workshop.is_dir():
         for folder in sorted(place.workshop.iterdir()):
-            package_id = text_of(about(folder), "packageId").strip().lower()
+            package_id = text_of(about(folder), "packageId").lower()
             if package_id and release.is_workshop_id(folder.name):
                 found.setdefault(package_id, []).append(folder.name)
     return found
@@ -1537,6 +1620,12 @@ class Planner:
             *tests.runner_mods,
         }
 
+    def listed(self):
+        """Each mod the settings name, with where: base_mods, then each group's."""
+        tests = self.proj.tests
+        yield from (("tests.base_mods", m) for m in tests.base_mods)
+        yield from ((f"group {g.name}", m) for g in tests.groups for m in g.mods)
+
     def circle(self, start, last):
         chain = [self.names[i] for i, _ in self.resolving[start:]] + [last]
         raise Failure(
@@ -1562,11 +1651,14 @@ class Planner:
         if subscribed:
             say(f"Subscribed to Workshop item {item}, in {folder}")
         root = about(folder)
-        package_id = text_of(root, "packageId").strip()
+        package_id = text_of(root, "packageId")
         name = text_of(root, "name").strip() or package_id
-        if not valid_package_id(package_id):
-            raise Failure(f"Workshop item {item}'s {folder}/About/About.xml gives packageId {package_id!r}, which the game doesn't take")  # fmt: skip
+        if problem := release.package_id_problem(package_id):
+            raise Failure(f"Workshop item {item}'s {folder}/About/About.xml gives packageId {package_id!r}, which the game doesn't take: {problem}")  # fmt: skip
         self.check(item, package_id, wanted)
+        for where, mod in self.listed():
+            if mod.workshop_id == item and mod.package_id.lower() != package_id.lower():
+                raise Failure(f"Workshop item {item} is {package_id} now, but {where} tests it as {mod.package_id}: give it its new package ID there first, and run that group's tests again")  # fmt: skip
         self.names[item] = f"{name} (Workshop item {item})"
         if package_id.lower() in self.present():
             raise Failure(f"Workshop item {item}, {name}, is {package_id}, which the group loads already from another item")  # fmt: skip
@@ -1674,7 +1766,10 @@ def command_add(args):
         planner.add(item)
         planner.check_unique()
         text, config = add_to_settings(proj, args.group, configs, planner.planned)
-        replace_files([(settings, proj.text, text)])
+        # Written and kept as one: an interruption either puts back the subscriptions and the file, or neither.
+        with shielded():
+            replace_files([(settings, proj.text, text)])
+            steam.keep()
     assert config.tests is not None
     group = next(g for g in config.tests.groups if g.name == args.group)
     say(f"Group {args.group} in {proj.settings_path}, with {', '.join(group.configs)}, now loads: {', '.join(m.name for m in group.mods)}.")  # fmt: skip
@@ -1701,13 +1796,12 @@ def mentions(proj, terms):
 
 def dependents(proj, item, groups, place):
     """The mods left in these groups whose About.xml says they need the item's mod, with nothing else in its place, and
-    those whose About.xml can't be read, or isn't the mod's the settings name, which could."""
-    package_id = next(
-        (m.package_id.lower() for g in groups for m in g.mods if m.workshop_id == item),
-        None,
-    )
+    those whose About.xml can't be read, or isn't the mod's the settings name, which could. The item's mod is the
+    package ID each group gives it, and the one its own About.xml gives now, if that has changed."""
+    now = text_of(about(place.workshop / item), "packageId").lower()
     needs, unknown, game = [], [], None
     for g in groups:
+        package_ids = {m.package_id.lower() for m in g.mods if m.workshop_id == item} | ({now} - {""})  # fmt: skip
         others = [m for m in g.mods if m.workshop_id != item]
         present = {m.package_id.lower() for m in (*proj.tests.base_mods, *others)}
         for mod in others:
@@ -1716,13 +1810,13 @@ def dependents(proj, item, groups, place):
             if root is None:
                 unknown.append(f"{mod.name} in group {g.name}, whose {folder}/About/About.xml is missing or isn't a mod's")  # fmt: skip
                 continue
-            found = text_of(root, "packageId").strip()
+            found = text_of(root, "packageId")
             if found.lower() != mod.package_id.lower():
                 unknown.append(f"{mod.name} in group {g.name}, whose {folder}/About/About.xml gives {'packageId ' + found if found else 'no packageId'}, not {mod.package_id}")  # fmt: skip
                 continue
             game = game or game_release(place)
             for dependency in dependencies(root, game):
-                if package_id in dependency.package_ids and not any(
+                if package_ids & set(dependency.package_ids) and not any(
                     p in present for p in dependency.package_ids
                 ):
                     needs.append(f"{mod.name} in group {g.name}")
@@ -1780,7 +1874,9 @@ def command_remove(args):
         with Steam(steam_library(place)) as steam:
             check_unchanged(changes)
             unsubscribed = steam.unsubscribe(item)
-            replace_files(changes)
+            with shielded():
+                replace_files(changes)
+                steam.keep()
     for name in left:
         say(f"Took Workshop item {item} out of group {name} in {proj.settings_path}.")
     for name in removed:
@@ -1883,6 +1979,13 @@ def main(argv=None):
     )
     commands.add_parser("game")
     args = parser.parse_args(argv)
+
+    def stop(signum, _):
+        raise Stopped(signum)
+
+    # SIGTERM and SIGHUP stop it as Ctrl-C does, putting back what it changed.
+    main_thread = threading.current_thread() is threading.main_thread()
+    old = {s: signal.signal(s, stop) for s in (signal.SIGTERM, signal.SIGHUP)} if main_thread else {}  # fmt: skip
     try:
         return {
             "status": command_status,
@@ -1899,9 +2002,12 @@ def main(argv=None):
     except Failure as e:
         say(f"FAILED: {e}")
         return 2
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as e:
         say("Stopped.")
-        return 130
+        return 128 + (e.args[0] if isinstance(e, Stopped) else signal.SIGINT)
+    finally:
+        for signum, handler in old.items():
+            signal.signal(signum, handler)
 
 
 if __name__ == "__main__":

@@ -146,6 +146,21 @@ EOF
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
+# Why the game wouldn't take $1 as a mod's packageId, as Tests/Release/release.py's package_id_problem says it; nothing
+# when it would. The letters are listed one by one, as a range in brackets can match others in some locales.
+package_id_problem() {
+  local id=$1 alnum=abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789
+  if [[ -z $id || $id == *[!$alnum.]* ]] || ((${#id} < 2 || ${#id} > 60)); then
+    echo "it must be 2 to 60 letters, digits and dots, with nothing around them"
+  elif [[ $id != *.* ]]; then
+    echo "it must have a dot"
+  elif [[ $id == .* || $id == *. || $id == *..* ]]; then
+    echo "it can't start or end with a dot, or have two in a row"
+  elif [[ $(lower "$id") == *ludeon* ]]; then
+    echo "the game keeps the word Ludeon for its own content"
+  fi
+}
+
 display=
 screen_width=1280 screen_height=800
 shots_dir=
@@ -331,8 +346,9 @@ park_ids=" githubcreaker.oldwounds brrainz.harmony "
 for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
   id=$(xmllint --xpath 'string(/ModMetaData/packageId)' "${extra_dirs[$i]}/About/About.xml" 2>/dev/null) ||
     die "couldn't read the packageId in ${extra_dirs[$i]}/About/About.xml"
+  problem=$(package_id_problem "$id")
+  [[ -z $problem ]] || die "${extra_dirs[$i]}/About/About.xml gives packageId \"$id\", which the game doesn't take: $problem"
   case "$(lower "$id")" in
-    "" | *[!a-z0-9._]*) die "${extra_dirs[$i]}/About/About.xml has no packageId the game would take: \"$id\"" ;;
     githubcreaker.oldwounds | brrainz.harmony | owtest.*) die "--with-mod ${extra_dirs[$i]}: the tests already load $id" ;;
   esac
   case " $(lower "${extra_ids[*]-}") " in *" $(lower "$id") "*) die "--with-mod: $id is given twice" ;; esac

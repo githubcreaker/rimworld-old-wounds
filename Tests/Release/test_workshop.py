@@ -6,6 +6,7 @@ import ctypes
 import io
 import itertools
 import os
+import signal
 import stat
 import subprocess
 import tempfile
@@ -460,7 +461,7 @@ class Listing(Steamless):
         with self.assertRaisesRegex(Failure, "nothing isn't a mod's folder"):
             workshop.entries_of(self.proj, [str(self.dir / "nothing")], self.place)
         write(self.dir / "unnamed/About/About.xml", "<ModMetaData/>")
-        with self.assertRaisesRegex(Failure, "has no packageId"):
+        with self.assertRaisesRegex(Failure, "unnamed/About/About.xml gives packageId '', which the game doesn't take: it must be 2 to 60"):  # fmt: skip
             workshop.entries_of(self.proj, [str(self.dir / "unnamed")], self.place)
 
     def test_the_groups_with_a_base_mod_from_elsewhere(self):
@@ -819,7 +820,7 @@ class Settings(Steamless):
     def test_a_layout_it_can_t_edit(self):
         one_line = SETTINGS.replace(
             'mods = [\n    { workshop_id = "333", package_id = "Last.Mod", name = "Last Mod" },\n]',
-            'mods = [{ workshop_id = "333", package_id = "Last.Mod", name = "Last Mod" }, { workshop_id = "444", package_id = "x", name = "x" }]',
+            'mods = [{ workshop_id = "333", package_id = "Last.Mod", name = "Last Mod" }, { workshop_id = "444", package_id = "x.y", name = "x" }]',
         )  # fmt: skip
         proj = self.project(one_line)
         with self.assertRaisesRegex(Failure, "take it out by hand"):
@@ -844,6 +845,26 @@ class Settings(Steamless):
                 pair,
                 pair.replace('"Other.Mod"', '"some.mod"'),
                 "tests.groups[2].mods[1] gives package ID some.mod again",
+            ),
+            (
+                '"Some.Mod", name = "Some Mod" },\n    { workshop_id = "222"',
+                '"Some.Renamed", name = "Some Mod" },\n    { workshop_id = "222"',
+                "tests.groups[2].mods[0] gives Workshop item 111 as Some.Renamed, but tests.groups[0].mods[0] as Some.Mod: give the package ID its About.xml has now in both",
+            ),
+            (
+                '{ workshop_id = "333", package_id = "Last.Mod"',
+                '{ workshop_id = "2009463077", package_id = "Last.Mod"',
+                "tests.groups[3].mods[0] gives Workshop item 2009463077 as Last.Mod, but tests.base_mods[0] as brrainz.harmony",
+            ),
+            (
+                'package_id = "Last.Mod"',
+                'package_id = " Last.Mod"',
+                "tests.groups[3].mods[0].package_id is ' Last.Mod', which the game doesn't take: it must be 2 to 60 letters, digits and dots, with nothing around them",
+            ),
+            (
+                'package_id = "Last.Mod"',
+                'package_id = "Ludeon.Last"',
+                "tests.groups[3].mods[0].package_id is 'Ludeon.Last', which the game doesn't take: the game keeps the word Ludeon for its own content",
             ),
             (
                 'workshop_id = "2009463077"',
@@ -888,6 +909,35 @@ class Dependencies(unittest.TestCase):
         root = release.parse_xml(text.encode())
         assert root is not None
         return root
+
+    def test_package_ids_as_the_game_takes_them(self):
+        for text, problem in (
+            ("Some.Mod", None),
+            ("A.b1.C2", None),
+            ("x", "2 to 60 letters"),
+            (" Some.Mod", "2 to 60 letters"),
+            ("Some.Mod\n", "2 to 60 letters"),
+            ("Some_Mod.x", "2 to 60 letters"),
+            ("Somé.Mod", "2 to 60 letters"),
+            ("a." + "b" * 59, "2 to 60 letters"),
+            ("SomeMod", "must have a dot"),
+            (".Some.Mod", "start or end with a dot"),
+            ("Some.Mod.", "start or end with a dot"),
+            ("Some..Mod", "two in a row"),
+            ("Ludeon.RimWorld", "Ludeon"),
+            ("someone.ludeonfan", "Ludeon"),
+        ):
+            with self.subTest(text):
+                found = release.package_id_problem(text)
+                if problem is None:
+                    self.assertIsNone(found)
+                else:
+                    self.assertIn(problem, found or "")
+        self.assertIsNone(release.package_id_problem("a." + "b" * 58))
+        self.assertIsNone(release.package_id_problem("Ludeon.RimWorld.Royalty", dependency=True))  # fmt: skip
+        # A dependency as the game reads it: its packageId as written, a name or a URL of spaces kept.
+        root = self.root(about("A.Mod", dependencies=needs(" Lib.Mod ") + needs("Two.Mod", name=" ") + needs("Ludeon.RimWorld.Ideology", download=False)))  # fmt: skip
+        self.assertEqual([(d.package_ids, d.name) for d in workshop.dependencies(root, (1, 7))], [(("two.mod",), "Two.Mod"), (("ludeon.rimworld.ideology",), "Ludeon.RimWorld.Ideology by name")])  # fmt: skip
 
     def test_what_a_mod_needs(self):
         root = self.root(
@@ -1027,7 +1077,9 @@ class FakeSteam:
 class FakeLibrary:
     """Steam's library as the Steam class calls it: subscriptions answer on the next callback run, and a download takes
     two runs. An item's folder is the one folders gives, else the one in folder. Steam does what a call asks but never
-    answers when the call's callback is in lost, and never finishes downloading an item in stalled."""
+    answers when the call's callback is in lost, and never finishes downloading an item in stalled. With slow, Steam
+    takes a request at once but answers and applies it only that many callback runs later; with stop_at, Ctrl-C
+    interrupts that callback run, counted from the first."""
 
     def __init__(self, folder, folders=None):
         self.folder = Path(folder)
@@ -1041,6 +1093,10 @@ class FakeLibrary:
         self.stalled = set()
         self.lost = set()
         self.shut_down = False
+        self.slow = 0
+        self.queued = []  # [callback runs left, what Steam does then]
+        self.runs = 0
+        self.stop_at = None
 
     def held(self):
         """The items subscribed to, in order."""
@@ -1052,6 +1108,14 @@ class FakeLibrary:
         self.shut_down = True
 
     def SteamAPI_RunCallbacks(self):
+        self.runs += 1
+        if self.runs == self.stop_at:
+            raise KeyboardInterrupt
+        for entry in list(self.queued):
+            entry[0] -= 1
+            if entry[0] <= 0:
+                self.queued.remove(entry)
+                entry[1]()
         for item in list(self.downloads):
             self.downloads[item] -= 1
             if (
@@ -1066,10 +1130,17 @@ class FakeLibrary:
         return self.states.get(item, 0)
 
     def answer(self, callback, item, change):
-        handle = next(self.handles)
-        self.answers[handle] = (callback, self.result, item)
-        if self.result == 1:
-            change()
+        handle, result = next(self.handles), self.result
+
+        def apply():
+            self.answers[handle] = (callback, result, item)
+            if result == 1:
+                change()
+
+        if self.slow:
+            self.queued.append([self.slow, apply])
+        else:
+            apply()
         return handle
 
     def SteamAPI_ISteamUGC_SubscribeItem(self, ugc, item):
@@ -1230,6 +1301,16 @@ class Adding(Steamless):
         with self.assertRaisesRegex(Failure, "needs c.mod, but Workshop item 666, which its About.xml names, is another mod: A.Mod"):  # fmt: skip
             self.plan(steam, "445")
 
+    def test_an_item_whose_package_id_changed(self):
+        """An item another group tests as another package ID is refused: fix that group's entry first."""
+        url = "steam://url/CommunityFilePage/"
+        steam = FakeSteam({
+            "111": self.mod("111", "Some.Renamed"),
+            "444": self.mod("444", "Top.Mod", needs("Some.Renamed", url + "111")),
+        })  # fmt: skip
+        with self.assertRaisesRegex(Failure, "Workshop item 111 is Some.Renamed now, but group first tests it as Some.Mod: give it its new package ID there first"):  # fmt: skip
+            self.plan(steam, "444", group_mods=())
+
     def test_the_wrong_item_for_a_dependency(self):
         """An item that is another mod is refused before its own dependencies, even one that needs the right mod."""
         url = "steam://url/CommunityFilePage/"
@@ -1242,10 +1323,12 @@ class Adding(Steamless):
         with self.assertRaisesRegex(Failure, "needs lib.mod, but Workshop item 201, which its About.xml names, is another mod: Not.Lib"):  # fmt: skip
             self.plan(steam, "100")
         self.assertEqual(steam.subscribed, ["100", "201"])
-        with self.assertRaisesRegex(
-            Failure, "gives packageId 'Invalid-ID', which the game doesn't take"
-        ):
+        with self.assertRaisesRegex(Failure, "gives packageId 'Invalid-ID', which the game doesn't take: it must be"):  # fmt: skip
             self.plan(steam, "700")
+        for item, package_id, problem in (("701", " Some.Pad ", "with nothing around them"), ("702", "Ludeon.RimWorld", "keeps the word Ludeon")):  # fmt: skip
+            write(self.dir / f"items/{item}/About/About.xml", about("x").replace("<packageId>x</packageId>", f"<packageId>{package_id}</packageId>"))  # fmt: skip
+            with self.assertRaisesRegex(Failure, f"Workshop item {item}'s .* gives packageId '{package_id}', which the game doesn't take: .*{problem}"):  # fmt: skip
+                self.plan(FakeSteam({item: self.dir / f"items/{item}"}), item)
         planner = self.planner(steam)
         planner.planned.append(release.Mod("9", "some.MOD", "Copy"))
         with self.assertRaisesRegex(
@@ -1439,6 +1522,14 @@ class Adding(Steamless):
                 )
                 self.assertEqual(result, 2)
                 self.assertIn(f"Other Mod in group pair, whose {self.workshop}/222/About/About.xml {says}. Nothing changed", out)  # fmt: skip
+            # The item's mod has a new package ID, which the other mod needs.
+            write(self.workshop / "111/About/About.xml", about("Some.New"))
+            write(self.workshop / "222/About/About.xml", about("Other.Mod", dependencies=needs("Some.New")))  # fmt: skip
+            result, out = self.output(
+                workshop.main, ["remove", "111", "--group", "pair"]
+            )
+            self.assertEqual(result, 2)
+            self.assertIn("these need Workshop item 111: Other Mod in group pair", out)
             result, out = self.output(
                 workshop.main, ["remove", "111", "--group", "first"]
             )
@@ -1473,6 +1564,34 @@ class Adding(Steamless):
         )
         self.assertIn("Unsubscribed from Workshop item 333.", out)
         self.assertIn("Tests/Harness/Checks.cs:1:", out)
+
+    def test_a_stop_once_the_files_are_written(self):
+        """Ctrl-C right after the last file is written: the files and the subscription stay changed, together."""
+        tested = self.repository()
+        settings = self.root / "Tests/Release/release.toml"
+        real, calls = os.replace, []
+
+        def replace(*args):
+            real(*args)
+            calls.append(args)
+            if len(calls) == 2:
+                os.kill(os.getpid(), signal.SIGINT)
+
+        lib = self.library(("111", "222", "333"))
+        with mock.patch.object(workshop.os, "replace", side_effect=replace):
+            result, out = self.command(WiredSteam(lib), "remove", "333")
+        self.assertEqual(result, 130, out)
+        self.assertNotIn("Put Workshop item", out)
+        self.assertEqual(lib.held(), ["111", "222"])
+        self.assertNotIn("333", settings.read_text())
+        self.assertNotIn("workshop 333", tested.read_text())
+
+    def test_sigterm_stops_it_as_ctrl_c_does(self):
+        before = signal.getsignal(signal.SIGTERM)
+        with mock.patch.object(workshop, "command_status", side_effect=lambda args: os.kill(os.getpid(), signal.SIGTERM)):  # fmt: skip
+            result, out = self.output(workshop.main, ["status"])
+        self.assertEqual((result, out), (143, "Stopped.\n"))
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
 
     def test_a_failed_remove_changes_nothing(self):
         tested = self.repository()
@@ -1588,6 +1707,53 @@ class Files(unittest.TestCase):
             workshop.replace_files(self.changes)
         self.assertEqual(self.texts(), ("a\n", "b\n"))
 
+    def test_a_signal_right_after_a_replacement(self):
+        """A signal that comes right after a file is moved into place waits until it is noted, so the file is put
+        back."""
+        real = os.replace
+
+        def stop(signum, _):
+            raise workshop.Stopped(signum)
+
+        old = signal.signal(signal.SIGTERM, stop)
+        self.addCleanup(signal.signal, signal.SIGTERM, old)
+        for n, signum in ((1, signal.SIGINT), (2, signal.SIGINT), (1, signal.SIGTERM)):
+            with self.subTest(n=n, signum=signum):
+                calls = []
+
+                def replace(*args, n=n, signum=signum, calls=calls):
+                    real(*args)
+                    calls.append(args)
+                    if len(calls) == n:
+                        os.kill(os.getpid(), signum)
+
+                with mock.patch.object(workshop.os, "replace", side_effect=replace), self.assertRaises(KeyboardInterrupt):  # fmt: skip
+                    workshop.replace_files(self.changes)
+                self.assertEqual(self.texts(), ("a\n", "b\n"))
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+
+    def test_an_edit_while_putting_back(self):
+        """An edit made while the old text is made ready to put back stays."""
+        real_staged, real_replace, staging = workshop.staged, os.replace, []
+
+        def staged(path, text):
+            staging.append(path)
+            if len(staging) == 3:
+                write(self.a, "edited\n")
+            return real_staged(path, text)
+
+        def replace(*args):
+            if Path(args[1]) == self.b:
+                raise OSError(5, "Input/output error", str(self.b))
+            real_replace(*args)
+
+        with mock.patch.object(workshop, "staged", side_effect=staged), mock.patch.object(workshop.os, "replace", side_effect=replace), contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaisesRegex(Failure, "couldn't write"):  # fmt: skip
+            workshop.replace_files(self.changes)
+        self.assertEqual(self.texts(), ("edited\n", "b\n"))
+        self.assertIn(
+            "a.toml, which was edited after workshop.py wrote it", out.getvalue()
+        )
+
     def test_an_edit_meanwhile_stays(self):
         # b edited after a is written: b is checked again before it is replaced, and a is put back.
         def edit_b(n, args):
@@ -1692,6 +1858,51 @@ class SteamCalls(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             steam.restore()
         self.assertIn("WARNING: couldn't put back as they were the subscriptions to 123, subscribed before (subscribing to Workshop item 123: there is no such item)", out.getvalue())  # fmt: skip
+
+    def test_a_request_steam_applies_later(self):
+        """Ctrl-C comes after Steam takes a request but before it applies it: workshop.py waits for it, then puts it
+        back; when it never comes, or Ctrl-C comes again, it says so."""
+        for wanted in (True, False):
+            with self.subTest(wanted=wanted):
+                lib = FakeLibrary(self.dir)
+                if not wanted:
+                    lib.states[123] = workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED
+                steam = WiredSteam(lib).__enter__()
+                lib.slow, lib.stop_at = 3, 1
+                with self.assertRaises(KeyboardInterrupt):
+                    steam.set_subscribed("123", wanted)
+                self.assertEqual(lib.held(), [] if wanted else ["123"])
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    steam.restore()
+                doing = "subscribing to" if wanted else "unsubscribing from"
+                self.assertIn(f"Waiting up to 30 s for Steam to finish {doing} Workshop item 123...", out.getvalue())  # fmt: skip
+                self.assertIn("Put Workshop item 123 back as it was", out.getvalue())
+                self.assertNotIn("WARNING", out.getvalue())
+                self.assertEqual(lib.held(), [] if wanted else ["123"])
+        # Steam refuses it later: nothing to put back.
+        lib = FakeLibrary(self.dir)
+        steam = WiredSteam(lib).__enter__()
+        lib.slow, lib.stop_at, lib.result = 3, 1, 9
+        with self.assertRaises(KeyboardInterrupt):
+            steam.set_subscribed("123", True)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steam.restore()
+        self.assertEqual((lib.held(), steam.pending), ([], {}))
+        self.assertNotIn("WARNING", out.getvalue())
+        # Steam hasn't applied it within the time given: it may yet.
+        lib = FakeLibrary(self.dir)
+        steam = WiredSteam(lib).__enter__()
+        lib.slow, lib.stop_at = 10**6, 1
+        with self.assertRaises(KeyboardInterrupt):
+            steam.set_subscribed("123", True)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steam.restore()
+        self.assertIn("WARNING: couldn't put back as they were the subscriptions to 123, not subscribed before: Steam hadn't finished subscribing to it within 30 s, and may yet: check them in Steam.", out.getvalue())  # fmt: skip
+        # Ctrl-C again while it waits.
+        lib.stop_at = lib.runs + 2
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steam.restore()
+        self.assertIn("subscriptions to 123, not subscribed before (stopped before it was put back)", out.getvalue())  # fmt: skip
 
     def test_leaving_puts_back_only_on_an_error(self):
         steam = WiredSteam(self.lib).__enter__()

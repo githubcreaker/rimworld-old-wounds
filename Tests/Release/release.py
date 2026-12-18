@@ -116,6 +116,22 @@ def tag_name_problem(name):
     return None
 
 
+def package_id_problem(text, dependency=False):
+    """Why the game doesn't take text as a mod's packageId, or None, as ModMetaData.TryParsePackageId and
+    ModMetaData.ValidateDependencies judge it: 2 to 60 letters, digits and dots, read as written, with a dot but not
+    first or last, and never two in a row. A mod's own, unlike a dependency's, can't hold the word Ludeon, which the
+    game keeps for its own content. Tests/InGame/run.sh checks a mod's the same way."""
+    if not all(c.isascii() and (c.isalnum() or c == ".") for c in text) or not 2 <= len(text) <= 60:  # fmt: skip
+        return "it must be 2 to 60 letters, digits and dots, with nothing around them"
+    if "." not in text:
+        return "it must have a dot"
+    if text.startswith(".") or text.endswith(".") or ".." in text:
+        return "it can't start or end with a dot, or have two in a row"
+    if not dependency and "ludeon" in text.lower():
+        return "the game keeps the word Ludeon for its own content"
+    return None
+
+
 def is_workshop_id(text):
     # Compared by length first: Python won't convert a number of thousands of digits.
     return (
@@ -388,6 +404,8 @@ def load_config(text, where=CONFIG):
             )  # fmt: skip
         items, package_ids = set(), set()
         for j, mod in enumerate(mods):
+            if problem := package_id_problem(mod.package_id):
+                fail(f"{name}[{j}].package_id", f"is {mod.package_id!r}, which the game doesn't take: {problem}")  # fmt: skip
             if mod.workshop_id in items:
                 fail(f"{name}[{j}]", f"gives Workshop item {mod.workshop_id} again")
             if mod.package_id.lower() in package_ids:
@@ -555,6 +573,13 @@ def load_config(text, where=CONFIG):
                     for m in strings(rule, "mods", f"{name}.mods", empty=False)
                 )
         base_mods = workshop_mods(section, "base_mods", "tests.base_mods")
+        # An item is one mod, whichever group tests it: a package ID changed between groups would hide what needs it.
+        first = {}
+        for listed, entries in (("tests.base_mods", base_mods), *((f"tests.groups[{i}].mods", g.mods) for i, g in enumerate(found))):  # fmt: skip
+            for j, entry in enumerate(entries):
+                seen, package_id = first.setdefault(entry.workshop_id, (f"{listed}[{j}]", entry.package_id))  # fmt: skip
+                if package_id.lower() != entry.package_id.lower():
+                    fail(f"{listed}[{j}]", f"gives Workshop item {entry.workshop_id} as {entry.package_id}, but {seen} as {package_id}: give the package ID its About.xml has now in both")  # fmt: skip
         tested_mods = section.get("tested_mods")
         if tested_mods is not None:
             tested_mods = relative(string(section, "tested_mods", "tests.tested_mods"), "tests.tested_mods")  # fmt: skip
