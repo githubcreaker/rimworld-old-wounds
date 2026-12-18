@@ -2230,24 +2230,37 @@ class SteamCalls(unittest.TestCase):
 
     def test_a_change_elsewhere_before_steam_answers(self):
         """An item changed elsewhere while Steam has yet to answer the request for it isn't counted as changed by
-        Steam: once Steam refuses the request, putting back leaves the item as it is, after any pause."""
-        for wanted, result in itertools.product((True, False), (84, 9)):
-            with self.subTest(wanted=wanted, result=result):
+        Steam, whether Ctrl-C or the wait for the answer ran out first: once Steam refuses the request, putting back
+        leaves the item as it is, after any pause."""
+        stops = {
+            # how it stops: when Steam answers, in callback runs from the request, and when the item changes elsewhere
+            "Ctrl-C": (8, 3.25, 3.75),
+            "no answer within 60 s": (247, 62.5, 63.25),
+        }
+        for stop, wanted, result in itertools.product(stops, (True, False), (84, 9)):
+            with self.subTest(stop=stop, wanted=wanted, result=result):
+                runs, changed, answered = stops[stop]
                 clock, lib, steam = self.stepped()
                 if not wanted:
                     lib.states.update({444: workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED, 445: workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED})  # fmt: skip
                 operation, undo = ("subscribe", "unsubscribe") if wanted else ("unsubscribe", "subscribe")  # fmt: skip
                 steam.set_subscribed("444", wanted)
-                lib.script[(operation, 445)], clock.stop_at = [(result, 8)], 3
+                lib.script[(operation, 445)] = [(result, runs)]
                 elsewhere = (lambda states=lib.states: states.__setitem__(445, workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED)) if wanted else (lambda states=lib.states: states.pop(445))  # fmt: skip
-                clock.events.append((3.25, elsewhere))
-                with self.assertRaises(KeyboardInterrupt):
-                    steam.set_subscribed("445", wanted)
+                clock.events.append((changed, elsewhere))
+                if stop == "Ctrl-C":
+                    clock.stop_at = 3
+                    with self.assertRaises(KeyboardInterrupt):
+                        steam.set_subscribed("445", wanted)
+                else:
+                    with self.assertRaisesRegex(
+                        Failure, "Steam didn't finish within 60 s"
+                    ):
+                        steam.set_subscribed("445", wanted)
                 with contextlib.redirect_stdout(io.StringIO()) as out:
                     steam.restore()
-                answered = lib.answered_at[lib.calls[1][3]]
-                self.assertEqual(answered, 3.75)
-                self.assertEqual(self.times(lib), [(operation, "444", 0), (operation, "445", 2), (undo, "444", answered + 15 if result == 84 else 4)])  # fmt: skip
+                self.assertEqual(lib.answered_at[lib.calls[1][3]], answered)
+                self.assertEqual(self.times(lib), [(operation, "444", 0), (operation, "445", 2), (undo, "444", answered + 15 if result == 84 else max(answered, 4))])  # fmt: skip
                 self.assertEqual(lib.held(), ["445"] if wanted else ["444"])
                 self.assertNotIn("WARNING", out.getvalue())
 

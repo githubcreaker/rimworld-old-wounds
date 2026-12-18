@@ -925,7 +925,7 @@ class Request:
     handle: int = 0
     result: int | None = None  # Steam's answer once it came, 0 when it came without one
     undo: bool = False  # whether it puts back a change, for restore()
-    waited: bool = False  # whether the wait for Steam's answer ran out: then Steam's state of the item alone shows it
+    waited: bool = False  # whether settle()'s wait for Steam's answer ran out: then Steam's state of the item alone shows it
 
 
 class Steam:
@@ -1144,8 +1144,8 @@ class Steam:
     def close(self, item, request):
         """Takes in Steam's answer to an item's outstanding request, if it has come, and returns whether the request
         is done: Steam refused it, or answered it and its state of the item shows it carried out. Until Steam answers,
-        that state can come from elsewhere, so only once the wait for the answer has run out does it count alone, as
-        Steam can lose an answer."""
+        that state can come from elsewhere, so it counts alone only once settle() has waited its own time for the
+        answer, as Steam can lose an answer."""
         with shielded():
             if request.result is None and request.handle and self.answered(request.handle):  # fmt: skip
                 self.noted(request, self.answer(request.handle, request.callback))
@@ -1164,8 +1164,9 @@ class Steam:
             self.close(item, request)
 
     def settle(self, item, timeout):
-        """Waits up to timeout seconds for the request outstanding for an item, if any, to be done, as close() says;
-        then Steam's state of the item alone counts. Returns whether nothing is outstanding."""
+        """Waits up to timeout seconds for the request outstanding for an item, if any, to be done, as close() says,
+        however long workshop.py waited for Steam's answer before; then Steam's state of the item alone counts. Returns
+        whether nothing is outstanding."""
         request = self.pending.get(item)
         if request is None:
             return True
@@ -1327,11 +1328,7 @@ class Steam:
                     self.refused(item)
             if not request.handle:
                 raise Failure(f"{what}: Steam refused the request")
-            try:
-                self.until(lambda r=request: self.answered(r.handle), what, 60)
-            except Failure:
-                request.waited = True
-                raise
+            self.until(lambda r=request: self.answered(r.handle), what, 60)
             with shielded():
                 self.noted(request, self.answer(request.handle, callback))
                 if request.result not in (0, 1):
