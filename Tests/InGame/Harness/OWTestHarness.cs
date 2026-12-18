@@ -2203,7 +2203,11 @@ namespace OWTest
                 string tip = its.Count > 0 ? Tip(its[0], target) : "";
                 Check(CountOf(tip, "Cause:") == 1 && HasTimeSince(tip), "the tooltip of " + name + "'s wound from it has one cause line and the time since", tip);
             }
+            // The last shot can land before the cooldown ends. Clear the stance so the save won't refer to the
+            // destroyed weapon's verb.
+            wes.stances.CancelBusyStanceHard();
             wes.equipment.DestroyAllEquipment();
+            Check((wes.stances.curStance as Stance_Busy)?.verb == null, "Wes's stance no longer refers to a discarded weapon before saving");
         }
 
         /// <summary>
