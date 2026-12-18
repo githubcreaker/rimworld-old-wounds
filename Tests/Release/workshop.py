@@ -869,6 +869,34 @@ def game_running():
     return code == 0
 
 
+# Steam documents no limit on how fast a game may change subscriptions, but has a result for "too many requests",
+# 84, apart from 25, a limit reached, which may last. So requests go one at a time, SPACING seconds apart, and after
+# result 84 the next waits BACKOFF seconds, by how many came in a row: 15, 30, then 60 for each later one.
+RATE_LIMITED = 84
+SPACING = 2
+BACKOFF = (15, 30, 60)
+RETRIES = 3  # how many times one change is asked for again after result 84
+
+
+class Throttled(Failure):
+    """Steam answered a request with result 84, too many requests, and no retry was left."""
+
+
+def described(result):
+    """Steam's result, in words where workshop.py knows them, and its number."""
+    return f"{RESULT_NAMES[result]} (result {result})" if result in RESULT_NAMES else f"Steam answered with result {result}"  # fmt: skip
+
+
+def own_command(*args):
+    """How to run this tool from the current folder, for a message."""
+    here = Path(__file__).resolve()
+    try:
+        shown = here.relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        shown = str(here)
+    return " ".join(["python3", shown, *args])
+
+
 @dataclass
 class Request:
     """A change to an item's subscription asked of Steam, outstanding until Steam's state of the item shows it or
@@ -886,7 +914,8 @@ class Steam:
     can apply it later still. So before it asks Steam to change an item's subscription, it notes whether the item was
     subscribed to, and the request as outstanding. When the with block it opens ends with an error, interruptions
     included, it waits a while for any request still outstanding, then puts back each subscription Steam has changed,
-    by Steam's own state of the item, and names those it couldn't put back or can't tell about."""
+    by Steam's own state of the item, and names those it couldn't put back or can't tell about. Its requests wait their
+    turn, as pace() says; it changes nothing between two invocations of workshop.py, so never run two at once."""
 
     def __init__(self, library, wait=0.25, clock=time.monotonic, sleep=time.sleep):
         self.library, self.wait, self.clock, self.sleep = (
@@ -898,6 +927,9 @@ class Steam:
         self.lib = None
         self.before = {}  # item: whether it was subscribed to before the first request to change that
         self.pending = {}  # item: the Request outstanding for it
+        self.last_start = None  # when the last request was made
+        self.cooldown_until = None  # when Steam may be asked again, after result 84
+        self.throttles = 0  # results 84 in a row, until a change is done
 
     def __enter__(self):
         if game_running():
@@ -969,32 +1001,67 @@ class Steam:
         self.pending.clear()
 
     def restore(self, settle=30):
-        """Puts back each subscription changed since its item was noted, once a request still outstanding for it is
-        done, or after settle seconds; warns about those it couldn't put back, or can't tell about."""
-        left, items, n = [], list(self.before.items()), 0
+        """Puts back each subscription changed since its item was noted. First it waits up to settle seconds for each
+        request still outstanding, so that it knows Steam's state of each item and any pause Steam asked for. Then it
+        asks once for each item to put back, in its turn; after result 84 it asks for no more. It names those it
+        couldn't put back or can't tell about, each with the command that puts it back."""
+        left, items, n, unsettled, throttled = [], list(self.before.items()), 0, set(), False  # fmt: skip
 
-        def before(was):
-            return "subscribed" if was else "not subscribed"
+        def note(item, was, why):
+            command = own_command("subscribe" if was else "unsubscribe", item)
+            left.append(f"  {item}, {'subscribed' if was else 'not subscribed'} before: {why}. To put it back: {command}")  # fmt: skip
 
         try:
+            for item in list(self.pending):
+                if not self.settle(item, settle):
+                    unsettled.add(item)
             for n, (item, was) in enumerate(items):
                 try:
-                    settled = self.settle(item, settle)
-                    if self.subscribed(item) != was:
-                        self.set_subscribed(item, was)
+                    if self.subscribed(item) == was:
+                        if item in unsettled:
+                            doing = "unsubscribing from" if was else "subscribing to"
+                            note(item, was, f"Steam hadn't finished {doing} it within {settle:g} s, and may yet")  # fmt: skip
+                    elif throttled:
+                        note(item, was, "not asked, as Steam answered the last request with too many requests")  # fmt: skip
+                    else:
+                        self.set_subscribed(item, was, retries=0)
                         state = "subscribed, as Steam downloads it again" if was else "not subscribed"  # fmt: skip
                         say(f"Put Workshop item {item} back as it was: {state}.")
-                    elif not settled:
-                        doing = "subscribing to" if not was else "unsubscribing from"
-                        left.append(f"{item}, {before(was)} before: Steam hadn't finished {doing} it within {settle:g} s, and may yet")  # fmt: skip
+                except Throttled as e:
+                    throttled = True
+                    note(item, was, str(e))
                 except (Failure, OSError) as e:
-                    left.append(f"{item}, {before(was)} before ({e})")
+                    note(item, was, str(e))
         except KeyboardInterrupt:
-            left.extend(f"{item}, {before(was)} before (stopped before it was put back)" for item, was in items[n:])  # fmt: skip
+            for item, was in items[n:]:
+                note(item, was, "stopped before it was put back")
         if left:
             say(
-                f"WARNING: couldn't put back as they were the subscriptions to {'; '.join(left)}: check them in Steam."
+                "WARNING: couldn't put back these subscriptions as they were: check them in Steam."
             )
+            for line in left:
+                say(line)
+
+    def pace(self):
+        """Waits until Steam may be asked to change a subscription again: SPACING seconds after the last request
+        began, and past any pause after result 84, with Steam's callbacks run meanwhile. Time spent since, as on a
+        download, counts."""
+        times = [t for t in (None if self.last_start is None else self.last_start + SPACING, self.cooldown_until) if t is not None]  # fmt: skip
+        if not times:
+            return
+        target, now = max(times), self.clock()
+        if target - now > SPACING:
+            say(f"  waiting {target - now:.0f} s, as Steam answered with too many requests")  # fmt: skip
+        while now < target:
+            self.api.SteamAPI_RunCallbacks()
+            self.sleep(min(self.wait, target - now) if self.wait > 0 else target - now)
+            now = self.clock()
+
+    def noted(self, result):
+        """Notes Steam's answer to a request: after result 84, the pause before the next, longer for each in a row."""
+        if result == RATE_LIMITED:
+            self.throttles += 1
+            self.cooldown_until = self.clock() + BACKOFF[min(self.throttles, len(BACKOFF)) - 1]  # fmt: skip
 
     def settle(self, item, timeout):
         """Waits up to timeout seconds for the request outstanding for an item, if any, to be done: until Steam's
@@ -1009,7 +1076,9 @@ class Steam:
             if self.subscribed(item) == request.wanted:
                 return True
             if request.result is None and request.handle and self.answered(request.handle):  # fmt: skip
-                request.result = self.answer(request.handle, request.callback)
+                with shielded():
+                    request.result = self.answer(request.handle, request.callback)
+                    self.noted(request.result)
             return request.result not in (None, 0, 1)
 
         try:
@@ -1125,37 +1194,59 @@ class Steam:
     def subscribed(self, item):
         return bool(self.state(item) & ITEM_SUBSCRIBED)
 
-    def set_subscribed(self, item, wanted, timeout=60):
+    def set_subscribed(self, item, wanted, timeout=60, retries=RETRIES):
         """Subscribes to an item or unsubscribes from it, unless it is so already, and waits until Steam's state of the
-        item says so. Returns whether it changed. Before it asks, it notes whether the item was subscribed to."""
-        if self.subscribed(item) == wanted:
-            return False
-        self.before.setdefault(item, not wanted)
+        item says so. Returns whether it changed. Each request waits its turn, as pace() says, and after result 84,
+        too many requests, is made again, up to retries times. Before the first, it notes whether the item was
+        subscribed to."""
         what = f"{'subscribing to' if wanted else 'unsubscribing from'} Workshop item {item}"
         function, callback = (
             (self.api.SteamAPI_ISteamUGC_SubscribeItem, SUBSCRIBE_RESULT)
             if wanted
             else (self.api.SteamAPI_ISteamUGC_UnsubscribeItem, UNSUBSCRIBE_RESULT)
         )
-        # Noted as outstanding before it's made, and its handle and Steam's answer as they come, so that whatever
-        # stops workshop.py, restore() knows what Steam may still do.
-        with shielded():
-            request = self.pending[item] = Request(wanted, callback)
-            request.handle = function(self.ugc, int(item))
-        if not request.handle:
+        first = None  # when the first request began
+        for attempt in range(retries + 1):
+            if self.subscribed(item) == wanted:
+                return False
+            self.pace()
+            if self.subscribed(item) == wanted:
+                return False
+            self.before.setdefault(item, not wanted)
+            assert item not in self.pending, f"Workshop item {item} has a request outstanding already"  # fmt: skip
+            # Noted as outstanding before it's made, and its handle and Steam's answer, with any pause it asks for,
+            # as they come, so that whatever stops workshop.py, restore() knows what Steam may still do.
+            with shielded():
+                request = self.pending[item] = Request(wanted, callback)
+                self.last_start = self.clock()
+                first = self.last_start if first is None else first
+                request.handle = function(self.ugc, int(item))
+            if not request.handle:
+                del self.pending[item]
+                raise Failure(f"{what}: Steam refused the request")
+            self.until(lambda r=request: self.answered(r.handle), what, 60)
+            with shielded():
+                request.result = self.answer(request.handle, callback)
+                self.noted(request.result)
+            if request.result == 0:
+                raise Failure(f"{what}: Steam gave no answer")
+            if request.result == RATE_LIMITED:
+                del self.pending[item]
+                if attempt < retries:
+                    say(
+                        f"{what}: {described(RATE_LIMITED)}: retry {attempt + 1} of {retries}"
+                    )
+                    continue
+                after = f", after {retries} retries over {self.last_start - first:.0f} s" if retries else ""  # fmt: skip
+                raise Throttled(f"{what}: {described(RATE_LIMITED)}{after}")
+            if request.result != 1:
+                del self.pending[item]
+                raise Failure(f"{what}: {described(request.result)}")
+            self.until(lambda: self.subscribed(item) == wanted, what, timeout)
             del self.pending[item]
-            raise Failure(f"{what}: Steam refused the request")
-        self.until(lambda: self.answered(request.handle), what, 60)
-        with shielded():
-            request.result = self.answer(request.handle, callback)
-        if request.result == 0:
-            raise Failure(f"{what}: Steam gave no answer")
-        if request.result != 1:
-            del self.pending[item]
-            raise Failure(f"{what}: {RESULT_NAMES.get(request.result, f'Steam answered with result {request.result}')}")  # fmt: skip
-        self.until(lambda: self.subscribed(item) == wanted, what, timeout)
-        del self.pending[item]
-        return True
+            self.throttles = 0
+            return True
+        raise AssertionError("unreachable")
 
     def subscribe(self, item, timeout=600):
         """Subscribes to an item, if it isn't yet, and waits until Steam has downloaded its newest version. Returns

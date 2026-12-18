@@ -1095,6 +1095,10 @@ class FakeLibrary:
         self.lost = set()
         self.shut_down = False
         self.slow = 0
+        self.script = {}  # (operation, item): the results of its requests, in order; then result
+        self.calls = []  # (operation, item, time, handle) of each request
+        self.answered_at = {}  # handle: the time Steam answered it
+        self.clock = lambda: 0
         self.queued = []  # [callback runs left, what Steam does then]
         self.runs = 0
         self.stop_at = None
@@ -1131,9 +1135,15 @@ class FakeLibrary:
         return self.states.get(item, 0)
 
     def answer(self, callback, item, change):
-        handle, result = next(self.handles), self.result
+        operation = (
+            "subscribe" if callback == workshop.SUBSCRIBE_RESULT else "unsubscribe"
+        )
+        queued = self.script.get((operation, item))
+        handle, result = next(self.handles), queued.pop(0) if queued else self.result
+        self.calls.append((operation, item, self.clock(), handle))
 
         def apply():
+            self.answered_at[handle] = self.clock()
             self.answers[handle] = (callback, result, item)
             if result == 1:
                 change()
@@ -1185,11 +1195,34 @@ class FakeLibrary:
         return True
 
 
-class WiredSteam(workshop.Steam):
-    """The Steam class on a FakeLibrary, which its with block opens as it would Steam's library."""
+class SteppedClock:
+    """A monotonic clock that moves only as the code tested sleeps, so that waits can be measured. With stop_at, the
+    sleep that reaches that time is interrupted, as by Ctrl-C."""
 
-    def __init__(self, lib):
-        super().__init__("libsteam_api.dylib", wait=0, clock=itertools.count().__next__, sleep=lambda _: None)  # fmt: skip
+    def __init__(self):
+        self.now = 0.0
+        self.stop_at = None
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        if self.stop_at is not None and self.now >= self.stop_at:
+            self.stop_at = None
+            raise KeyboardInterrupt
+
+
+class WiredSteam(workshop.Steam):
+    """The Steam class on a FakeLibrary, which its with block opens as it would Steam's library. Its clock moves one
+    second each time it's read, unless a SteppedClock is given, which moves as Steam's callbacks are polled."""
+
+    def __init__(self, lib, clock=None):
+        if clock is None:
+            super().__init__("libsteam_api.dylib", wait=0, clock=itertools.count().__next__, sleep=lambda _: None)  # fmt: skip
+        else:
+            super().__init__("libsteam_api.dylib", wait=0.25, clock=clock, sleep=clock.sleep)  # fmt: skip
+            lib.clock = clock
         self.fake = lib
 
     def __enter__(self):
@@ -1588,6 +1621,25 @@ class Adding(Steamless):
         self.assertIn("Unsubscribed from Workshop item 333.", out)
         self.assertIn("Tests/Harness/Checks.cs:1:", out)
 
+    def test_a_dependency_steam_keeps_refusing(self):
+        """Steam answers each request for a dependency with too many requests: add stops after the third retry, and
+        puts back the mod it subscribed to once the pause is over, changing no file."""
+        url = "steam://url/CommunityFilePage/"
+        self.mod("444", "Top.Mod", needs("Dep.Mod", url + "445"))
+        self.mod("445", "Dep.Mod")
+        clock, lib = SteppedClock(), self.library()
+        lib.script[("subscribe", 445)] = [84] * 4
+        result, out = self.command(WiredSteam(lib, clock), "add", "444", "--group", "new", "--config", "core")  # fmt: skip
+        self.assertEqual(result, 2, out)
+        self.assertIn("FAILED: subscribing to Workshop item 445: too many requests: try again later (result 84), after 3 retries over 105 s", out)  # fmt: skip
+        self.assertEqual([(o, str(i), at) for o, i, at, _ in lib.calls], [("subscribe", "444", 0), ("subscribe", "445", 2), ("subscribe", "445", 17), ("subscribe", "445", 47), ("subscribe", "445", 107), ("unsubscribe", "444", 167)])  # fmt: skip
+        self.assertIn("Put Workshop item 444 back as it was: not subscribed.", out)
+        self.assertNotIn("WARNING", out)
+        self.assertEqual(lib.held(), ["111", "222"])
+        self.assertEqual(
+            (self.root / "Tests/Release/release.toml").read_text(), SETTINGS
+        )
+
     def test_a_stop_once_the_files_are_written(self):
         """Ctrl-C right after the last file is written: the files and the subscription stay changed, together."""
         tested = self.repository()
@@ -1880,7 +1932,8 @@ class SteamCalls(unittest.TestCase):
         self.lib.result = 9
         with contextlib.redirect_stdout(io.StringIO()) as out:
             steam.restore()
-        self.assertIn("WARNING: couldn't put back as they were the subscriptions to 123, subscribed before (subscribing to Workshop item 123: there is no such item)", out.getvalue())  # fmt: skip
+        self.assertIn("WARNING: couldn't put back these subscriptions as they were: check them in Steam.\n  123, subscribed before: subscribing to Workshop item 123: there is no such item (result 9). To put it back: python3 ", out.getvalue())  # fmt: skip
+        self.assertIn("workshop.py subscribe 123\n", out.getvalue())
 
     def test_a_request_steam_applies_later(self):
         """Ctrl-C comes after Steam takes a request but before it applies it: workshop.py waits for it, then puts it
@@ -1920,12 +1973,97 @@ class SteamCalls(unittest.TestCase):
             steam.set_subscribed("123", True)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             steam.restore()
-        self.assertIn("WARNING: couldn't put back as they were the subscriptions to 123, not subscribed before: Steam hadn't finished subscribing to it within 30 s, and may yet: check them in Steam.", out.getvalue())  # fmt: skip
+        self.assertIn("  123, not subscribed before: Steam hadn't finished subscribing to it within 30 s, and may yet. To put it back: python3 ", out.getvalue())  # fmt: skip
         # Ctrl-C again while it waits.
         lib.stop_at = lib.runs + 2
         with contextlib.redirect_stdout(io.StringIO()) as out:
             steam.restore()
-        self.assertIn("subscriptions to 123, not subscribed before (stopped before it was put back)", out.getvalue())  # fmt: skip
+        self.assertIn("  123, not subscribed before: stopped before it was put back. To put it back: ", out.getvalue())  # fmt: skip
+
+    def stepped(self, lib=None):
+        clock = SteppedClock()
+        lib = lib or FakeLibrary(self.dir)
+        return clock, lib, WiredSteam(lib, clock).__enter__()
+
+    def times(self, lib):
+        return [(operation, str(item), at) for operation, item, at, _ in lib.calls]
+
+    def test_requests_wait_their_turn(self):
+        """The first request goes at once, the next two seconds after the one before it began, whichever way, and a
+        change that is made already takes no turn; time spent meanwhile counts."""
+        clock, lib, steam = self.stepped()
+        lib.states[2] = workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED
+        self.assertTrue(steam.set_subscribed("1", True))
+        self.assertFalse(steam.set_subscribed("1", True))
+        self.assertTrue(steam.set_subscribed("2", False))
+        clock.sleep(5)  # as on a download
+        self.assertTrue(steam.set_subscribed("3", True))
+        self.assertEqual(self.times(lib), [("subscribe", "1", 0), ("unsubscribe", "2", 2), ("subscribe", "3", 7)])  # fmt: skip
+
+    def test_too_many_requests(self):
+        """After result 84, the same change is asked for again, 15 then 30 seconds later, with a new request each time;
+        the state before is noted once."""
+        for wanted in (True, False):
+            with self.subTest(wanted=wanted):
+                _, lib, steam = self.stepped()
+                if not wanted:
+                    lib.states[123] = workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED
+                operation = "subscribe" if wanted else "unsubscribe"
+                lib.script[(operation, 123)] = [84, 84, 1]
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertTrue(steam.set_subscribed("123", wanted))
+                self.assertEqual([at for *_, at in self.times(lib)], [0, 15, 45])
+                self.assertEqual(len({handle for *_, handle in lib.calls}), 3)
+                self.assertEqual((lib.held(), steam.before, steam.throttles), (["123"] if wanted else [], {"123": not wanted}, 0))  # fmt: skip
+                for text in ("too many requests: try again later (result 84): retry 1 of 3", "retry 2 of 3", "  waiting 15 s, as Steam answered with too many requests", "  waiting 30 s"):  # fmt: skip
+                    self.assertIn(text, out.getvalue())
+
+    def test_a_late_answer_of_too_many_requests(self):
+        """The pause after result 84 counts from when the answer came, whether workshop.py waited for it or put things
+        back after Ctrl-C."""
+        clock, lib, steam = self.stepped()
+        lib.slow, lib.script[("subscribe", 123)] = 20, [84, 1]
+        with self.quiet():
+            steam.set_subscribed("123", True)
+        first, second = lib.calls
+        self.assertGreater(lib.answered_at[first[3]], 4)
+        self.assertEqual(second[2], lib.answered_at[first[3]] + 15)
+        # Ctrl-C while Steam has yet to answer a request for 2; its answer, 84, delays putting back 1.
+        clock, lib, steam = self.stepped()
+        steam.set_subscribed("1", True)
+        lib.slow, lib.script[("subscribe", 2)], clock.stop_at = 40, [84], 3
+        with self.assertRaises(KeyboardInterrupt):
+            steam.set_subscribed("2", True)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steam.restore()
+        late = lib.answered_at[lib.calls[1][3]]
+        self.assertGreater(late, 3)
+        self.assertEqual(self.times(lib)[2], ("unsubscribe", "1", late + 15))
+        self.assertEqual(lib.held(), [])
+        self.assertNotIn("WARNING", out.getvalue())
+
+    def test_putting_back_after_too_many_requests(self):
+        """Putting back waits out the pause Steam asked for, then asks once for each item; after another 84 it asks
+        for no more, and names each item left with the command that puts it back."""
+        _, lib, steam = self.stepped()
+        steam.set_subscribed("1", True)
+        steam.set_subscribed("2", True)
+        lib.script[("subscribe", 3)] = [84] * 4
+        with self.quiet(), self.assertRaisesRegex(workshop.Throttled, r"subscribing to Workshop item 3: too many requests: try again later \(result 84\), after 3 retries over 105 s"):  # fmt: skip
+            steam.set_subscribed("3", True)
+        lib.script[("unsubscribe", 1)] = [84]
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steam.restore()
+        self.assertEqual(self.times(lib), [("subscribe", "1", 0), ("subscribe", "2", 2), ("subscribe", "3", 4), ("subscribe", "3", 19), ("subscribe", "3", 49), ("subscribe", "3", 109), ("unsubscribe", "1", 169)])  # fmt: skip
+        self.assertEqual(lib.held(), ["1", "2"])
+        text = out.getvalue()
+        self.assertIn("  waiting 60 s, as Steam answered with too many requests", text)
+        self.assertRegex(text, r"  1, not subscribed before: unsubscribing from Workshop item 1: too many requests: try again later \(result 84\)\. To put it back: python3 \S*workshop\.py unsubscribe 1\n")  # fmt: skip
+        self.assertRegex(text, r"  2, not subscribed before: not asked, as Steam answered the last request with too many requests\. To put it back: python3 \S*workshop\.py unsubscribe 2\n")  # fmt: skip
+        self.assertNotIn("3, not subscribed", text)
+
+    def quiet(self):
+        return contextlib.redirect_stdout(io.StringIO())
 
     def test_leaving_puts_back_only_on_an_error(self):
         steam = WiredSteam(self.lib).__enter__()
