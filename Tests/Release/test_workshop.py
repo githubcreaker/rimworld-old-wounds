@@ -935,9 +935,10 @@ class Dependencies(unittest.TestCase):
                     self.assertIn(problem, found or "")
         self.assertIsNone(release.package_id_problem("a." + "b" * 58))
         self.assertIsNone(release.package_id_problem("Ludeon.RimWorld.Royalty", dependency=True))  # fmt: skip
-        # A dependency as the game reads it: its packageId as written, a name or a URL of spaces kept.
-        root = self.root(about("A.Mod", dependencies=needs(" Lib.Mod ") + needs("Two.Mod", name=" ") + needs("Ludeon.RimWorld.Ideology", download=False)))  # fmt: skip
-        self.assertEqual([(d.package_ids, d.name) for d in workshop.dependencies(root, (1, 7))], [(("two.mod",), "Two.Mod"), (("ludeon.rimworld.ideology",), "Ludeon.RimWorld.Ideology by name")])  # fmt: skip
+        # A dependency as the game reads it: its packageId as written, and text of XML whitespace alone empty, so
+        # that a name or a URL of spaces, tabs and line breaks is none, but one of other spaces is kept.
+        root = self.root(about("A.Mod", dependencies=needs(" Lib.Mod ") + needs("Two.Mod", name=" ") + needs("Three.Mod", name="\t\r\n ") + needs("Four.Mod", url=" ", download=False) + needs("Five.Mod", name="\u00a0") + needs("Six.Mod", alternatives=[" ", "Six.Alt"]) + needs("Ludeon.RimWorld.Ideology", download=False)))  # fmt: skip
+        self.assertEqual([(d.package_ids, d.name) for d in workshop.dependencies(root, (1, 7))], [(("five.mod",), "Five.Mod"), (("six.mod", "six.alt"), "Six.Mod by name"), (("ludeon.rimworld.ideology",), "Ludeon.RimWorld.Ideology by name")])  # fmt: skip
 
     def test_what_a_mod_needs(self):
         root = self.root(
@@ -1300,6 +1301,28 @@ class Adding(Steamless):
         self.assertEqual(steam.subscribed, ["444", "555"])
         with self.assertRaisesRegex(Failure, "needs c.mod, but Workshop item 666, which its About.xml names, is another mod: A.Mod"):  # fmt: skip
             self.plan(steam, "445")
+
+    def test_the_group_s_mods_as_installed(self):
+        """A mod the group or base_mods loads whose author changed its package ID, or that isn't installed, stops it
+        before it subscribes to anything: else a dependency could look met by a mod that is another now."""
+        steam = FakeSteam({"444": self.mod("444", "Top.Mod", needs("Some.Mod"))})
+        for path, text, message in (
+            (self.workshop / "111/About/About.xml", about("Some.Renamed"), f"Workshop item 111, Some Mod in the group, is Some.Renamed now, by its {self.workshop}/111/About/About.xml, not Some.Mod: give it its new package ID there first"),
+            (self.workshop / "111/About/About.xml", None, f"can't tell which mod Workshop item 111, Some Mod in the group, is now: {self.workshop}/111/About/About.xml is missing or isn't a mod's. Subscribe to it first, with "),
+            (self.workshop / "2009463077/About/About.xml", about("brrainz.other"), "Workshop item 2009463077, Harmony in tests.base_mods, is brrainz.other now"),
+        ):  # fmt: skip
+            with self.subTest(message):
+                kept = path.read_text()
+                if text is None:
+                    path.unlink()
+                else:
+                    write(path, text)
+                with self.assertRaises(Failure) as caught:
+                    self.plan(steam, "444")
+                self.assertIn(message, str(caught.exception))
+                self.assertEqual(steam.subscribed, [])
+                write(path, kept)
+        self.assertEqual([m.workshop_id for m in self.plan(steam, "444")], ["444"])
 
     def test_an_item_whose_package_id_changed(self):
         """An item another group tests as another package ID is refused: fix that group's entry first."""

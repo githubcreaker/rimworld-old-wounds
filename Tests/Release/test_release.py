@@ -223,6 +223,10 @@ class Settings(unittest.TestCase):
             self.failure(MINIMAL.replace('["About/About.xml"]', '"About/About.xml"')),
         )
         self.assertIn("isn't valid TOML", self.failure("[mod"))
+        self.assertIn(
+            "mod.package_id is 'Example', which the game doesn't take: it must have a dot",
+            self.failure(MINIMAL.replace('"someone.Example"', '"Example"')),
+        )
 
     def test_settings_that_contradict(self):
         self.assertIn(
@@ -409,6 +413,10 @@ class Metadata(unittest.TestCase):
             problems,
             ["About/About.xml: the modVersion, '0.1', isn't three numbers, as 1.2.3"],
         )
+
+    def test_a_package_id_with_spaces_around_it(self):
+        _, problems = self.problems(mod(about=ABOUT.replace(">someone.Example<", "> someone.Example <")))  # fmt: skip
+        self.assertIn("About/About.xml: the packageId isn't someone.Example", problems)
 
     def test_another_mod_s_identity(self):
         files = mod(
@@ -1923,6 +1931,13 @@ class GameEnvironment(unittest.TestCase):
                 (found, problems),
                 ([], [f"character-editor: {about} isn't well-formed XML"]),
             )
+            # A package ID with spaces around it, which the game doesn't take, though it is the mod's.
+            about.write_text("<ModMetaData><packageId> void.CharacterEditor </packageId></ModMetaData>")  # fmt: skip
+            found, problems = release.group_mods(group, temp)
+            self.assertEqual(
+                (found, problems),
+                ([], [f"character-editor: {about} gives packageId ' void.CharacterEditor ', which the game doesn't take: it must be 2 to 60 letters, digits and dots, with nothing around them"]),
+            )  # fmt: skip
 
 
 if __name__ == "__main__":

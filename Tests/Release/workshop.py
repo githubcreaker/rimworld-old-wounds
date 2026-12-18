@@ -1499,6 +1499,12 @@ class Dependency:
     workshop_id: str | None
 
 
+def as_loaded(text):
+    """An element's text as the game's XML loader gives it: it keeps no text of XML whitespace alone, spaces, tabs and
+    line breaks, so that text is empty."""
+    return "" if not text.strip(" \t\r\n") else text
+
+
 def valid_package_id(text):
     """Whether the game keeps a dependency with this package ID, by release.package_id_problem."""
     return release.package_id_problem(text, dependency=True) is None
@@ -1558,18 +1564,20 @@ def dependencies(root, game):
                 break
     found = []
     for li in [] if element is None else element.findall("li"):
-        # As the game reads them, as written: it drops a packageId with spaces around it, but keeps a name or a URL
-        # of spaces.
-        package_id = li.findtext("packageId") or ""
-        name = li.findtext("displayName") or ""
-        url = li.findtext("steamWorkshopUrl") or ""
-        download = li.findtext("downloadUrl") or ""
+        # As the game reads them: as written, so that it drops a packageId with spaces around it, but empty where
+        # there's only whitespace, so that it drops a name or a URL of spaces too.
+        package_id = as_loaded(li.findtext("packageId") or "")
+        name = as_loaded(li.findtext("displayName") or "")
+        url = as_loaded(li.findtext("steamWorkshopUrl") or "")
+        download = as_loaded(li.findtext("downloadUrl") or "")
         if not valid_package_id(package_id) or not name:
             continue
         if not url and not download and "ludeon" not in package_id.lower():
             continue
         name = name.strip() or package_id
-        alternatives = [a.text or "" for a in li.findall("alternativePackageIds/li")]
+        alternatives = [
+            as_loaded(a.text or "") for a in li.findall("alternativePackageIds/li")
+        ]
         # As https://steamcommunity.com/sharedfiles/filedetails/?id=<item> or steam://url/CommunityFilePage/<item>.
         match = re.search(r"(?:[?&]id=|/filedetails/|/CommunityFilePage/)([0-9]+)", url)
         item = (
@@ -1607,9 +1615,25 @@ class Planner:
             game,
         )
         self.planned = []
+        self.checked = (
+            False  # whether base_mods and the group's mods were checked as installed
+        )
         self.resolving = []  # (item, package ID lower-cased) of each mod whose dependencies are being worked out
         self.names = {}
         self.installed = None
+
+    def check_installed(self):
+        """Checks that each Workshop mod of base_mods and the group, whose package IDs present() gives, is installed
+        with that package ID, as an author can change a mod's: else a dependency could look met by a mod that is
+        another now, or a mod added could have a package ID the group loads already."""
+        for where, mod in (*(("tests.base_mods", m) for m in self.proj.tests.base_mods), *(("the group", m) for m in self.group_mods)):  # fmt: skip
+            folder = self.place.workshop / mod.workshop_id
+            root = about(folder)
+            if root is None:
+                raise Failure(f"can't tell which mod Workshop item {mod.workshop_id}, {mod.name} in {where}, is now: {folder}/About/About.xml is missing or isn't a mod's. Subscribe to it first, with {tool_command(self.proj, 'subscribe', mod.workshop_id)}")  # fmt: skip
+            found = text_of(root, "packageId")
+            if found.lower() != mod.package_id.lower():
+                raise Failure(f"Workshop item {mod.workshop_id}, {mod.name} in {where}, is {found or 'no packageId'} now, by its {folder}/About/About.xml, not {mod.package_id}: give it its new package ID there first, and run its tests again")  # fmt: skip
 
     def present(self):
         """The package IDs the group's launches load already, lower-cased."""
@@ -1636,6 +1660,9 @@ class Planner:
     def add(self, item, wanted=None):
         """Adds an item's mod after the mods it needs. wanted, for a dependency, is (the mod that needs it, the
         dependency, where its item comes from): the item's mod must have one of the dependency's package IDs."""
+        if not self.checked:
+            self.check_installed()
+            self.checked = True
         known = next(
             (m for m in (*self.group_mods, *self.planned) if m.workshop_id == item),
             None,

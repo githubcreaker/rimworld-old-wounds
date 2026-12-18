@@ -601,11 +601,14 @@ def load_config(text, where=CONFIG):
             tested_mods,
         )
 
+    package_id = string(mod, "package_id", "mod.package_id")
+    if problem := package_id_problem(package_id):
+        fail("mod.package_id", f"is {package_id!r}, which the game doesn't take: {problem}")  # fmt: skip
     return Config(
         where=where,
         folder=folder,
         package=package,
-        package_id=string(mod, "package_id", "mod.package_id"),
+        package_id=package_id,
         manifest_identifier=manifest_identifier,
         workshop_id=workshop_id,
         files=files,
@@ -896,7 +899,7 @@ def metadata_problems(config, files, evaluated):
         problems.append(f"{config.folder} has no About/About.xml")
     about = parse_xml(files.get("About/About.xml", (None, b""))[1])
     if about is not None:
-        if (about.findtext("packageId") or "").strip() != config.package_id:
+        if (about.findtext("packageId") or "") != config.package_id:
             problems.append(f"About/About.xml: the packageId isn't {config.package_id}")
         version = (about.findtext("modVersion") or "").strip()
         review = f"if the change is meant, review it and update mod.declarations in {config.where}"
@@ -1769,7 +1772,10 @@ def group_mods(group, workshop):
         if root is None:
             problems.append(f"{group.name}: {about} isn't well-formed XML")
             continue
-        package_id = (root.findtext("packageId") or "").strip()
+        package_id = root.findtext("packageId") or ""
+        if problem := package_id_problem(package_id):
+            problems.append(f"{group.name}: {about} gives packageId {package_id!r}, which the game doesn't take: {problem}")  # fmt: skip
+            continue
         if package_id.lower() != mod.package_id.lower():
             problems.append(
                 f"{group.name}: {folder} is {package_id!r}, not {mod.package_id}"
