@@ -6,6 +6,7 @@ import ctypes
 import io
 import itertools
 import os
+import shlex
 import signal
 import stat
 import subprocess
@@ -1095,7 +1096,7 @@ class FakeLibrary:
         self.lost = set()
         self.shut_down = False
         self.slow = 0
-        self.script = {}  # (operation, item): the results of its requests, in order; then result
+        self.script = {}  # (operation, item): the results of its requests, in order, each a result or (result, slow)
         self.calls = []  # (operation, item, time, handle) of each request
         self.answered_at = {}  # handle: the time Steam answered it
         self.clock = lambda: 0
@@ -1139,7 +1140,9 @@ class FakeLibrary:
             "subscribe" if callback == workshop.SUBSCRIBE_RESULT else "unsubscribe"
         )
         queued = self.script.get((operation, item))
-        handle, result = next(self.handles), queued.pop(0) if queued else self.result
+        entry = queued.pop(0) if queued else self.result
+        result, slow = entry if isinstance(entry, tuple) else (entry, self.slow)
+        handle = next(self.handles)
         self.calls.append((operation, item, self.clock(), handle))
 
         def apply():
@@ -1148,8 +1151,8 @@ class FakeLibrary:
             if result == 1:
                 change()
 
-        if self.slow:
-            self.queued.append([self.slow, apply])
+        if slow:
+            self.queued.append([slow, apply])
         else:
             apply()
         return handle
@@ -1202,12 +1205,16 @@ class SteppedClock:
     def __init__(self):
         self.now = 0.0
         self.stop_at = None
+        self.events = []  # (time, what happens then)
 
     def __call__(self):
         return self.now
 
     def sleep(self, seconds):
         self.now += seconds
+        for event in [e for e in self.events if e[0] <= self.now]:
+            self.events.remove(event)
+            event[1]()
         if self.stop_at is not None and self.now >= self.stop_at:
             self.stop_at = None
             raise KeyboardInterrupt
@@ -1640,6 +1647,32 @@ class Adding(Steamless):
             (self.root / "Tests/Release/release.toml").read_text(), SETTINGS
         )
 
+    def test_putting_back_an_item_another_group_uses(self):
+        """An item another group uses, subscribed to as a dependency, that Steam won't unsubscribe from again is named
+        with its Workshop page, as workshop.py unsubscribe refuses it."""
+        url = "steam://url/CommunityFilePage/"
+        self.mod("444", "Top.Mod", needs("Some.Mod", url + "111") + needs("Dep.Mod", url + "445"))  # fmt: skip
+        self.mod("445", "Dep.Mod")
+        lib = self.library(subscribed=("222",))
+        lib.script[("subscribe", 445)], lib.script[("unsubscribe", 111)] = [9], [2]
+        result, out = self.command(WiredSteam(lib, SteppedClock()), "add", "444", "--group", "new", "--config", "core")  # fmt: skip
+        self.assertEqual(result, 2, out)
+        self.assertIn("  111, not subscribed before: unsubscribing from Workshop item 111: it failed (result 2). To put it back, unsubscribe from it in Steam, on its Workshop page, https://steamcommunity.com/sharedfiles/filedetails/?id=111: as release.toml's tests use it, workshop.py unsubscribe refuses to\n", out)  # fmt: skip
+        self.assertIn("Put Workshop item 444 back as it was: not subscribed.", out)
+        self.assertEqual(lib.held(), ["111", "222"])
+        self.assertEqual(
+            (self.root / "Tests/Release/release.toml").read_text(), SETTINGS
+        )
+
+    def test_commands_with_spaces(self):
+        """The commands it gives work as given, with spaces in the path."""
+        here = self.dir / "my tools/workshop.py"
+        with mock.patch.object(workshop, "__file__", str(here)):
+            own = workshop.own_command("unsubscribe", "1")
+            for_repository = workshop.tool_command(self.proj, "remove", "1")
+        self.assertEqual(shlex.split(own), ["python3", str(here.resolve()), "unsubscribe", "1"])  # fmt: skip
+        self.assertEqual(shlex.split(for_repository), ["python3", str(here.resolve()), "remove", "1"])  # fmt: skip
+
     def test_a_stop_once_the_files_are_written(self):
         """Ctrl-C right after the last file is written: the files and the subscription stay changed, together."""
         tested = self.repository()
@@ -2059,11 +2092,107 @@ class SteamCalls(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("  waiting 60 s, as Steam answered with too many requests", text)
         self.assertRegex(text, r"  1, not subscribed before: unsubscribing from Workshop item 1: too many requests: try again later \(result 84\)\. To put it back: python3 \S*workshop\.py unsubscribe 1\n")  # fmt: skip
-        self.assertRegex(text, r"  2, not subscribed before: not asked, as Steam answered the last request with too many requests\. To put it back: python3 \S*workshop\.py unsubscribe 2\n")  # fmt: skip
+        self.assertRegex(text, r"  2, not subscribed before: unsubscribing from Workshop item 2: not asked, as Steam answered a request putting back another with too many requests\. To put it back: python3 \S*workshop\.py unsubscribe 2\n")  # fmt: skip
         self.assertNotIn("3, not subscribed", text)
 
     def quiet(self):
         return contextlib.redirect_stdout(io.StringIO())
+
+    def subscribed_to(self, steam, items):
+        for item in items:
+            steam.set_subscribed(item, True)
+
+    def test_a_request_done_after_the_wait(self):
+        """After Ctrl-C, a request Steam carries out once putting back stopped waiting for it is put back in its turn,
+        and one it still hasn't is named, with the command; none is put back while still outstanding."""
+        for runs, done in ((130, True), (400, False)):
+            with self.subTest(done=done):
+                clock, lib, steam = self.stepped()
+                steam.set_subscribed("444", True)
+                lib.script[("subscribe", 445)], lib.script[("unsubscribe", 444)], clock.stop_at = [(1, runs)], [(1, 4)], 3  # fmt: skip
+                with self.assertRaises(KeyboardInterrupt):
+                    steam.set_subscribed("445", True)
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    steam.restore()
+                calls, text = self.times(lib), out.getvalue()
+                self.assertEqual(calls[:3], [("subscribe", "444", 0), ("subscribe", "445", 2), ("unsubscribe", "444", 33.25)])  # fmt: skip
+                if done:
+                    self.assertGreater(lib.answered_at[lib.calls[1][3]], 33.25)
+                    self.assertEqual(calls[3:], [("unsubscribe", "445", 35.25)])
+                    self.assertEqual(lib.held(), [])
+                    self.assertIn("Put Workshop item 445 back as it was: not subscribed.", text)  # fmt: skip
+                    self.assertNotIn("WARNING", text)
+                else:
+                    self.assertEqual(calls[3:], [])
+                    self.assertRegex(text, r"  445, not subscribed before: Steam hadn't finished subscribing to it within 30 s, and may yet\. To put it back: python3 \S*workshop\.py unsubscribe 445\n")  # fmt: skip
+
+    def test_too_many_requests_after_the_wait(self):
+        """Result 84 that comes once putting back stopped waiting for it holds back the requests after it."""
+        clock, lib, steam = self.stepped()
+        self.subscribed_to(steam, ("1", "2", "3"))
+        lib.script[("subscribe", 4)], clock.stop_at = [(84, 130)], 7
+        with self.assertRaises(KeyboardInterrupt):
+            steam.set_subscribed("4", True)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steam.restore()
+        late = lib.answered_at[lib.calls[3][3]]
+        self.assertGreater(late, 37.25)
+        self.assertEqual(self.times(lib)[4:], [("unsubscribe", "1", 37.25), ("unsubscribe", "2", late + 15), ("unsubscribe", "3", late + 17)])  # fmt: skip
+        self.assertEqual(lib.held(), [])
+        self.assertIn("  waiting 15 s, as Steam answered with too many requests", out.getvalue())  # fmt: skip
+        self.assertNotIn("WARNING", out.getvalue())
+
+    def test_a_late_refusal_of_a_request_putting_back(self):
+        """A request putting back a change that Steam answers too late, then with result 84, stops the others."""
+        _, lib, steam = self.stepped()
+        self.subscribed_to(steam, ("1", "2", "3"))
+        lib.script[("subscribe", 4)] = [9]
+        with self.assertRaisesRegex(Failure, r"there is no such item \(result 9\)"):
+            steam.set_subscribed("4", True)
+        lib.script[("unsubscribe", 1)], lib.script[("unsubscribe", 2)] = [(84, 244)], [(1, 12)]  # fmt: skip
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steam.restore()
+        self.assertEqual([(o, i) for o, i, _ in self.times(lib)[4:]], [("unsubscribe", "1"), ("unsubscribe", "2")])  # fmt: skip
+        self.assertEqual(lib.held(), ["1", "3"])
+        text = out.getvalue()
+        self.assertRegex(text, r"  1, not subscribed before: unsubscribing from Workshop item 1: Steam didn't finish within 60 s\. To put it back: python3 \S*workshop\.py unsubscribe 1\n")  # fmt: skip
+        self.assertRegex(text, r"  3, not subscribed before: unsubscribing from Workshop item 3: not asked, as Steam answered a request putting back another with too many requests\. To put it back: python3 \S*workshop\.py unsubscribe 3\n")  # fmt: skip
+
+    def test_a_change_made_elsewhere_during_a_pause(self):
+        """An item subscribed to elsewhere while workshop.py waits to ask again, after Steam refused its every
+        request, is left as it is when putting back."""
+        clock, lib, steam = self.stepped()
+        steam.set_subscribed("1", True)
+        lib.script[("subscribe", 5)] = [84]
+        clock.events.append((7, lambda: lib.states.__setitem__(5, workshop.ITEM_SUBSCRIBED | workshop.ITEM_INSTALLED)))  # fmt: skip
+        with self.quiet():
+            self.assertFalse(steam.set_subscribed("5", True))
+        self.assertEqual(steam.before, {"1": False})
+        lib.script[("subscribe", 6)] = [9]
+        with self.assertRaises(Failure):
+            steam.set_subscribed("6", True)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            steam.restore()
+        self.assertEqual(self.times(lib), [("subscribe", "1", 0), ("subscribe", "5", 2), ("subscribe", "6", 17), ("unsubscribe", "1", 19)])  # fmt: skip
+        self.assertEqual(lib.held(), ["5"])
+        self.assertNotIn("WARNING", out.getvalue())
+
+    def test_other_refusals_are_not_asked_again(self):
+        """Any refusal but result 84, a limit reached among them, fails at once, and the item is forgotten."""
+        _, lib, steam = self.stepped()
+        lib.script[("subscribe", 7)] = [25]
+        with self.assertRaisesRegex(Failure, r"^subscribing to Workshop item 7: a limit was reached \(result 25\)$"):  # fmt: skip
+            steam.set_subscribed("7", True)
+        self.assertEqual((len(lib.calls), steam.before, steam.pending), (1, {}, {}))
+
+    def test_the_pause_starts_again_after_a_change(self):
+        """Once a change is done, the next result 84 brings the shortest pause again."""
+        _, lib, steam = self.stepped()
+        lib.script[("subscribe", 8)], lib.script[("subscribe", 9)] = [84, 1], [84, 1]
+        with self.quiet():
+            steam.set_subscribed("8", True)
+            steam.set_subscribed("9", True)
+        self.assertEqual([at for *_, at in self.times(lib)], [0, 15, 17, 32])
 
     def test_leaving_puts_back_only_on_an_error(self):
         steam = WiredSteam(self.lib).__enter__()
