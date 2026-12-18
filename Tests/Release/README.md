@@ -62,13 +62,13 @@ That is 104 launches, about 25 minutes. A skipped check must be one the configur
 
 ## Adding and removing a mod
 
-[`workshop.py`](workshop.py) adds a mod from the Steam Workshop to the tests and takes one out, changing the Steam subscriptions with them, as [RELEASE.md](RELEASE.md#workshoppy) describes. Run it with RimWorld closed and Steam running. To test Old Wounds with Character Editor in a group of its own, with `core` and `all`:
+[`workshop.py`](workshop.py) adds a mod from the Steam Workshop to the tests and takes one out, changing the Steam subscriptions with them, as [RELEASE.md](RELEASE.md#workshoppy) describes. Run it with RimWorld closed and Steam running. To test Old Wounds with another mod in a group of its own, `new-group`, with `core` and `all`, where `ITEM` is the mod's Workshop item ID, the number at the end of its Workshop page's address:
 
 ```bash
-python3 Tests/Release/workshop.py add 1874644848 --group character-editor --config core --config all
+python3 Tests/Release/workshop.py add ITEM --group new-group --config core --config all
 ```
 
-That subscribes to the item and to the Workshop items it depends on, waits for Steam to download them, and adds them to the group in `release.toml`. Without `--config`, it adds them to a group already there. Then:
+That subscribes to the item and to the Workshop items it depends on, waits for Steam to download them, and adds them to the group in `release.toml`. A dependency comes from the item another group tests it with, or else the one installed, before the one the mod's About.xml names, which can be out of date. Without `--config`, it adds them to a group already there. If it fails, it unsubscribes from what it subscribed to and leaves `release.toml` as it was. Then:
 
 1. Run the group with `--record-mods`, as [Tests/InGame/README.md](../InGame/README.md#the-versions-of-the-game-and-the-mods) says, so that `Tests/InGame/tested-mods.tsv` lists the versions it passed with.
 2. Add the group to the table above, with the count of launches, and to [Tests/InGame/README.md](../InGame/README.md)'s recipes. Checks of the mod's own conditions go in the harness, with their skip in `[tests.skips]`, so that the groups without the mod expect it.
@@ -76,10 +76,10 @@ That subscribes to the item and to the Workshop items it depends on, waits for S
 To take a mod out of every group, or out of one with `--group`:
 
 ```bash
-python3 Tests/Release/workshop.py remove 1874644848
+python3 Tests/Release/workshop.py remove ITEM
 ```
 
-A group left with no mods goes. Once no group loads the mod, its line leaves `tested-mods.tsv` and the subscription ends, unless `--keep-subscribed` is given, and the command lists the lines of the repository that still name it, such as the harness's checks, the skips and these pages, to review by hand.
+It changes nothing for an item that isn't in a group, or while a mod left in a group needs it or has an About.xml it can't read. A group left with no mods goes. Once no group loads the mod, its line leaves `tested-mods.tsv` and the subscription ends, unless `--keep-subscribed` is given, and the command lists the lines of the repository that still name it, such as the harness's checks, the skips and these pages, to review by hand.
 
 ## Releasing, by hand
 

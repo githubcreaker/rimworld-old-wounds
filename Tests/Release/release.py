@@ -1599,6 +1599,13 @@ def contradictions(
     for mod in group.mods:
         if mod.package_id.lower() not in loaded:
             found.append(f"without {mod.name}, {mod.package_id}, among the mods loaded")
+    # The base mods come with the mod; a scenario without it can leave them out.
+    for mod in tests.base_mods if scenario not in tests.without_mod else ():
+        if mod.package_id.lower() not in loaded:
+            found.append(
+                f"without {mod.name}, {mod.package_id}, among the mods loaded, which tests.base_mods has every launch"
+                " with the mod load"
+            )
     if scenario in tests.without_mod and package_id.lower() in loaded:
         found.append(
             f"with the mod, {package_id}, loaded, where tests.without_mod runs it without"
@@ -1645,7 +1652,8 @@ def outcome_problems(tests, group, results, package_id, others=()):
         )
     columns = OUTCOMES_HEADER.count("\t") + 1
     counts = {}
-    loaded = {m.package_id.lower() for m in group.mods}
+    group_ids = {m.package_id.lower() for m in group.mods}
+    base_ids = {m.package_id.lower() for m in tests.base_mods}
     for line in lines[1:]:
         fields = line.split("\t")
         if len(fields) != columns:
@@ -1676,6 +1684,10 @@ def outcome_problems(tests, group, results, package_id, others=()):
             problems.append(
                 f"{group.name}: {config} {scenario}: the engine logged {early} error(s) before the game started"
             )
+        # The mods a skip counts as loaded: the group's and the base mods, which the launch must load, and any other.
+        loaded = group_ids | {m.strip().lower() for m in mods.split(",") if m.strip()}
+        if scenario not in tests.without_mod:
+            loaded |= base_ids
         for name in (s.strip() for s in skipped.split(";")):
             if not name:
                 continue

@@ -363,10 +363,11 @@ for i in ${extra_dirs[@]+"${!extra_dirs[@]}"}; do
   mod_args+=(--mod "${extra_dirs[$i]}")
 done
 if [ "$check_mods" = 1 ]; then
+  # Without --with-mod, every group's mods too, with Harmony from HARMONY_DIR.
   if [ ${#extra_dirs[@]} -eq 0 ]; then
-    mod_args=()
+    mod_args+=(--groups)
   fi
-  workshop status ${mod_args[@]+"${mod_args[@]}"} && exit 0
+  workshop status "${mod_args[@]}" && exit 0
   exit $?
 fi
 # The run's list, as installed now: the game, then the mods in the order of their package IDs, each line with its

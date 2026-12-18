@@ -5,7 +5,7 @@ settings are release.toml's tests.groups, tests.base_mods and tests.tested_mods.
 
 From the repository root, with Python 3.11 or later and nothing to install:
 
-    python3 <this folder>/workshop.py status [--mod DIR ...]
+    python3 <this folder>/workshop.py status [--mod DIR ...] [--groups]
     python3 <this folder>/workshop.py add ITEM --group NAME [--config NAME ...]
     python3 <this folder>/workshop.py remove ITEM [--group NAME] [--keep-subscribed]
     python3 <this folder>/workshop.py subscribe ITEM ...
@@ -13,14 +13,15 @@ From the repository root, with Python 3.11 or later and nothing to install:
 
 and, for a test runner:
 
-    python3 <this folder>/workshop.py list --out FILE [--mod DIR ...]
+    python3 <this folder>/workshop.py list --out FILE [--mod DIR ...] [--groups]
     python3 <this folder>/workshop.py record --results DIR
     python3 <this folder>/workshop.py differ FILE
     python3 <this folder>/workshop.py sum DIR
     python3 <this folder>/workshop.py game
 
-status lists the game, the base mods and every group's mods, or the game and the mods in the folders --mod gives,
-against the versions last tested, and warns about another subscribed item with the package ID of one of them. add
+status lists the game, the base mods and every group's mods, or the game and the mods in the folders --mod gives, or
+both with --groups, against the versions last tested, and warns about another subscribed item with the package ID of
+one of them. add
 subscribes to a Workshop item and to the Workshop items it depends on, waits for Steam to download them, and adds them
 to a group of tests. remove takes an item out of the groups, and, when no group loads it any more, out of the list of
 the versions tested and out of the subscriptions. subscribe and unsubscribe change only the subscriptions, through the
@@ -319,20 +320,34 @@ def mod_line(places, package_id, folder, record=None):
     return (package_id, source, version, updated, steam, digest), pending
 
 
-def read_rows(path, header):
-    """A tab-separated list's lines after its header, each padded to the header's fields; none where it is missing."""
+def read_text(path):
+    """A file's text, or None where it is missing."""
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        return Path(path).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+
+
+def parse_rows(text, header, name):
+    """A tab-separated list's lines after its header, each padded to the header's fields."""
     lines = text.split("\n")
     if lines[0].rstrip("\r") != header:
-        raise Failure(f"{path} doesn't start with the header {header!r}")
+        raise Failure(f"{name} doesn't start with the header {header!r}")
     width = header.count("\t") + 1
     return [
         (row + [""] * width)[:width]
         for row in (line.rstrip("\r").split("\t") for line in lines[1:] if line)
     ]
+
+
+def read_rows(path, header):
+    """A tab-separated list's lines after its header, each padded to the header's fields; none where it is missing."""
+    text = read_text(path)
+    return None if text is None else parse_rows(text, header, path)
+
+
+def tested_text(lines):
+    return MOD_HEADER + "\n" + "".join("\t".join(line) + "\n" for line in lines)
 
 
 def tested_row(rows, package_id, source):
@@ -459,35 +474,41 @@ def tool_command(proj, *args):
 # ----- The list of the game and the mods
 
 
-def entries_of(proj, folders, place):
+def entries_of(proj, folders, place, groups=False):
     """The mods to list, each with its package ID and folder: those in the folders given, read from their About.xml,
-    or without any, the base mods and every group's mods in the Workshop's folder. A folder given that isn't there is
-    listed as not installed when it would be a Workshop item the settings name. Each once, by package ID and folder, in
-    the order of their package IDs, case ignored."""
+    and, with groups or without any folder, the base mods and every group's mods in the Workshop's folder. A base mod
+    whose package ID a folder given has comes from that folder instead, as when the runner loads Harmony from
+    elsewhere. A folder given that isn't there is listed as not installed when it would be a Workshop item the settings
+    name. Each once, by package ID and folder, in the order of their package IDs, case ignored."""
     tests = proj.tests
     named = {
         m.workshop_id: m
         for m in (*tests.base_mods, *(m for g in tests.groups for m in g.mods))
     }
     found = []
-    if folders:
-        for given in folders:
-            folder = absolute(given)
-            if (
-                not folder.is_dir()
-                and folder.parent == place.workshop
-                and folder.name in named
-            ):
-                found.append((named[folder.name].package_id, folder))
-                continue
-            package_id = text_of(about(folder), "packageId").strip()
-            if not re.fullmatch(r"[A-Za-z0-9._]+", package_id):
-                raise Failure(
-                    f"{given}/About/About.xml has no packageId the game would take: {package_id!r}"
-                )
-            found.append((package_id, folder))
-    else:
-        found = [(m.package_id, place.workshop / item) for item, m in named.items()]
+    for given in folders or ():
+        folder = absolute(given)
+        if (
+            not folder.is_dir()
+            and folder.parent == place.workshop
+            and folder.name in named
+        ):
+            found.append((named[folder.name].package_id, folder))
+            continue
+        if not (folder / "About/About.xml").is_file():
+            raise Failure(f"{given} isn't a mod's folder: it has no About/About.xml")
+        package_id = text_of(about(folder), "packageId").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._]+", package_id):
+            raise Failure(
+                f"{given}/About/About.xml has no packageId the game would take: {package_id!r}"
+            )
+        found.append((package_id, folder))
+    if groups or not folders:
+        given_ids = {package_id.lower() for package_id, _ in found}
+        bases = {m.workshop_id for m in tests.base_mods}
+        for item, mod in named.items():
+            if not (item in bases and mod.package_id.lower() in given_ids):
+                found.append((mod.package_id, place.workshop / item))
     seen, entries = set(), []
     for package_id, folder in found:
         key = (package_id.lower(), str(folder))
@@ -503,13 +524,13 @@ def entries_of(proj, folders, place):
     )
 
 
-def mod_list(proj, folders, place):
+def mod_list(proj, folders, place, groups=False):
     """The list as installed now: the game, then the mods, each line with its status."""
     rows = read_rows(proj.tested_path, MOD_HEADER)
     record = read_vdf(place.workshop_acf)
     lines = [game_line(place)] + [
         mod_line(place, pid, folder, record)
-        for pid, folder in entries_of(proj, folders, place)
+        for pid, folder in entries_of(proj, folders, place, groups)
     ]
     return [
         (line, mod_status(line, pending, rows, proj.tested_name))
@@ -550,35 +571,38 @@ def show_list(proj, listed, exists):
 
 
 def shared_package_ids(listed, place):
-    """Other Workshop items with the package ID of a listed one: with both subscribed, the game logs an error as it
-    starts, even with neither active."""
-    used = {}
+    """The package IDs that more than one installed Workshop item has, where one of them is listed, with all those
+    items and the listed ones: with more than one subscribed, the game logs an error as it starts, even with none
+    active."""
+    listed_items = {}
     for (package_id, source, *_), _ in listed:
         if source.startswith("workshop "):
-            used.setdefault(package_id.lower(), set()).add(
+            listed_items.setdefault(package_id.lower(), set()).add(
                 source.removeprefix("workshop ")
             )
-    found = []
-    if not used or not place.workshop.is_dir():
-        return found
-    for folder in sorted(place.workshop.iterdir()):
-        package_id = text_of(about(folder), "packageId").strip().lower()
-        items = used.get(package_id)
-        if items and folder.name not in items:
-            found.append((folder.name, package_id, sorted(items)))
-    return found
+    return [
+        (package_id, items, sorted(listed_items[package_id]))
+        for package_id, items in sorted(installed_items(place).items())
+        if len(items) > 1 and package_id in listed_items
+    ]
+
+
+def both(items):
+    """Items named in a sentence, as "1, 2 and 3"."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
 
 
 def command_status(args):
     proj, place = project(), places()
-    listed, exists = mod_list(proj, args.mod, place)
+    listed, exists = mod_list(proj, args.mod, place, args.groups)
     differ = show_list(proj, listed, exists)
     shared = shared_package_ids(listed, place)
-    for item, package_id, items in shared:
+    for package_id, items, tested in shared:
+        others = [i for i in items if i not in tested]
+        advice = f" Unsubscribe from those the tests don't load: {tool_command(proj, 'unsubscribe', *others)}" if others else ""  # fmt: skip
         say(
-            f"WARNING: Workshop item {item} is also {package_id}, as item {', '.join(items)} the tests load: with both"
-            " subscribed, the game logs an error as it starts. Unsubscribe from the one the tests don't load:"
-            f" {tool_command(proj, 'unsubscribe', item)}"
+            f"WARNING: Workshop items {both(items)} are all {package_id}, and the tests load {both(tested)}: with more"
+            f" than one subscribed, the game logs an error as it starts, even with none active.{advice}"
         )
     if differ:
         say(f"These differ from the versions last tested: {', '.join(differ)}.")
@@ -587,7 +611,7 @@ def command_status(args):
 
 def command_list(args):
     proj, place = project(), places()
-    listed, exists = mod_list(proj, args.mod, place)
+    listed, exists = mod_list(proj, args.mod, place, args.groups)
     show_list(proj, listed, exists)
     out = Path(args.out)
     text = (
@@ -634,9 +658,22 @@ def order_key(row):
 
 def record(rows, listed, loaded):
     """The tested list's new lines, and what changed: the run's line for the game and for each mod from Steam that its
-    launches loaded, in place of their earlier lines, unless it changed during the run. The lines of the mods the run
-    didn't load stay, as each group tests other mods."""
-    new, keys, recorded, added, updated, left_out = [], set(), [], [], [], []
+    launches loaded, in place of their earlier lines, unless it changed during the run, or another listed item has its
+    package ID, so that the launches' package IDs don't say which they loaded. The lines of the mods the run didn't load
+    stay, as each group tests other mods."""
+    new, keys, recorded, added, updated, left_out, ambiguous = (
+        [],
+        set(),
+        [],
+        [],
+        [],
+        [],
+        [],
+    )
+    sources = {}
+    for row in listed:
+        if row[5] and not row[1].startswith("folder "):
+            sources.setdefault(row[0].lower(), set()).add(row[1])
     for row in listed:
         line, status = tuple(row[:6]), row[6]
         package_id, source = line[0], line[1]
@@ -646,6 +683,9 @@ def record(rows, listed, loaded):
             continue
         if status.startswith(CHANGED_IN_RUN):
             left_out.append(package_id)
+            continue
+        if len(sources[package_id.lower()]) > 1:
+            ambiguous.append(f"{package_id} ({source})")
             continue
         new.append(line)
         recorded.append(package_id)
@@ -657,7 +697,14 @@ def record(rows, listed, loaded):
         elif tuple(tested) != line:
             updated.append(package_id)
     kept = [tuple(r) for r in rows or () if (r[0].lower(), r[1]) not in keys]
-    return sorted(new + kept, key=order_key), recorded, added, updated, left_out
+    return (
+        sorted(new + kept, key=order_key),
+        recorded,
+        added,
+        updated,
+        left_out,
+        ambiguous,
+    )
 
 
 def command_record(args):
@@ -675,9 +722,10 @@ def command_record(args):
     loaded = {
         m.strip().lower() for row in outcomes for m in row[5].split(",") if m.strip()
     }
-    rows = read_rows(proj.tested_path, MOD_HEADER)
-    lines, recorded, added, updated, left_out = record(rows, listed, loaded)
-    write_tested(proj, lines)
+    old = read_text(proj.tested_path)
+    rows = None if old is None else parse_rows(old, MOD_HEADER, proj.tested_path)
+    lines, recorded, added, updated, left_out, ambiguous = record(rows, listed, loaded)
+    replace_files([(proj.tested_path, old, tested_text(lines))])
     say(
         f"Recorded as tested in {proj.tested_name}: {', '.join(recorded) or 'nothing'}."
     )
@@ -687,21 +735,12 @@ def command_record(args):
         say(f"  At another version than before: {', '.join(updated)}.")
     if left_out:
         say(f"  Left out, as they changed during the run: {', '.join(left_out)}.")
-    return 0
-
-
-def write_tested(proj, lines):
-    path = proj.tested_path
-    temp = path.with_name(path.name + ".new")
-    try:
-        temp.write_text(
-            MOD_HEADER + "\n" + "".join("\t".join(line) + "\n" for line in lines),
-            encoding="utf-8",
+    if ambiguous:
+        say(
+            f"  Left out, as another item listed has the package ID, so the launches don't say which they loaded:"
+            f" {', '.join(ambiguous)}."
         )
-        os.replace(temp, path)
-    except OSError as e:
-        temp.unlink(missing_ok=True)
-        raise Failure(f"couldn't write {path}: {e}") from None
+    return 0
 
 
 # ----- Steam
@@ -1217,15 +1256,53 @@ def remove_from_settings(proj, item, group=None):
     return new_text, checked_edit(proj, new_text, data), left[::-1], removed[::-1]
 
 
-def write_settings(proj, text):
-    path = proj.root / proj.settings_path
+def write_file(path, text):
+    """Writes a file whole, through a new file moved into place; None removes it."""
+    path = Path(path)
+    if text is None:
+        path.unlink(missing_ok=True)
+        return
     temp = path.with_name(path.name + ".new")
     try:
         temp.write_text(text, encoding="utf-8")
         os.replace(temp, path)
-    except OSError as e:
+    except OSError:
         temp.unlink(missing_ok=True)
-        raise Failure(f"couldn't write {path}: {e}") from None
+        raise
+
+
+def check_unchanged(changes):
+    """Fails when a file changed since it was read, as by an edit made while Steam downloaded a mod. changes are
+    (path, the text read, the text to write); None for a file that wasn't there."""
+    for path, old, _ in changes:
+        if read_text(path) != old:
+            raise Failure(
+                f"{path} changed while workshop.py worked, so it wrote nothing: run it again"
+            )
+
+
+def replace_files(changes):
+    """Writes each file of changes once none has changed since it was read. When a write fails, the files written
+    before it are put back as they were."""
+    check_unchanged(changes)
+    written = []
+    for path, old, new in changes:
+        try:
+            write_file(path, new)
+        except OSError as e:
+            left = []
+            for done, before in reversed(written):
+                try:
+                    write_file(done, before)
+                except OSError as again:
+                    left.append(f"{done} ({again})")
+            undone = (
+                f"; and couldn't put back {', '.join(left)}: restore them from git"
+                if left
+                else ", so it wrote nothing"
+            )
+            raise Failure(f"couldn't write {path}: {e}{undone}") from None
+        written.append((path, old))
 
 
 # ----- Adding and removing
@@ -1238,90 +1315,235 @@ class Dependency:
     workshop_id: str | None
 
 
-def dependencies(root, version):
-    """What a mod's About.xml says it depends on, as the game reads it when it runs this version, as release.py reads
-    it, with each one's Workshop item from its steamWorkshopUrl."""
-    element = None
+def valid_package_id(text):
+    """Whether the game keeps a dependency with this package ID: at most 60 letters, digits and dots, with a dot but
+    not first, never two dots in a row, and a letter or digit last."""
+    return (
+        2 <= len(text) <= 60
+        and all(c.isascii() and (c.isalnum() or c == ".") for c in text)
+        and "." in text
+        and not text.startswith(".")
+        and ".." not in text
+        and text[-1] != "."
+    )
+
+
+def release_of(text):
+    """A version as the game reads one in supportedVersions, as (1, 6) for "1.6": two whole numbers at least, of
+    which only the first two count; None for anything else."""
+    parts = text.strip().split(".")
+    if len(parts) < 2:
+        return None
+    try:
+        numbers = [int(part) for part in parts[:2]]
+    except ValueError:
+        return None
+    return None if min(numbers) < 0 else (numbers[0], numbers[1])
+
+
+def game_release(place):
+    """The running game's version, as (1, 7), from its Version.txt."""
+    found = release_of(".".join(game_version(place).split(".")[:2]))
+    if found is None:
+        raise Failure(
+            f"couldn't read the game's version from {place.app / 'Version.txt'}"
+        )
+    return found
+
+
+def is_null(element):
+    return (element.get("IsNull") or "").lower() == "true"
+
+
+def dependencies(root, game):
+    """What a mod's About.xml says it depends on, as the game reads it when it runs version game, as (1, 7): the
+    <modDependenciesByVersion> entry for that version; else, for a mod that supports no version the game takes, the
+    entry for the newest version it supports before that one; else <modDependencies>. An entry marked IsNull gives the
+    plain list. Like the game, it drops a dependency with no valid package ID, no display name, or neither a Workshop
+    nor a download link but for the game's own. Each comes with its Workshop item from its <steamWorkshopUrl>."""
+    supported = {
+        r
+        for li in root.findall("supportedVersions/li")
+        if (r := release_of(li.text or ""))
+    }
+    fallback = None
+    if game not in supported and (earlier := [r for r in supported if r < game]):
+        fallback = "{}.{}".format(*max(earlier))
+    element = root.find("modDependencies")
     by_version = root.find("modDependenciesByVersion")
-    if by_version is not None and (by_version.get("IsNull") or "").lower() != "true":
+    if by_version is not None and not is_null(by_version):
+        entries = {}
         for child in by_version:
-            if child.tag.lower().removeprefix("v") == version:
-                element = (
-                    None if (child.get("IsNull") or "").lower() == "true" else child
-                )
+            entries.setdefault(child.tag.lower().removeprefix("v"), child)
+        for key in ("{}.{}".format(*game), fallback):
+            if key is not None and key in entries:
+                if not is_null(entries[key]):
+                    element = entries[key]
                 break
-    if element is None:
-        element = root.find("modDependencies")
     found = []
     for li in [] if element is None else element.findall("li"):
-        ids = [(li.findtext("packageId") or "").strip()] + [
+        package_id = (li.findtext("packageId") or "").strip()
+        name = (li.findtext("displayName") or "").strip()
+        url = (li.findtext("steamWorkshopUrl") or "").strip()
+        download = (li.findtext("downloadUrl") or "").strip()
+        if not valid_package_id(package_id) or not name:
+            continue
+        if not url and not download and "ludeon" not in package_id.lower():
+            continue
+        alternatives = [
             (a.text or "").strip() for a in li.findall("alternativePackageIds/li")
         ]
-        url = (li.findtext("steamWorkshopUrl") or "").strip()
         # As https://steamcommunity.com/sharedfiles/filedetails/?id=<item> or steam://url/CommunityFilePage/<item>.
         match = re.search(r"(?:[?&]id=|/filedetails/|/CommunityFilePage/)([0-9]+)", url)
         item = (
             match.group(1) if match and release.is_workshop_id(match.group(1)) else None
         )
-        name = (li.findtext("displayName") or "").strip() or ids[0]
-        found.append(Dependency(tuple(i.lower() for i in ids if i), name, item))
+        found.append(
+            Dependency(
+                tuple(i.lower() for i in (package_id, *alternatives) if i), name, item
+            )
+        )
     return found
 
 
-def short_version(place):
-    """The game's version as mods name it, as 1.7."""
-    match = re.match(r"([0-9]+\.[0-9]+)", game_version(place))
-    return match.group(1) if match else ""
+def installed_items(place):
+    """The installed Workshop items by their mods' package IDs, lower-cased."""
+    found = {}
+    if place.workshop.is_dir():
+        for folder in sorted(place.workshop.iterdir()):
+            package_id = text_of(about(folder), "packageId").strip().lower()
+            if package_id and release.is_workshop_id(folder.name):
+                found.setdefault(package_id, []).append(folder.name)
+    return found
 
 
-def plan_additions(proj, steam, item, group_mods, configs, version, planned=None):
-    """The mods to add for an item, its dependencies first, each subscribed and downloaded; none for one already in the
-    group. Fails for a dependency it can't add: an expansion a configuration doesn't load, or a mod with no Workshop
-    item named."""
-    planned = [] if planned is None else planned
-    tests = proj.tests
-    if item in {m.workshop_id for m in (*group_mods, *planned)}:
-        return planned
-    subscribed, folder = steam.subscribe(item)
-    if subscribed:
-        say(f"Subscribed to Workshop item {item}, in {folder}")
-    root = about(folder)
-    package_id = text_of(root, "packageId").strip()
-    name = text_of(root, "name").strip() or package_id
-    if not package_id:
-        raise Failure(f"{folder}/About/About.xml gives no packageId")
-    present = {m.package_id.lower() for m in (*tests.base_mods, *group_mods, *planned)}
-    present |= {proj.config.package_id.lower(), *tests.runner_mods}
-    if package_id.lower() in present:
-        raise Failure(
-            f"Workshop item {item}, {name}, is {package_id}, which the group loads already from another item"
+class Planner:
+    """Works out the mods to add to a group for a Workshop item: the item's mod, after the mods it depends on, each
+    subscribed to and downloaded. It records the items it subscribed to, so that a command that fails can undo them."""
+
+    def __init__(self, proj, steam, place, group_mods, configs, game):
+        self.proj, self.steam, self.place = proj, steam, place
+        self.group_mods, self.configs, self.game = (
+            tuple(group_mods),
+            tuple(configs),
+            game,
         )
-    for dependency in dependencies(root, version):
-        first = dependency.package_ids[0] if dependency.package_ids else ""
-        if first == GAME_ID or any(p in present for p in dependency.package_ids):
-            continue
+        self.planned = []
+        self.subscribed = []
+        self.resolving = []
+        self.names = {}
+        self.installed = None
+
+    def present(self):
+        """The package IDs the group's launches load already, lower-cased."""
+        tests = self.proj.tests
+        mods = (*tests.base_mods, *self.group_mods, *self.planned)
+        return {m.package_id.lower() for m in mods} | {
+            self.proj.config.package_id.lower(),
+            *tests.runner_mods,
+        }
+
+    def add(self, item):
+        if item in {m.workshop_id for m in (*self.group_mods, *self.planned)}:
+            return
+        if item in self.resolving:
+            chain = [*self.resolving[self.resolving.index(item) :], item]
+            raise Failure(
+                "the mods depend on each other in a circle, "
+                + " needs ".join(self.names.get(i, f"Workshop item {i}") for i in chain)
+                + ", which workshop.py doesn't order: add them by hand"
+            )
+        self.resolving.append(item)
+        try:
+            subscribed, folder = self.steam.subscribe(item)
+            if subscribed:
+                self.subscribed.append(item)
+                say(f"Subscribed to Workshop item {item}, in {folder}")
+            root = about(folder)
+            package_id = text_of(root, "packageId").strip()
+            name = text_of(root, "name").strip() or package_id
+            if not package_id:
+                raise Failure(f"{folder}/About/About.xml gives no packageId")
+            self.names[item] = f"{name} (Workshop item {item})"
+            if package_id.lower() in self.present():
+                raise Failure(f"Workshop item {item}, {name}, is {package_id}, which the group loads already from another item")  # fmt: skip
+            for dependency in dependencies(root, self.game):
+                self.need(name, dependency)
+            self.planned.append(release.Mod(item, package_id, name))
+        finally:
+            self.resolving.pop()
+
+    def need(self, name, dependency):
+        first = dependency.package_ids[0]
+        if first == GAME_ID or any(p in self.present() for p in dependency.package_ids):
+            return
         if first.startswith(GAME_ID + "."):
             expansion = first.removeprefix(GAME_ID + ".")
-            for config in configs:
-                if expansion not in {e.lower() for e in tests.configs[config]}:
-                    raise Failure(
-                        f"{name} needs {dependency.name}, which configuration {config} doesn't load: give configurations that do"
-                    )
-            continue
-        if dependency.workshop_id is None:
+            for config in self.configs:
+                if expansion not in {
+                    e.lower() for e in self.proj.tests.configs[config]
+                }:
+                    raise Failure(f"{name} needs {dependency.name}, which configuration {config} doesn't load: give configurations that do")  # fmt: skip
+            return
+        item, where = self.source(name, dependency)
+        say(f"{name} needs {dependency.name} ({first}): Workshop item {item}, {where}")
+        self.add(item)
+        if not any(p in self.present() for p in dependency.package_ids):
             raise Failure(
-                f"{name} needs {dependency.name} ({first}), and its About.xml names no Workshop item for it: add that first"
+                f"{name} needs {first}, but Workshop item {item}, {where}, is another mod"
             )
-        plan_additions(
-            proj, steam, dependency.workshop_id, group_mods, configs, version, planned
+
+    def source(self, name, dependency):
+        """The Workshop item to take a dependency from, and why: one another group tests with that package ID; else the
+        one installed; else the one the dependency's About.xml entry names, which can be out of date."""
+        candidates = (
+            (
+                "which another group tests",
+                "Workshop item in the other groups",
+                lambda p: {
+                    m.workshop_id
+                    for g in self.proj.tests.groups
+                    for m in g.mods
+                    if m.package_id.lower() == p
+                },
+            ),
+            (
+                "as installed",
+                "installed Workshop item",
+                lambda p: set(self.installed_items().get(p, ())),
+            ),
         )
-        present |= {m.package_id.lower() for m in planned}
-        if not any(p in present for p in dependency.package_ids):
-            raise Failure(
-                f"{name} needs {first}, but the Workshop item its About.xml names for it, {dependency.workshop_id}, is another mod"
+        for where, many, items_for in candidates:
+            for package_id in dependency.package_ids:
+                items = sorted(items_for(package_id))
+                if len(items) == 1:
+                    return items[0], where
+                if items:
+                    raise Failure(
+                        f"{name} needs {dependency.name} ({package_id}), which more than one {many} has: {both(items)}."
+                        " Add the one to test with to the group first, with "
+                        + tool_command(self.proj, "add", "ITEM", "--group", "GROUP")
+                    )
+        if dependency.workshop_id is None:
+            raise Failure(f"{name} needs {dependency.name} ({dependency.package_ids[0]}), which no group tests and isn't installed, and its About.xml names no Workshop item for it: add it first")  # fmt: skip
+        return dependency.workshop_id, "which its About.xml names"
+
+    def installed_items(self):
+        if self.installed is None:
+            self.installed = installed_items(self.place)
+        return self.installed
+
+
+def undo_subscriptions(steam, items):
+    """Unsubscribes from the items a failed command subscribed to, and says what it couldn't undo."""
+    for item in reversed(items):
+        try:
+            steam.unsubscribe(item)
+            say(f"Unsubscribed from Workshop item {item} again, as the command failed.")
+        except Failure as e:
+            say(
+                f"WARNING: couldn't unsubscribe from Workshop item {item}, which this command subscribed to: {e}"
             )
-    planned.append(release.Mod(item, package_id, name))
-    return planned
 
 
 def command_add(args):
@@ -1329,43 +1551,42 @@ def command_add(args):
     tests = proj.tests
     item = item_ids([args.item])[0]
     if not release.NAME.fullmatch(args.group):
-        raise Failure(
-            f"{args.group!r} can't name a group: give letters, digits, '.', '-' or '_' only, starting with a letter or digit"
-        )
+        raise Failure(f"{args.group!r} can't name a group: give letters, digits, '.', '-' or '_' only, starting with a letter or digit")  # fmt: skip
     existing = next((g for g in tests.groups if g.name == args.group), None)
     if existing is not None:
         if args.config:
-            raise Failure(
-                f"group {args.group} is there already, with {', '.join(existing.configs)}: leave out --config"
-            )
+            raise Failure(f"group {args.group} is there already, with {', '.join(existing.configs)}: leave out --config")  # fmt: skip
         configs, group_mods = existing.configs, existing.mods
     else:
         if not args.config:
-            raise Failure(
-                f"group {args.group} is new: give its configurations with --config, from {', '.join(tests.configs)}"
-            )
+            raise Failure(f"group {args.group} is new: give its configurations with --config, from {', '.join(tests.configs)}")  # fmt: skip
         for config in args.config:
             if config not in tests.configs:
-                raise Failure(
-                    f"there's no configuration {config} in tests.configs: give one of {', '.join(tests.configs)}"
-                )
+                raise Failure(f"there's no configuration {config} in tests.configs: give one of {', '.join(tests.configs)}")  # fmt: skip
         configs, group_mods = tuple(args.config), ()
-    with Steam(steam_library(place)) as steam:
-        mods = plan_additions(
-            proj, steam, item, group_mods, configs, short_version(place)
-        )
-    if not mods:
+    if item in {m.workshop_id for m in group_mods}:
         say(f"Workshop item {item} is in group {args.group} already.")
         return 0
-    text, config = add_to_settings(proj, args.group, configs, mods)
-    write_settings(proj, text)
+    game = game_release(place)
+    settings = proj.root / proj.settings_path
+    with Steam(steam_library(place)) as steam:
+        planner = Planner(proj, steam, place, group_mods, configs, game)
+        try:
+            planner.add(item)
+            text, config = add_to_settings(proj, args.group, configs, planner.planned)
+            replace_files([(settings, proj.text, text)])
+        except BaseException:
+            undo_subscriptions(steam, planner.subscribed)
+            raise
+    assert config.tests is not None
     group = next(g for g in config.tests.groups if g.name == args.group)
+    say(f"Group {args.group} in {proj.settings_path}, with {', '.join(group.configs)}, now loads: {', '.join(m.name for m in group.mods)}.")  # fmt: skip
+    for mod in planner.planned:
+        others = sorted({m.workshop_id for g in config.tests.groups for m in g.mods if m.package_id.lower() == mod.package_id.lower()} - {mod.workshop_id})  # fmt: skip
+        if others:
+            say(f"WARNING: Workshop item {', '.join(others)} in another group is {mod.package_id} too: with both subscribed, the game logs an error as it starts.")  # fmt: skip
     say(
-        f"Group {args.group} in {proj.settings_path}, with {', '.join(group.configs)}, now loads: {', '.join(m.name for m in group.mods)}."
-    )
-    say(
-        "Next, run its tests, then record the versions they passed with, as RELEASE.md says: "
-        f"{tool_command(proj, 'record', '--results', '<the run results folder>')}"
+        "Next, run the group's tests, and once they pass, record the versions they passed with, as RELEASE.md says."
     )
     return 0
 
@@ -1382,27 +1603,29 @@ def mentions(proj, terms):
 
 
 def dependents(proj, item, groups, place):
-    """The mods left in these groups whose About.xml says they need the item's mod, with nothing else in its place."""
+    """The mods left in these groups whose About.xml says they need the item's mod, with nothing else in its place, and
+    those whose About.xml can't be read, which could."""
     package_id = next(
         (m.package_id.lower() for g in groups for m in g.mods if m.workshop_id == item),
         None,
     )
-    found = []
-    if package_id is None:
-        return found
+    needs, unknown, game = [], [], None
     for g in groups:
         others = [m for m in g.mods if m.workshop_id != item]
         present = {m.package_id.lower() for m in (*proj.tests.base_mods, *others)}
         for mod in others:
-            root = about(place.workshop / mod.workshop_id)
-            for dependency in (
-                dependencies(root, short_version(place)) if root is not None else ()
-            ):
+            folder = place.workshop / mod.workshop_id
+            root = about(folder)
+            if root is None:
+                unknown.append(f"{mod.name} in group {g.name}, whose {folder}/About/About.xml is missing or isn't a mod's")  # fmt: skip
+                continue
+            game = game or game_release(place)
+            for dependency in dependencies(root, game):
                 if package_id in dependency.package_ids and not any(
                     p in present for p in dependency.package_ids
                 ):
-                    found.append(f"{mod.name} in group {g.name}")
-    return found
+                    needs.append(f"{mod.name} in group {g.name}")
+    return needs, unknown
 
 
 def command_remove(args):
@@ -1416,55 +1639,84 @@ def command_remove(args):
         for g in tests.groups
         if item in {m.workshop_id for m in g.mods} and args.group in (None, g.name)
     ]
-    if blocking := dependents(proj, item, groups, place):
+    if not groups:
         raise Failure(
-            f"these need Workshop item {item}: {'; '.join(blocking)}. Take them out first, or the whole group"
+            f"Workshop item {item} isn't in {'group ' + args.group if args.group else 'any group'} in"
+            f" {proj.settings_path}, so nothing changed. To unsubscribe from an item no group loads:"
+            f" {tool_command(proj, 'unsubscribe', item)}"
         )
-    config = proj.config
+    needs, unknown = dependents(proj, item, groups, place)
+    if needs:
+        raise Failure(
+            f"these need Workshop item {item}: {'; '.join(needs)}. Take them out first, or the whole group"
+        )
+    if unknown:
+        raise Failure(
+            f"can't tell whether these need Workshop item {item}: {'; '.join(unknown)}. Nothing changed"
+        )
     package_id = next(
-        (m.package_id for g in tests.groups for m in g.mods if m.workshop_id == item),
-        None,
+        m.package_id for g in groups for m in g.mods if m.workshop_id == item
     )
-    if groups:
-        text, config, left, removed = remove_from_settings(proj, item, args.group)
-        write_settings(proj, text)
-        for name in left:
-            say(
-                f"Took Workshop item {item} out of group {name} in {proj.settings_path}."
-            )
-        for name in removed:
-            say(
-                f"Removed group {name} from {proj.settings_path}, as it loaded no other mod."
-            )
-    else:
-        say(
-            f"Workshop item {item} isn't in {'group ' + args.group if args.group else 'any group'} in {proj.settings_path}."
-        )
+    text, config, left, removed = remove_from_settings(proj, item, args.group)
     assert config.tests is not None
-    still = {m.workshop_id for m in config.tests.base_mods} | {
-        m.workshop_id for g in config.tests.groups for m in g.mods
-    }
-    if item in still:
-        say(
-            f"Another group still loads it, so it stays subscribed and in {proj.tests.tested_mods or 'the tested list'}."
-        )
-        return 0
-    if proj.tests.tested_mods:
-        rows = read_rows(proj.tested_path, MOD_HEADER)
-        if rows is not None:
-            kept = [row for row in rows if row[1] != f"workshop {item}"]
+    still = {m.workshop_id for m in config.tests.base_mods} | {m.workshop_id for g in config.tests.groups for m in g.mods}  # fmt: skip
+    changes = [(proj.root / proj.settings_path, proj.text, text)]
+    untested = False
+    if item not in still and tests.tested_mods:
+        old = read_text(proj.tested_path)
+        if old is not None:
+            rows = parse_rows(old, MOD_HEADER, proj.tested_path)
+            kept = [tuple(row) for row in rows if row[1] != f"workshop {item}"]
             if len(kept) != len(rows):
-                write_tested(proj, [tuple(row) for row in kept])
-                say(f"Took its line out of {proj.tests.tested_mods}.")
-    if args.keep_subscribed:
-        say("It stays subscribed, as --keep-subscribed asks.")
+                changes.append((proj.tested_path, old, tested_text(kept)))
+                untested = True
+    unsubscribed = None
+    if item in still or args.keep_subscribed:
+        replace_files(changes)
     else:
         with Steam(steam_library(place)) as steam:
-            done = steam.unsubscribe(item)
+            # Steam's state changes only once the files are known to be as read, and is put back if they can't be written.
+            check_unchanged(changes)
+            unsubscribed = steam.unsubscribe(item)
+            try:
+                replace_files(changes)
+            except BaseException:
+                if unsubscribed:
+                    try:
+                        steam.subscribe(item)
+                        say(
+                            f"Subscribed to Workshop item {item} again, as the command failed."
+                        )
+                    except Failure as e:
+                        say(
+                            f"WARNING: couldn't subscribe to Workshop item {item} again: {e}"
+                        )
+                raise
+    for name in left:
+        say(f"Took Workshop item {item} out of group {name} in {proj.settings_path}.")
+    for name in removed:
         say(
-            f"{'Unsubscribed from' if done else 'It was not subscribed to'} Workshop item {item}."
+            f"Removed group {name} from {proj.settings_path}, as it loaded no other mod."
         )
-    if found := mentions(proj, [item, *([package_id] if package_id else [])]):
+    if item in still:
+        by = (
+            "tests.base_mods"
+            if item in {m.workshop_id for m in tests.base_mods}
+            else "Another group"
+        )
+        say(
+            f"{by} still loads it, so it stays subscribed and in {tests.tested_mods or 'the tested list'}."
+        )
+        return 0
+    if untested:
+        say(f"Took its line out of {tests.tested_mods}.")
+    if unsubscribed is None:
+        say("It stays subscribed, as --keep-subscribed asks.")
+    else:
+        say(
+            f"{'Unsubscribed from' if unsubscribed else 'It was not subscribed to'} Workshop item {item}."
+        )
+    if found := mentions(proj, [item, package_id]):
         say("The repository still names it here, to review by hand:")
         for line in found:
             say(f"  {line}")
@@ -1484,6 +1736,11 @@ def main(argv=None):
             action="append",
             metavar="DIR",
             help="list the mod in DIR; give it again for more",
+        )
+        command.add_argument(
+            "--groups",
+            action="store_true",
+            help="with --mod, list the base mods and every group's mods too",
         )
     commands.choices["list"].add_argument(
         "--out", required=True, help="the file to write the list in"

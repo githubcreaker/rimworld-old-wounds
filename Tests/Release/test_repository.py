@@ -9,11 +9,13 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release
+import workshop
 
 ROOT = release.repository_root()
 RUN_SH = ROOT / "Tests/InGame/run.sh"
@@ -142,9 +144,6 @@ class Runner(unittest.TestCase):
         )
 
     def test_a_mod_changed_during_the_run_is_marked_for_workshop_py(self):
-        sys.path.insert(0, str(Path(__file__).resolve().parent))
-        import workshop
-
         with tempfile.TemporaryDirectory() as results:
             listed = Path(results) / "mods.tsv"
             listed.write_text(
@@ -181,6 +180,40 @@ class Runner(unittest.TestCase):
         text = RUN_SH.read_text()
         self.assertIn("Tests/InGame/tested-mods.tsv", text)
         self.assertIn('"$ROOT/Tests/Release/workshop.py"', text)
+
+
+class Workshop(unittest.TestCase):
+    """workshop.py on this repository's own settings and list of the versions tested."""
+
+    def test_the_committed_list_is_in_order(self):
+        proj = workshop.project()
+        rows = workshop.read_rows(proj.tested_path, workshop.MOD_HEADER)
+        assert rows is not None
+        self.assertEqual(rows[0][0], workshop.GAME_ID)
+        self.assertEqual(rows, sorted(rows, key=workshop.order_key))
+        self.assertTrue(
+            all(row[1] and row[5] for row in rows),
+            "every line has a source and a SHA-256",
+        )
+
+    def test_it_can_edit_the_settings(self):
+        """Taking each mod out of each group, and adding a group, change only that in release.toml."""
+        proj = workshop.project()
+        tested = tomllib.loads(proj.text)
+        for group in proj.tests.groups:
+            for mod in group.mods:
+                with self.subTest(group=group.name, item=mod.workshop_id):
+                    _, config, _, _ = workshop.remove_from_settings(
+                        proj, mod.workshop_id, group.name
+                    )
+                    assert config.tests is not None
+                    self.assertNotIn(mod.workshop_id, {m.workshop_id for g in config.tests.groups if g.name == group.name for m in g.mods})  # fmt: skip
+        text, _ = workshop.add_to_settings(
+            proj, "zz-new", ("core",), [release.Mod("1", "a.b", "c")]
+        )
+        self.assertEqual(
+            tomllib.loads(text)["tests"]["groups"][:-1], tested["tests"]["groups"]
+        )
 
 
 if __name__ == "__main__":

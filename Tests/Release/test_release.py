@@ -1498,6 +1498,35 @@ class Outcomes(unittest.TestCase):
             ["character-editor: all main PASSED, but without Character Editor, void.CharacterEditor, among the mods loaded"],
         )  # fmt: skip
 
+    def test_base_mods(self):
+        """Every launch with the mod loads the base mods, and a check that needs one runs there."""
+        tests = config(
+            CONFIG.replace('runner = ["bash"', 'without_mod = ["load"]\nbase_mods = [{ workshop_id = "2009463077", package_id = "brrainz.harmony", name = "Harmony" }]\nrunner = ["bash"')
+            .replace("[tests.skips]", '[tests.skips]\n"the Harmony checks" = { mods = ["brrainz.harmony"] }')
+        ).tests  # fmt: skip
+        pairs = self.baseline()
+        pairs[1] = ("core", "load", "PASSED", "the Harmony checks")
+        self.write(pairs)
+        text = (self.results / "outcomes.tsv").read_text()
+        lines = [
+            line.replace(",brrainz.harmony", "").replace(",someone.example", "") if "\tload\t" in line else line
+            for line in text.splitlines()
+        ]  # fmt: skip
+        (self.results / "outcomes.tsv").write_text("\n".join(lines) + "\n")
+        self.assertEqual(self.problems(tests=tests)[2], [])
+        self.edit("all\tmain\tPASSED\t12\t0\tludeon.rimworld,ludeon.rimworld.royalty,ludeon.rimworld.biotech,brrainz.harmony,", "all\tmain\tPASSED\t12\t0\tludeon.rimworld,ludeon.rimworld.royalty,ludeon.rimworld.biotech,")  # fmt: skip
+        self.set("core", "main", "skipped", "the Harmony checks")
+        self.assertEqual(
+            self.problems(tests=tests)[2],
+            [
+                "baseline: core main skipped 'the Harmony checks', which should have run",
+                (
+                    "baseline: all main PASSED, but without Harmony, brrainz.harmony, among the mods loaded, which"
+                    " tests.base_mods has every launch with the mod load"
+                ),
+            ],
+        )
+
     def test_a_scenario_without_the_mod(self):
         tests = config(CONFIG.replace('runner = ["bash"', 'without_mod = ["load"]\nrunner = ["bash"')).tests  # fmt: skip
         self.write(self.baseline())
