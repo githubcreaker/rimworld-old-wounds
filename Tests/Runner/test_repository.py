@@ -1,0 +1,226 @@
+"""Old Wounds' release settings and launch plans. No game or Steam installation needed."""
+
+import csv
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+TESTS = Path(__file__).resolve().parents[1]
+ROOT = TESTS.parent
+GAME = TESTS / "InGame"
+CONFIG = tomllib.loads((TESTS / "Release/release.toml").read_text(encoding="utf-8"))
+PROFILE = tomllib.loads((GAME / "runner.toml").read_text(encoding="utf-8"))
+TEST = CONFIG["tests"]
+EXPANSIONS = ["Royalty", "Ideology", "Biotech", "Anomaly", "Odyssey"]
+HARMONY = "brrainz.harmony"
+MOD = "githubcreaker.OldWounds"
+PLAIN = "owtest.plain"
+HARNESS = "owtest.harness"
+
+
+def tools(*args):
+    # Use the same verified revision as a real run, even without a sibling checkout.
+    done = subprocess.run(
+        [sys.executable, "-I", "Tests/run.py", *args],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        env={
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("OW_TEST", "OW_PERF_"))
+        },
+        timeout=180,
+        check=False,
+    )
+    if done.returncode:
+        raise AssertionError(done.stdout + done.stderr)
+    return done.stdout
+
+
+def plan(*args):
+    launches = []
+    for line in tools("game", "--plan", *args).splitlines():
+        if " -> " not in line:
+            continue
+        launch, _, mods = line.split(" | ")
+        config, scenario, _, harness = launch.split()
+        if scenario != harness:
+            raise AssertionError(f"Unexpected scenario alias: {line}")
+        launches.append((config, scenario, mods.split(", ")))
+    return launches
+
+
+class Settings(unittest.TestCase):
+    def test_release_toml_names_what_is_here(self):
+        mod = CONFIG["mod"]
+        for path in mod["files"]:
+            self.assertTrue((ROOT / mod["folder"] / path).is_file(), path)
+        for path in mod["copies"].values():
+            self.assertTrue((ROOT / path).is_file(), path)
+        self.assertTrue((ROOT / CONFIG["build"]["project"]).is_file())
+        self.assertEqual(TEST["runner"], ["{python}", "-I", "{common}/run.py", "game"])
+        self.assertEqual(PROFILE["hooks"], "hooks.py")
+        self.assertEqual(PROFILE["prefix"], "OW")
+        self.assertEqual(PROFILE["dll_field"], "oldwounds")
+        self.assertTrue(PROFILE["ignore_workshop_duplicates"])
+        self.assertTrue(PROFILE.get("check_mod_order", True))
+
+    def test_every_skip_the_harness_can_log_is_listed(self):
+        logged = set()
+        for code in GAME.glob("*/*.cs"):
+            logged.update(
+                re.findall(r'"SKIP ([^:"]+):', code.read_text(encoding="utf-8"))
+            )
+        # The settings page is skipped only in a headless game. Releases draw it.
+        self.assertEqual(logged, set(TEST["skips"]) | {"the settings page"})
+
+    def test_seven_configurations_and_four_scenarios(self):
+        self.assertEqual(
+            TEST["configs"],
+            {"core": [], "all": EXPANSIONS, **{name: [name] for name in EXPANSIONS}},
+        )
+        self.assertEqual(TEST["scenarios"], ["main", "load", "remove", "reinstall"])
+        self.assertEqual(TEST["without_mod"], ["remove"])
+        self.assertEqual(TEST["runner_mods"], [HARNESS, PLAIN])
+        self.assertEqual(
+            PROFILE["local"], {"OWTest_Harness": "Harness", "OWTest_Plain": "Plain"}
+        )
+        for folder, pid in [("Harness", HARNESS), ("Plain", PLAIN)]:
+            self.assertEqual(
+                ET.parse(GAME / folder / "About/About.xml")
+                .findtext("packageId", "")
+                .lower(),
+                pid,
+            )
+        self.assertEqual(
+            TEST["groups"][0],
+            {"name": "baseline", "configs": ["core", "all", *EXPANSIONS]},
+        )
+
+    def test_only_main_starts_a_new_colony(self):
+        self.assertFalse(PROFILE["defaults"]["quick"])
+        self.assertEqual(PROFILE["scenario"]["main"], {"quick": True})
+        for child, parent in [
+            ("load", "main"),
+            ("remove", "main"),
+            ("reinstall", "remove"),
+        ]:
+            sc = PROFILE["scenario"][child]
+            self.assertEqual(sc["parent"], parent)
+            self.assertFalse(sc.get("quick"))
+
+    def test_coverage_lists_are_embedded_in_the_harness(self):
+        project = ET.parse(GAME / "Harness/OWTestHarness.csproj")
+        resources = {
+            node.get("LogicalName"): node.get("Include")
+            for node in project.iter("EmbeddedResource")
+        }
+        for name in ("coverage.tsv", "coverage-mods.tsv"):
+            self.assertEqual(resources[name], name)
+            self.assertTrue((GAME / "Harness" / name).is_file())
+
+
+class Workshop(unittest.TestCase):
+    def test_the_committed_list_is_in_order(self):
+        self.assertEqual(TEST["tested_mods"], "Tests/InGame/tested-mods.tsv")
+        self.assertEqual(
+            TEST["base_mods"],
+            [{"workshop_id": "2009463077", "package_id": HARMONY, "name": "Harmony"}],
+        )
+        with (ROOT / TEST["tested_mods"]).open(encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f, delimiter="\t"))
+        self.assertEqual(rows[0]["package_id"], "ludeon.rimworld")
+        self.assertEqual(rows[0]["source"], "steam 294100")
+        packages = [(r["package_id"].lower(), r["source"]) for r in rows[1:]]
+        self.assertEqual(packages, sorted(packages))
+        for row in rows:
+            self.assertRegex(row["sha256"], r"^[0-9a-f]{64}$")
+            self.assertTrue(row["source"])
+        for group in [*TEST["groups"], {"mods": TEST["base_mods"]}]:
+            for item in group.get("mods", []):
+                self.assertIn(
+                    (item["package_id"].lower(), "workshop " + item["workshop_id"]),
+                    packages,
+                )
+
+    def test_it_can_edit_the_settings(self):
+        # validate adds a probe group and tries every real group removal in memory.
+        count = sum(len(g["configs"]) for g in TEST["groups"]) * len(TEST["scenarios"])
+        self.assertIn(f"{count} launches", tools("validate"))
+
+
+class Runner(unittest.TestCase):
+    def test_baseline_removes_harmony_with_old_wounds(self):
+        expected = []
+        for name in ("core", "all", *EXPANSIONS):
+            for scenario in ("main", "load", "remove", "reinstall"):
+                mods = [PLAIN] if scenario == "remove" else [HARMONY, MOD, HARNESS]
+                expected.append((name, scenario, mods))
+        self.assertEqual(plan(), expected)
+
+    def test_reinstall_keeps_harmony_and_extras_for_the_plain_loader(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            flags = []
+            for name in ("example.first", "example.second"):
+                folder = Path(tmp) / name
+                (folder / "About").mkdir(parents=True)
+                (folder / "About/About.xml").write_text(
+                    f"<ModMetaData><packageId>{name}</packageId></ModMetaData>",
+                    encoding="utf-8",
+                )
+                flags.extend(["--with-mod", str(folder)])
+            launches = plan("--config", "Biotech", *flags, "reinstall")
+        common = [HARMONY, "example.first", "example.second"]
+        self.assertEqual(
+            launches,
+            [
+                ("Biotech", "main", [*common, MOD, HARNESS]),
+                ("Biotech", "remove", [*common, PLAIN]),
+                ("Biotech", "reinstall", [*common, MOD, HARNESS]),
+            ],
+        )
+
+    def test_grouped_preview_is_one_core_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(
+                plan("--preview", tmp, "--grouped", "--mouse", "720,274"),
+                [("core", "preview", [HARMONY, MOD, HARNESS])],
+            )
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+    def test_benchmark_alternates_sides_and_probes_with_old_wounds(self):
+        names = [
+            "setup",
+            "on-1",
+            "off-1",
+            "off-2",
+            "on-2",
+            "load-on-1",
+            "load-off-1",
+            "load-off-2",
+            "load-on-2",
+            "probe",
+            "load-probe",
+        ]
+        expected = []
+        for name in names:
+            on = name not in ("setup", "off-1", "off-2", "load-off-1", "load-off-2")
+            expected.append(
+                (
+                    "core",
+                    "perf-" + name,
+                    [HARMONY, MOD, PLAIN] if on else [HARMONY, PLAIN],
+                )
+            )
+        self.assertEqual(plan("--perf", "2"), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

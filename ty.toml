@@ -3,4 +3,6 @@
 [analysis]
 # Tests/InGame/compose_preview.py imports Pillow, which `uv run` installs from
 # the script's own header, so ty can't find it in any environment here.
-allowed-unresolved-imports = ["PIL"]
+# The pinned game runner supplies plan from its temporary checkout. For
+# the full hook check with a local checkout, see Tests/InGame/README.md.
+allowed-unresolved-imports = ["PIL", "plan"]

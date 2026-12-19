@@ -1,5 +1,4 @@
-# Old Wounds' release settings, which release.py reads from the commit it checks.
-# RELEASE.md here describes each one; README.md here, how Old Wounds is released.
+# Old Wounds' release settings. See README.md in this folder for the release procedure.
 
 [mod]
 folder = "Old Wounds"
@@ -66,25 +65,25 @@ key_prefix = "OldWounds."
 code = ["Source"]
 
 [tests]
-runner = ["bash", "Tests/InGame/run.sh"]
+runner = ["{python}", "-I", "{common}/run.py", "game"]
 # main wounds test pawns and saves the colony; load loads it with the mod;
 # remove loads it without the mod and saves it again; reinstall loads that with
 # the mod.
 scenarios = ["main", "load", "remove", "reinstall"]
 without_mod = ["remove"]
-# The mods run.sh adds itself: the harness that runs the checks in the game,
+# The mods the game runner adds: the harness that runs the checks in the game,
 # and the one that only saves a colony, in the run without Old Wounds.
 runner_mods = ["owtest.harness", "owtest.plain"]
 # The Workshop items every launch loads besides a group's: Harmony, which Old
-# Wounds needs. run.sh loads it from the Workshop's folder, or from HARMONY_DIR.
+# Wounds needs. The runner loads it from the Workshop's folder, or from HARMONY_DIR.
 base_mods = [
     { workshop_id = "2009463077", package_id = "brrainz.harmony", name = "Harmony" },
 ]
 # The versions of the game and the mods the tests last passed with, which
-# workshop.py keeps: run.sh --record-mods records a run that passed there.
+# the shared Workshop tool keeps. Use game --record-mods to update them after a passing run.
 tested_mods = "Tests/InGame/tested-mods.tsv"
 
-# Each configuration run.sh takes, with the expansions it loads.
+# Each configuration the game runner takes, with the expansions it loads.
 [tests.configs]
 core = []
 all = ["Royalty", "Ideology", "Biotech", "Anomaly", "Odyssey"]

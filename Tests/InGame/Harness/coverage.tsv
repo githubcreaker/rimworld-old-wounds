@@ -11,7 +11,7 @@
 #   sentence                 another condition: it shows the game's sentence where an addition gave it one.
 #   nothing                  another condition that can be hidden: no sentence, as it may have been hidden when written.
 #
-# To review it after a game update, compare the reports run.sh keeps, results/<config>-coverage.tsv, with this list.
+# To review it after a game update, compare the reports the runner keeps, results/<config>-coverage.tsv, with this list.
 ludeon.rimworld	AcidBurn	Verse.Hediff_Injury	recorded	wound	-
 ludeon.rimworld	AlcoholAddiction	RimWorld.Hediff_Addiction	sentence	-	-
 ludeon.rimworld	AlcoholHigh	Verse.Hediff_Alcohol	sentence	-	-

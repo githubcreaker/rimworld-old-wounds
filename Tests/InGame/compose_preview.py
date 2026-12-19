@@ -2,7 +2,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["pillow"]
 # ///
-"""Compose the Workshop preview, About/Preview.png, from the screenshot `run.sh --preview DIR --mouse 620,337` saves.
+"""Compose the Workshop preview, About/Preview.png, from the screenshot `python3 -I Tests/run.py game --preview DIR --mouse 620,337` saves.
 
 The title goes on the left, in the given font; on the right, the health tab and the tooltip of the wound the mouse is
 on, lifted off the map onto a dark background, in the style of Less Rebuff's preview.
@@ -75,7 +75,7 @@ def main(shot_path, font_path, out_path):
     shot = Image.open(shot_path).convert("RGB")
     if shot.size != (1920, 1200):
         sys.exit(
-            f"The screenshot is {shot.size[0]} x {shot.size[1]}, not the 1920 x 1200 run.sh --preview makes."
+            f"The screenshot is {shot.size[0]} x {shot.size[1]}, not the 1920 x 1200 python3 -I Tests/run.py game --preview makes."
         )
     image = background()
 

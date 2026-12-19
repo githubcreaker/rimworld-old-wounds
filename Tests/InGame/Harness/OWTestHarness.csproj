@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     The in-game test harness: a small mod (packageId owtest.harness) that does nothing unless RimWorld is started with
-    -owtest=<scenario>. Tests/InGame/run.sh builds it and installs it; see Tests/InGame/README.md. It is never shipped.
+    -owtest=<scenario>. The shared runner builds and stages it. See Tests/InGame/README.md. It is never shipped.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

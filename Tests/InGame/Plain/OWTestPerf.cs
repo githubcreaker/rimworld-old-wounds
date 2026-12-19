@@ -14,7 +14,7 @@ using Verse.AI.Group;
 namespace OWTest
 {
     /// <summary>
-    /// The benchmark (run.sh --perf): one large battle, played with and without Old Wounds, timed and measured.
+    /// The benchmark (game --perf): one large battle, played with and without Old Wounds, timed and measured.
     /// <para>
     /// -owtest=perf-setup, in a quick-test colony without Old Wounds: adds drafted, armed colonists at the map's center
     /// and a large pirate raid with orders to assault, a little way off, and saves that as the battle. -owtest=perf-on-N
@@ -28,14 +28,14 @@ namespace OWTest
     /// </para>
     /// <para>
     /// -owtest=perf-load-on-N and perf-load-off-N load, in a new launch, the colony that a battle run saved after the
-    /// battle, with Old Wounds and its causes, or without either (run.sh picks two runs that played the same battle and
+    /// battle, with Old Wounds and its causes, or without either (the runner picks two runs that played the same battle and
     /// passes the save's name in -owperfsave). Each logs one LOAD line: the time from the game's start to its main menu,
     /// the time the save took to load, the heap after it, and then the tooltip of every wound a player could look at,
     /// fetched once and then over and over for a second, for its time, allocations and the memory it leaves held.
     /// -owtest=perf-load-probe does the same with Old Wounds' patch methods timed from before the load.
     /// </para>
     /// Names nothing from Old Wounds, so the game can run it without the mod; it finds Old Wounds' causes by reflection.
-    /// The sizes come from -owperfcolonists, -owperfraiders and -owperfticks, which run.sh passes on.
+    /// The sizes come from -owperfcolonists, -owperfraiders and -owperfticks, which the runner passes on.
     /// </summary>
     public class OWPerfComponent : GameComponent
     {
@@ -871,7 +871,7 @@ namespace OWTest
             string save = OWPerfComponent.BattleSaveName;
             if (OWPerfComponent.IsLoad(scenario) && !GenCommandLine.TryGetCommandLineArg("owperfsave", out save))
             {
-                Log.Error("[OWTEST] RESULT FAIL checks=0 failed=0 aborted: run.sh found no two battle runs that played the same battle, to load"
+                Log.Error("[OWTEST] RESULT FAIL checks=0 failed=0 aborted: the runner found no two battle runs that played the same battle, to load"
                     + " what they saved");
                 Root.Shutdown();
                 return;

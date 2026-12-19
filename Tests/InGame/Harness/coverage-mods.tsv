@@ -4,7 +4,7 @@
 # fails nothing. The columns and handling are coverage.tsv's; the package is in lower case. A mod with none has one
 # line with "-" in each column but the package.
 #
-# To review it after a mod's update, compare the reports run.sh keeps, results/<config>-coverage.tsv, with this list.
+# To review it after a mod's update, compare the reports the runner keeps, results/<config>-coverage.tsv, with this list.
 
 # Vanilla Expanded Framework, reviewed for its 1.7 folder as of 2026-12-16: its own two injuries.
 oskarpotocki.vanillafactionsexpanded.core	VEF_AcidBurn	Verse.Hediff_Injury	recorded	wound	-

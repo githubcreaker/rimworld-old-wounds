@@ -1,21 +1,21 @@
 # In-game tests
 
-These tests run the mod in RimWorld 1.7 itself, in seven expansion configurations: no expansion (`core`), all five (`all`), and each alone (`Royalty`, `Ideology`, `Biotech`, `Anomaly`, `Odyssey`), as [DESIGN.md](../../DESIGN.md#6-testing) sets out. In each configuration the game starts four times, once per scenario. A small test mod, the harness (`Harness/`, `packageId` `owtest.harness`), runs the checks, logs each to the game's log, and quits the game. A second, the loader (`Plain/`, `packageId` `owtest.plain`), names nothing from Old Wounds, so the game can run it without the mod. `run.sh` does the setup, runs each scenario and reads the results.
+These tests run the mod in RimWorld 1.7 itself, in seven expansion configurations: no expansion (`core`), all five (`all`), and each alone (`Royalty`, `Ideology`, `Biotech`, `Anomaly`, `Odyssey`), as [DESIGN.md](../../DESIGN.md#6-testing) sets out. In each configuration the game starts four times, once per scenario. A small test mod, the harness (`Harness/`, `packageId` `owtest.harness`), runs the checks, logs each to the game's log, and quits the game. A second, the loader (`Plain/`, `packageId` `owtest.plain`), names nothing from Old Wounds, so the game can run it without the mod. The [shared runner](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/InGame/README.md) reads [runner.toml](runner.toml) and [release.toml](../Release/release.toml). Old Wounds keeps its screenshot, benchmark and coverage handling in [hooks.py](hooks.py) and [report.sh](report.sh).
 
 ## Running them
 
-Requirements: macOS, RimWorld 1.7.5031 or later from Steam in its default place (or set `RIMWORLD_DIR`), Harmony from the Steam Workshop (or set `HARMONY_DIR` to its folder), the .NET 10 SDK or a later one, `timeout`, which recent macOS has, and Python 3.11 or later as `python3`, for [`Tests/Release/workshop.py`](../Release/workshop.py). RimWorld must not be running.
+Use macOS, RimWorld 1.7.5031 or later from Steam, the .NET 10 SDK or newer, Git and Python 3.11 or newer. Install Harmony from the Steam Workshop or set `HARMONY_DIR` to its folder. Set `RIMWORLD_DIR` if the game is outside its default location. The [launcher](../../README.md#shared-development-tools) verifies the pinned shared tools. Close RimWorld before launching tests.
 
-From the repository root:
+From the repository root, preview the launches with `python3 -I Tests/run.py game --plan`. Use the next command for all seven configurations.
 
 ```bash
-Tests/InGame/run.sh
+python3 -I Tests/run.py game
 ```
 
-Each launch takes 8 to 25 seconds, so all seven configurations take about six minutes. To run some only, name them:
+To run only selected configurations, name them on the command line. You can also name a scenario such as `reinstall`. The runner schedules its prerequisites (`main` and `remove`) in order, so each save exists before the next launch tries to load it.
 
 ```bash
-Tests/InGame/run.sh --config core --config Anomaly
+python3 -I Tests/run.py game --config core --config Anomaly
 ```
 
 By default the game draws offscreen, with no window: it never comes to the front, so typing or clicking elsewhere while the tests run can't reach it, and every check runs, the settings page's and its screenshots included. This uses a setting of the game's engine, Waylith, `WAYLITH_BACKEND=offscreen`, which RimWorld doesn't document and a game update could change; only macOS has been tried. To watch the game in a window, add `--window`: the window comes to the front at each launch. With `--headless` the game draws nothing: the tooltips are read as text, so every check runs but the settings page's, which `main` skips, saying so, and no screenshot is taken. Give one of `--window` and `--headless`, not both.
@@ -25,62 +25,62 @@ To save screenshots of the settings page, give a folder: `--shots DIR`. Each con
 To check Old Wounds with another mod, give that mod's folder: `--with-mod DIR`, again for each one. It is copied into `Mods` for the run, without its `PublishedFileId.txt` and with its symbolic links followed, and loads in every scenario, after Harmony and before Old Wounds; `remove` then loads Harmony too, as the colony `main` saved holds the mod's own data. `main` has checks of its own for [Quality Colors (Continued)](https://steamcommunity.com/sharedfiles/filedetails/?id=3513846773), `packageId` `DawnsGlow.qualcolor`, and says it skips them when it isn't loaded:
 
 ```bash
-Tests/InGame/run.sh --with-mod "$HOME/Library/Application Support/Steam/steamapps/workshop/content/294100/3513846773"
+python3 -I Tests/run.py game --with-mod "$HOME/Library/Application Support/Steam/steamapps/workshop/content/294100/3513846773"
 ```
 
 It has checks too for weapons of [Vanilla Weapons Expanded](https://steamcommunity.com/sharedfiles/filedetails/?id=1814383360) (`VanillaExpanded.VWE`) and [Vanilla Weapons Expanded - Heavy Weapons](https://steamcommunity.com/sharedfiles/filedetails/?id=2329126791) (`VanillaExpanded.VWEHW`), which need [Vanilla Expanded Framework](https://steamcommunity.com/sharedfiles/filedetails/?id=2023507013): give the framework first, as the mods load in the order given. Not the swarm missile launcher: a colony saved after its missiles hit logs an error from the framework as it loads, with Old Wounds or without, which `load` and `remove` would count.
 
 ```bash
 workshop="$HOME/Library/Application Support/Steam/steamapps/workshop/content/294100"
-Tests/InGame/run.sh --with-mod "$workshop/2023507013" --with-mod "$workshop/1814383360" --with-mod "$workshop/2329126791"
+python3 -I Tests/run.py game --with-mod "$workshop/2023507013" --with-mod "$workshop/1814383360" --with-mod "$workshop/2329126791"
 ```
 
 It has checks too for [Medical System Expansion 2](https://steamcommunity.com/sharedfiles/filedetails/?id=2056706586) (`MSE2.Core`), which keeps the parts under a prosthesis, so that a bionic arm comes with a bionic hand that can be wounded and lost on its own:
 
 ```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/2056706586"
+python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/2056706586"
 ```
 
 And for [Character Editor](https://steamcommunity.com/sharedfiles/filedetails/?id=1874644848) (`void.charactereditor`), which saves pawns as presets, to clone one or load it in another game, with none of Old Wounds' records:
 
 ```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/1874644848"
+python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/1874644848"
 ```
 
 And for [EBSG Framework](https://steamcommunity.com/sharedfiles/filedetails/?id=3112549163) (`EBSG.Framework`), which gene mods build on: its Workshop page lists conditions that damage or take off chosen body parts, and it adds the stat "outgoing damage factor", a multiplier on the damage a pawn deals. No mod the tests load uses it, so `main` makes such conditions itself:
 
 ```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/3112549163"
+python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/3112549163"
 ```
 
 And for [Character Development](https://steamcommunity.com/sharedfiles/filedetails/?id=3770112044) (`ferny.characterdevelopment`), which gives pawns wants and rewards each one fulfilled, among others with an immune system boost or the quirk of walking fast, each a condition of its own. It has only a 1.6 folder, which the game loads on 1.7:
 
 ```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/3770112044"
+python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/3770112044"
 ```
 
 And for [Vanilla Psycasts Expanded](https://steamcommunity.com/sharedfiles/filedetails/?id=2842502659) (`VanillaExpanded.VPsycastsE`), whose psycasts burn, zap with ball lightning, grow lost limbs back in a coma and bring the dead back. It needs Royalty and Vanilla Expanded Framework, given first:
 
 ```bash
-Tests/InGame/run.sh --config Royalty --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/2842502659"
+python3 -I Tests/run.py game --config Royalty --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/2842502659"
 ```
 
 And for [Alpha Animals](https://steamcommunity.com/sharedfiles/filedetails/?id=1541721856) (`sarg.alphaanimals`), which adds many animals, with bodies and attacks of their own. It needs Vanilla Expanded Framework, given first:
 
 ```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/1541721856"
+python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/1541721856"
 ```
 
 And for the two together, with which Alpha Animals adds a psycast and a summoned animal of its own:
 
 ```bash
-Tests/InGame/run.sh --config Royalty --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/2842502659" --with-mod "$workshop/1541721856"
+python3 -I Tests/run.py game --config Royalty --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/2842502659" --with-mod "$workshop/1541721856"
 ```
 
 And for Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) (`Tixiv.WhoShotMyLegOff`), which shows the game's cause line on every wound the battle log wrote one for, with how long ago. It lists support up to 1.6, and the game loads it on 1.7 all the same:
 
 ```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/3491552121"
+python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/3491552121"
 ```
 
 Its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621), by another maker, keeps its package ID, and has the same checks, given with `--with-mod` in place of the original. It passed them in all seven configurations on 2026-12-17, with the same results as the original. The release groups run only the original, as the port makes the game log an error whenever both are subscribed.
@@ -88,53 +88,55 @@ Its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621
 And for [Expanded Prosthetics and Organ Engineering - Forked](https://steamcommunity.com/sharedfiles/filedetails/?id=1949064302) (`vat.epoeforked`), which adds prostheses, organs and synthetic tissue that mends scars, and supports Elite Bionics Framework, which the tests load with it. It has no 1.7 folder, and the game loads its 1.6 one on 1.7:
 
 ```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/1665403571" --with-mod "$workshop/1949064302"
+python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/1665403571" --with-mod "$workshop/1949064302"
 ```
 
 And for [Vanilla Outposts Expanded](https://steamcommunity.com/sharedfiles/filedetails/?id=2688941031) (`vanillaexpanded.outposts`), whose outposts, on Vanilla Expanded Framework, keep a colony's pawns away from its map, where the game places them on no tile. Give the framework first:
 
 ```bash
-Tests/InGame/run.sh --config core --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/2688941031"
+python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/2688941031"
 ```
 
 [Elite Bionics Framework](https://steamcommunity.com/sharedfiles/filedetails/?id=1665403571) (`V1024.EBFramework`) gives each body part its own maximum health, and logs an error for any mod that asks a part's def for the maximum, which a run counts. The tests have no checks of their own for it: run `core` with it and Medical System Expansion 2, whose bionic parts it gives more health. A run with it passes only if nothing the tests do asks for that maximum:
 
 ```bash
-Tests/InGame/run.sh --config core --with-mod "$workshop/1665403571" --with-mod "$workshop/2056706586"
+python3 -I Tests/run.py game --config core --with-mod "$workshop/1665403571" --with-mod "$workshop/2056706586"
 ```
 
 [Compact Hediffs](https://steamcommunity.com/sharedfiles/filedetails/?id=2031734067) (`PeteTimesSix.CompactHediffs`), with [Compact Hediffs 1.7 fix](https://steamcommunity.com/sharedfiles/filedetails/?id=3829731117) (`RobTRG.CompactHediffFix`), redraws the health tab's list of conditions, so the tests have no checks of their own for it: run `core` with both, then stage the preview scene with them (below), where the missing leg's row is at `720,346`, and look at the tooltips: the wound's, with Old Wounds' cause block, should be under Compact Hediffs' own tooltip for the part. With `--grouped`, the head's three cut scars are one row, at `720,274`: each of the three tooltips under the part's should have its own cause.
 
 ```bash
-Tests/InGame/run.sh --config core --with-mod "$workshop/2031734067" --with-mod "$workshop/3829731117"
-Tests/InGame/run.sh --preview DIR --mouse 720,346 --with-mod "$workshop/2031734067" --with-mod "$workshop/3829731117"
-Tests/InGame/run.sh --preview DIR --mouse 720,274 --grouped --with-mod "$workshop/2031734067" --with-mod "$workshop/3829731117"
+python3 -I Tests/run.py game --config core --with-mod "$workshop/2031734067" --with-mod "$workshop/3829731117"
+python3 -I Tests/run.py game --preview DIR --mouse 720,346 --with-mod "$workshop/2031734067" --with-mod "$workshop/3829731117"
+python3 -I Tests/run.py game --preview DIR --mouse 720,274 --grouped --with-mod "$workshop/2031734067" --with-mod "$workshop/3829731117"
 ```
 
 [Nice Health Tab](https://steamcommunity.com/sharedfiles/filedetails/?id=3328729902) (`Andromeda.NiceHealthTab`) draws the health tab its own way, with a figure of the pawn beside the list, and can draw its older design or the game's own tab instead, so the tests have no checks of their own for it either: run `core` with it, then stage the preview scene with `--grouped` in each of the three and hover the head's scars, in the list and on the figure. To pick a design, `--mod-config FILE` puts a settings file in the game's `Config` folder before each launch, named as the game names that mod's file, `Mod_OWTest_Extra<N>_<class>.xml`, where `N` is the mod's place among the `--with-mod` ones, from 1, and `<class>` its `Mod` class's name. `ModConfigs/` has Nice Health Tab's for its older design and the game's own tab, for it as the first `--with-mod`. In its own design the scars' row is at `900,238` and the figure's head at `515,250`; in its older design, the row at `730,460` and the head at `510,300`; in the game's own tab, which it draws wider, the row at `820,271`.
 
 ```bash
 nht="$workshop/3328729902"
-Tests/InGame/run.sh --config core --with-mod "$nht"
-Tests/InGame/run.sh --preview DIR --mouse 900,238 --grouped --with-mod "$nht"
-Tests/InGame/run.sh --preview DIR --mouse 730,460 --grouped --with-mod "$nht" --mod-config Tests/InGame/ModConfigs/nice-health-tab-legacy/Mod_OWTest_Extra1_NiceHediffTabMod.xml
-Tests/InGame/run.sh --preview DIR --mouse 820,271 --grouped --with-mod "$nht" --mod-config Tests/InGame/ModConfigs/nice-health-tab-game-tab/Mod_OWTest_Extra1_NiceHediffTabMod.xml
+python3 -I Tests/run.py game --config core --with-mod "$nht"
+python3 -I Tests/run.py game --preview DIR --mouse 900,238 --grouped --with-mod "$nht"
+python3 -I Tests/run.py game --preview DIR --mouse 730,460 --grouped --with-mod "$nht" --mod-config Tests/InGame/ModConfigs/nice-health-tab-legacy/Mod_OWTest_Extra1_NiceHediffTabMod.xml
+python3 -I Tests/run.py game --preview DIR --mouse 820,271 --grouped --with-mod "$nht" --mod-config Tests/InGame/ModConfigs/nice-health-tab-game-tab/Mod_OWTest_Extra1_NiceHediffTabMod.xml
 ```
 
 ### A release's download
 
-`--package DIR --inventory FILE` tests a release's download instead of the mod in the repository. `DIR` is the mod's folder as extracted from the ZIP, and `FILE` the inventory that lists each of its files' SHA-256, size and path. `Tests/Release/release.py qualify` makes both and runs this for you, with `--work DIR` for the work folder: see [Tests/Release/README.md](../Release/README.md). The folder must hold exactly the inventoried files before anything is built. The DLL built from this checkout must be the package's, or the run stops: build the package from the commit you are testing. The folder is copied into `Mods` instead of the repository's, and before each launch, then once more after the last, the copy must still be exactly the package. Neither option goes with `--preview` or `--perf`.
+`--package DIR --inventory FILE` tests a release's download instead of the mod in the repository. `DIR` is the mod's folder as extracted from the ZIP, and `FILE` the inventory that lists each of its files' SHA-256, size and path. `python3 -I Tests/run.py release qualify` makes both and runs this for you, with `--work DIR` for the work folder: see [Tests/Release/README.md](../Release/README.md). The folder must hold exactly the inventoried files before anything is built. The DLL built from this checkout must be the package's, or the run stops: build the package from the commit you are testing. The folder is copied into `Mods` instead of the repository's, and before each launch, then once more after the last, the copy must still be exactly the package. Neither option goes with `--preview` or `--perf`.
 
 ### The Workshop preview
 
 The image the game's mod list and the Steam Workshop show, `About/Preview.png`, is made from a scene in the game. `--preview DIR` runs, instead of the tests, a `preview` scenario alone, in `core` unless `--config` names another, on a screen of 1920 x 1200, offscreen unless `--window` is given, with the interface at scale 1.5. It starts a quick-test colony and makes Hana, who lost her left leg to Vex's rifle at New Hope a year and a half before and has older scars higher up. It opens her health tab and saves `DIR/<config>/preview-scene.png`. With `--mouse X,Y`, in that screenshot's pixels from its top left, it then moves the mouse there and, once the tooltip is up, saves `preview-tooltip.png`; `620,337` is on the missing leg's row. It logs each tooltip up at the mouse, and checks that there is one at least, that none is up twice and that none has the cause line twice, which a mod that draws the health tab its own way could get wrong. `--grouped` gives Hana two more cut scars on her head, from Rook's knife and Vex's gladius a quadrum apart, all three with one label, so the health tab lists them in one row, at `650,271`; the leg's time since stays the image's. It is for checking a row of several wounds, not for the image. `compose_preview.py` then puts the title on the left and the health tab with the tooltip on the right, lifted off the map. It needs a TrueType font for the title, which isn't in the repository: the current image uses RimWordFont. It stops if the tab or the tooltip isn't where it expects.
 
 ```bash
-Tests/InGame/run.sh --preview DIR --mouse 620,337
+python3 -I Tests/run.py game --preview DIR --mouse 620,337
 uv run Tests/InGame/compose_preview.py DIR/core/preview-tooltip.png TITLE_FONT.ttf "Old Wounds/About/Preview.png"
 ```
 
 ### The benchmark
+
+Run the benchmark only on explicit request. It is separate from the test suite and never gates a release.
 
 `--perf N` runs, instead of the tests, a large battle with Old Wounds and without, then loads of the colony saved after it and its wounds' tooltips, to measure what the mod costs in time and memory. It runs in `core` unless `--config` names another, with nothing drawn, as with `--headless`, and the loader (`Plain/OWTestPerf.cs`) does the work, so the same code runs both ways:
 
@@ -144,10 +146,10 @@ uv run Tests/InGame/compose_preview.py DIR/core/preview-tooltip.png TITLE_FONT.t
 4. `perf-probe` plays the battle once more with Old Wounds, and `perf-load-probe` loads the colony and fetches the tooltips once more with it, each with Old Wounds' patch methods wrapped in timers, for the time that is Old Wounds' own. They measure what the timers themselves cost too.
 
 ```bash
-Tests/InGame/run.sh --perf 5
+python3 -I Tests/run.py game --perf 5
 ```
 
-`OW_PERF_COLONISTS`, `OW_PERF_RAIDERS` and `OW_PERF_TICKS` change the battle's size. At the end, `run.sh` gives, for the battles and then for the loads and tooltips, a table of the runs, the median and range of each measure both ways, the causes' memory and the probe's timings. Each log also has `HEAP` lines with the size of each of the heap's generations.
+`OW_PERF_COLONISTS`, `OW_PERF_RAIDERS` and `OW_PERF_TICKS` change the battle's size. At the end, [report.sh](report.sh) gives, for the battles and then for the loads and tooltips, a table of the runs, the median and range of each measure both ways, the causes' memory and the probe's timings. Each log also has `HEAP` lines with the size of each of the heap's generations.
 
 Old Wounds draws no random numbers, so with the same seed both ways usually play the same battle, to the last wound. The game itself sometimes plays another, without Old Wounds as well as with it, so the medians count only the runs that played the battle played most often both ways. The table marks the others, with the stretch of ticks where they parted. The quick-test map is new each time, so each `--perf` run has a battle of its own: compare runs within one, not across.
 
@@ -167,13 +169,15 @@ A second run, after Old Wounds began keeping its tooltip lines, with five pairs 
 
 A third run, of one pair and the probe, after the frames for a metalhorror's emergence and for a pawn being downed were added: the battle had 1,160 hediff additions. Old Wounds' own code took 42 ms of the probe run's 10.9 s (0.39%), of which the new frame on the game's check whether a pawn is downed took 1.8 ms over 1,830 calls. The battle has no metalhorror, so the emergence frame never ran.
 
-The script prints every check, then `PASSED` or `FAILED` for each scenario, and at the end a summary. It exits with 1 if any failed, and with 2 if it couldn't run them, as when an option is wrong, a folder is missing, or the test mod didn't start in the run's first launch (see below). A scenario passes only when the game's log is from that launch, the game quit by itself with status 0, the harness logged `RESULT PASS` after at least one check, and the log has no `ERROR`, `FATAL` or `CRITICAL` record after the game logged its command line. One error is left out, with a note: the game's for two mods with one package ID, when both are Steam Workshop items, as when Who shot my leg off? and its 1.7 port are both subscribed. The game then loads neither, and the run its own copy, in Mods. The script also prints main's coverage notes and its count of other mods' conditions, which never fail a run. Each scenario's log is kept in the work folder, by default `$TMPDIR/oldwounds-ingame-tests`, as `results/<configuration>-<scenario>.log`, and main's list of the conditions the game loaded beside it, as `<configuration>-coverage.tsv` (see "Scenarios"). `outcomes.tsv` there has a row for each launch: the configuration, the scenario, the outcome, the number of checks, the number of errors the engine logged before the test mods started, the mods loaded, in order, the checks skipped, by the words before the colon in each `SKIP` line, separated by semicolons, and what failed. A configuration that couldn't run has a row with `*` for its scenario and `NOT RUN` for its outcome. Each test mod also logs where the game loaded Old Wounds' DLL from, which must be the copy in `Mods`, or none in `remove`.
+The runner prints each check, time per launch, screenshots, coverage notes and a summary. A pass requires the log and DLL from this launch, the expected active mods, at least one check, exactly one `RESULT PASS` and a clean game exit. The `remove` launch must load no Old Wounds DLL. Unexpected `ERROR`, `FATAL` and `CRITICAL` records fail the launch. This profile allows the game's duplicate package ID error only for two Workshop copies. Early engine errors block release qualification.
 
-A launch that can't pass is stopped early rather than left to wait out its time. While the game runs, the script reads its log every 2 seconds. If the game's own list of the mods it runs, which it logs as it starts a new game or loads a saved one, lacks one the script asked for, or if the test mod hasn't started within `OW_TEST_START_TIMEOUT` seconds, the script stops the game and the scenario fails, saying why; errors the game logs as it is stopped aren't counted. And until a launch of the run has started the test mod, one that doesn't shows a setup the game can't run the tests with, such as a `Mods` folder the game doesn't read: the script then stops the whole run and exits with 2, as every later launch would fail the same way. The test mod usually starts within 25 seconds.
+The work folder defaults to `$TMPDIR/oldwounds-ingame-tests`. Each scenario keeps `results/<configuration>-<scenario>.log` and `main` also keeps `results/<configuration>-coverage.tsv`. Logs and coverage for other configurations survive later runs. The latest invocation writes `results/outcomes.tsv` with each configuration, scenario, outcome, check count, early errors, loaded mods, skipped checks and problems. A missing configuration is recorded as `NOT RUN`. Qualification also keeps the console output in `tests/<group>/run.txt`.
+
+The runner stops a launch if the game's list lacks a requested mod or the harness misses its startup timeout. If the first launch never reaches its harness, the whole run stops. The game has up to 15 seconds to exit after `RESULT`, within the overall timeout. A changed package copy stops the run immediately. A failed run or one in which no scenario passes returns a nonzero exit code.
 
 ## The versions of the game and the mods
 
-Steam updates the game, and every Workshop mod, whenever a new version comes out, so a run that passes doesn't say by itself which versions it tested. Before anything else, the script lists the game and the mods the run loads besides Old Wounds and its test mods, as installed now: Harmony and each `--with-mod` mod. It compares each with the version last tested, which [`tested-mods.tsv`](tested-mods.tsv) here lists, and prints the list with each one's status. [`Tests/Release/workshop.py`](../Release/workshop.py) makes the list and keeps `tested-mods.tsv`, as [RELEASE.md](../Release/RELEASE.md#workshoppy) describes, with the fields of each line and how a version is told from another: a mod by a SHA-256 of its files, which Same Room Lovin' (Continued) computes the same way, and the game by its Steam build and its `Assembly-CSharp.dll`.
+Steam can update the game or the mods between runs. The runner lists Harmony and any `--with-mod` items and compares the installed versions with [tested-mods.tsv](tested-mods.tsv). The [shared Workshop tool](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md#the-list-of-the-versions-tested) compares file hashes for the mods and checks the Steam build and `Assembly-CSharp.dll` for the game.
 
 These are warnings, which the summary repeats, and never failures: the run goes on with what's installed.
 
@@ -182,26 +186,26 @@ These are warnings, which the summary repeats, and never failures: the run goes 
 - One that isn't installed, which only `--check-mods` can list.
 - One that Steam has a newer version of but hasn't downloaded yet. Steam downloads updates only while the game isn't running.
 - A mod whose copy in `Mods` isn't the version the list gives, as when Steam updates it after the run lists it.
-- A game that changed during the run. The game runs from its own folder, so Steam could update it between two launches; the script checks it again once the launches are done.
+- A game that changed during the run. The game runs from its own folder, so Steam could update it between two launches; the runner checks it again once the launches are done.
 
 A mod whose folder isn't directly in the Workshop's folder, `WORKSHOP_DIR`, as a `--with-mod` mod of your own, is listed but not compared. A link to a Workshop item's folder counts as that item.
 
-The run keeps the list as `mods.tsv` in `results` in the work folder, so the results that `release.py qualify` keeps for each group say what it tested: a line for the game, then one for each mod by package ID, with the status last.
+The run keeps the list as `mods.tsv` in `results` in the work folder, so the results that `python3 -I Tests/run.py release qualify` keeps for each group say what it tested: a line for the game, then one for each mod by package ID, with the status last.
 
 To check without running anything, as after Steam has updated mods:
 
 ```bash
-Tests/InGame/run.sh --check-mods
+python3 -I Tests/run.py game --check-mods
 ```
 
-It lists the game, Harmony and every mod the release groups in [`Tests/Release/release.toml`](../Release/release.toml) load, so that one command shows what Steam has changed for any group, and warns about another subscribed Workshop item with the package ID of one of them, as Who shot my leg off?'s 1.7 port has. It takes Harmony from `HARMONY_DIR` where that is set, and stops if that folder isn't Harmony. With `--with-mod`, it lists the game, Harmony and those mods instead. It changes nothing and takes no lock, so it can run at any time, even during a run. It exits with 0 when each is the version last tested and no package ID is shared, with 1 if not, and with 2 for a wrong option. Without `--with-mod` or `HARMONY_DIR` it is `python3 Tests/Release/workshop.py status`.
+It lists the game, Harmony and every mod the release groups in [`Tests/Release/release.toml`](../Release/release.toml) load, so that one command shows what Steam has changed for any group, and warns about another subscribed Workshop item with the package ID of one of them, as Who shot my leg off?'s 1.7 port has. It takes Harmony from `HARMONY_DIR` where that is set, and stops if that folder isn't Harmony. With `--with-mod`, it lists the game, Harmony and those mods instead. It changes nothing and takes no lock, so it can run at any time, even during a run. It exits with 0 when each is the version last tested and no package ID is shared, with 1 if not, and with 2 for a wrong option. Without `--with-mod` or `HARMONY_DIR` it is `python3 -I Tests/run.py workshop status`.
 
 Once a run has passed, it can record the versions it tested: give it `--record-mods`. That writes the game's line, and the line of each mod from Steam that a launch which passed loaded, into `tested-mods.tsv`, in place of their earlier lines, and prints which lines are new there or at another version. A mod or a game that changed during the run isn't recorded, and its line in `mods.tsv` says so; a run that didn't pass records nothing. The lines of the mods the run didn't load stay, as each release group tests its own mods. So to record the versions for every group, as before a release when the game or Harmony has changed, run each group by hand, with its configurations and its mods in the order its `[[tests.groups]]` entry in `release.toml` gives them, as `qualify` runs it. The `baseline` group is a plain run with all seven configurations, and the `alpha-animals` group, for example:
 
 ```bash
 workshop="$HOME/Library/Application Support/Steam/steamapps/workshop/content/294100"
-Tests/InGame/run.sh --record-mods
-Tests/InGame/run.sh --record-mods --config core --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/1541721856"
+python3 -I Tests/run.py game --record-mods
+python3 -I Tests/run.py game --record-mods --config core --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/1541721856"
 ```
 
 Then commit `tested-mods.tsv`, so that its history shows when the versions tested changed.
@@ -215,15 +219,20 @@ Then commit `tested-mods.tsv`, so that its history shows when the versions teste
 | `remove` | Starts at the main menu without Old Wounds or Harmony (with `--with-mod`, with Harmony and those mods), with the loader, and loads the colony `main` saved. The game loads the causes' nodes without an error (the scenario fails on any). The loader saves the colony again: the new save has none of the causes. |
 | `reinstall` | Starts at the main menu with Old Wounds again and loads the colony `remove` saved. No test wound has a recorded cause. Bob's missing shoulder falls back to "Cause: not recorded" and how long the game has had it, as do Ora's cut from before the mod and her copy's, each for its own time, and Dee's gunshot still shows the game's sentence, once. A new cut on Bob from a new attacker is recorded. |
 
+## Checking the runner hooks
+
+The launcher supplies the shared Python modules when the runner starts. To have `ty` resolve those imports too, use a neighboring checkout of the pinned revision for the type check.
+
+```bash
+ty check --extra-search-path ../rimworld-common/Tests/InGame --extra-search-path ../rimworld-common/Tests/Release Tests .vale/lint.py
+```
+
 ## What it changes, and puts back
 
-- It takes a lock on the install, on the log folder and on the tests' folder for the run (`.owtest-lock`), and stops if another run holds one, or if RimWorld is running.
-- It builds the harness, which builds the mod (`Old Wounds/1.7/Assemblies/OldWounds.dll`) first, and the loader, against the game's DLLs and Harmony's from `HARMONY_DIR`.
-- It copies the mod, the harness, the loader and Harmony into RimWorld's `Mods` folder, `RimWorld.app/Mods` in the install, as `OWTest_OldWounds`, `OWTest_Harness`, `OWTest_Plain` and `OWTest_Harmony`, and removes them afterward. Harmony's copy, like a `--with-mod` one, has no `PublishedFileId.txt`, so the game takes it for a local mod, and every symbolic link in it is followed, so it holds only files of its own: nothing the run does to it reaches the original, as deleting a file through a linked `About` folder would. If any of those names is already in `Mods`, as a folder, a file or a link, even one leading nowhere, the run stops before changing anything; afterward it deletes only the copies it made.
-- Any other mod in `Mods` whose own `packageId` is the mod's, Harmony's or a `--with-mod` mod's, not one that only names them as dependencies, is moved into `parked-mods` in the work folder for the run, after the copies are made, and moved back afterward, a symbolic link as the same link. If one can't go back, the run fails and says where it is. A Workshop copy can stay: the game gives it a `_steam` suffix.
-- `Player.log` and `Player-prev.log` are backed up and put back afterward.
-- With `--record-mods`, after a run that passed, it updates `Tests/InGame/tested-mods.tsv` (see [The versions of the game and the mods](#the-versions-of-the-game-and-the-mods)).
-- The game runs with a throwaway save-data folder (`-savedatafolder`), `savedata` in the work folder, so your saves, mod list, settings and options aren't touched. Its `ModsConfig.xml` lists the configuration's expansions and the scenario's mods, and `Prefs.xml` gives a screen of 1280 x 800, no sound and dev mode. The runner gives the game `WAYLITH_BACKEND=offscreen` unless `--window` or `--headless` is given, and never one set in your shell, and `WAYLITH_FATAL_ERROR_DIALOG=0`, so an engine error that ends the game prints to its output instead of waiting in a dialog that comes to the front, as `-NoCrashDialog` does for a crash. The run deletes and makes it again for each configuration, marked as its own with a `.owtest-savedata` file, and stops, changing nothing, at a `savedata` folder without the mark, as one already in a folder `--work` or `OW_TEST_DIR` names could be.
-- Each test mod logs the mods the game has active as it starts, which must be the list the run gave the game: a launch that loaded less, or more, fails. A configuration whose expansions aren't installed isn't run, and fails the run, as does a run with no configuration: name those that can run with `--config`.
+Keep the game and other test runners closed. The runner locks the install, mods, logs and work folders. It builds the harness and loader, which also builds Old Wounds through the harness's project reference. The release build compares that DLL with the extracted copy.
+
+The runner sets aside installed copies with matching package IDs, then stages Old Wounds, its harness, the loader and Harmony under `RimWorld.app/Mods` in `OWTest_OldWounds`, `OWTest_Harness`, `OWTest_Plain` and `OWTest_Harmony`. Additional mods use `OWTest_Extra1` and up. Each configuration starts with fresh test save data under `savedata` in the work folder. The runner restores the original mods and both player logs when it finishes.
+
+After an interruption, close the game and start a normal game run again. The runner checks for a pending shared session and restores it before continuing. If it reports a conflict, leave the recovery folder in place. See [files and recovery](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/InGame/README.md#files-and-recovery). Planning and version checks skip recovery.
 
 Environment variables: `RIMWORLD_DIR`, `LOG_DIR` and `HARMONY_DIR` for other install places, `WORKSHOP_DIR` for the Steam Workshop's folder of RimWorld's items (by default the one in the Steam library that holds the game, which holds `HARMONY_DIR`'s default too), `OW_TEST_DIR` for the work folder, which `--work DIR` overrides, `OW_TEST_TIMEOUT` (seconds per launch, default 300, or 900 with `--perf`), `OW_TEST_START_TIMEOUT` (seconds for the test mod to start, default 120), and the benchmark's `OW_PERF_*`. Ctrl-C stops the game and the run, and puts everything back.

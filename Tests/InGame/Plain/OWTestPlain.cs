@@ -8,7 +8,7 @@ namespace OWTest
 {
     /// <summary>
     /// For -owtest=remove: in a game without Old Wounds or Harmony, loads the colony that the harness's main scenario
-    /// saved, whose wounds carry Old Wounds' <c>oldWounds</c> nodes, and saves it again under another name. run.sh fails the
+    /// saved, whose wounds carry Old Wounds' <c>oldWounds</c> nodes, and saves it again under another name. The runner fails the
     /// scenario on any error the game logged, so this checks that the game loads those nodes without one. It also checks
     /// that the new save drops them, as DESIGN.md (section 4.4) says. The harness's reinstall scenario then loads that
     /// save with the mod again. Names nothing from Old Wounds or the harness, so the game can run it without them.
@@ -26,13 +26,13 @@ namespace OWTest
         private int failures;
 
         /// <summary>
-        /// The package IDs of the active mods, the game and its expansions included, in lower case: run.sh checks them
+        /// The package IDs of the active mods, the game and its expansions included, in lower case: the runner checks them
         /// against the list it gave the game, so a run that loaded less than it asked for doesn't pass.
         /// </summary>
         internal static string ActiveMods() => string.Join(",", ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId.ToLowerInvariant()));
 
         /// <summary>
-        /// Where the game loaded Old Wounds' DLL from, by the assembly's name, for run.sh to check that it is the test
+        /// Where the game loaded Old Wounds' DLL from, by the assembly's name, for the runner to check that it is the test
         /// copy's: "none" when it isn't loaded, and each path, joined by "|", if more than one copy is.
         /// </summary>
         internal static string OldWoundsDll()
@@ -130,7 +130,7 @@ namespace OWTest
 
         private void Finish(string abortReason)
         {
-            // run.sh counts the errors in the whole log, loading the colony included.
+            // The runner counts the errors in the whole log, loading the colony included.
             bool pass = abortReason == null && failures == 0 && checks > 0;
             Log.Message(P + "RESULT " + (pass ? "PASS" : "FAIL") + " scenario=remove checks=" + checks + " failed=" + failures
                 + (abortReason == null ? "" : " aborted: " + abortReason));

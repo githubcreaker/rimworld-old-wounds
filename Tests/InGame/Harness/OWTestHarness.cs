@@ -124,7 +124,7 @@ namespace OWTest
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
                         Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions() + " mods=" + ActiveMods()
                             + " oldwounds=" + OldWoundsDll());
-                        // Errors from here on are the tests'. run.sh also counts those the game logged as it started.
+                        // Errors from here on are the tests'. The runner also counts those the game logged as it started.
                         errorsBefore = ErrorCount();
                         StartupChecks();
                         switch (scenario)
@@ -307,13 +307,13 @@ namespace OWTest
         }
 
         /// <summary>
-        /// The package IDs of the active mods, the game and its expansions included, in lower case: run.sh checks them
+        /// The package IDs of the active mods, the game and its expansions included, in lower case: the runner checks them
         /// against the list it gave the game, so a run that loaded less than it asked for doesn't pass.
         /// </summary>
         internal static string ActiveMods() => string.Join(",", ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId.ToLowerInvariant()));
 
         /// <summary>
-        /// Where the game loaded Old Wounds' DLL from, by the assembly's name, for run.sh to check that it is the test
+        /// Where the game loaded Old Wounds' DLL from, by the assembly's name, for the runner to check that it is the test
         /// copy's: "none" when it isn't loaded, and each path, joined by "|", if more than one copy is.
         /// </summary>
         internal static string OldWoundsDll()
@@ -427,7 +427,7 @@ namespace OWTest
                 "the rifle's quality reads as the game labels it, with any color a mod gives the label", raw);
             if (ModLister.GetActiveModWithIdentifier(QualityColorsId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Quality Colors checks: run.sh --with-mod <its folder> loads it");
+                Log.Message(P + "SKIP the Quality Colors checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -462,7 +462,7 @@ namespace OWTest
                 string.Join("; ", underShoulder.Select(Describe)));
             if (ModLister.GetActiveModWithIdentifier(MedicalSystemId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Medical System Expansion 2 checks: run.sh --with-mod <its folder> loads it");
+                Log.Message(P + "SKIP the Medical System Expansion 2 checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -470,7 +470,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(CharacterEditorId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Character Editor checks: run.sh --with-mod <its folder> loads it");
+                Log.Message(P + "SKIP the Character Editor checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -478,7 +478,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(EbsgId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the EBSG Framework checks: run.sh --with-mod <its folder> loads it");
+                Log.Message(P + "SKIP the EBSG Framework checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -486,7 +486,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(CharacterDevelopmentId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Character Development checks: run.sh --with-mod <its folder> loads it");
+                Log.Message(P + "SKIP the Character Development checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -494,7 +494,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(PsycastsId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Vanilla Psycasts Expanded checks: run.sh --with-mod <its folder> loads it, with Vanilla Expanded Framework");
+                Log.Message(P + "SKIP the Vanilla Psycasts Expanded checks: python3 -I Tests/run.py game --with-mod <its folder> loads it, with Vanilla Expanded Framework");
             }
             else
             {
@@ -502,7 +502,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(ProstheticsId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Expanded Prosthetics and Organ Engineering checks: run.sh --with-mod <its folder> loads it");
+                Log.Message(P + "SKIP the Expanded Prosthetics and Organ Engineering checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -510,7 +510,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(AlphaAnimalsId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Alpha Animals checks: run.sh --with-mod <its folder> loads it, with Vanilla Expanded Framework");
+                Log.Message(P + "SKIP the Alpha Animals checks: python3 -I Tests/run.py game --with-mod <its folder> loads it, with Vanilla Expanded Framework");
             }
             else
             {
@@ -518,7 +518,7 @@ namespace OWTest
             }
             if (!OldWounds.WhoShot.Loaded)
             {
-                Log.Message(P + "SKIP the Who shot my leg off? checks: run.sh --with-mod <its folder> loads it");
+                Log.Message(P + "SKIP the Who shot my leg off? checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -537,7 +537,7 @@ namespace OWTest
             }
             else
             {
-                Log.Message(P + "SKIP the outpost checks: run.sh --with-mod <Vanilla Expanded Framework's folder>"
+                Log.Message(P + "SKIP the outpost checks: python3 -I Tests/run.py game --with-mod <Vanilla Expanded Framework's folder>"
                     + " --with-mod <Vanilla Outposts Expanded's> loads them");
             }
 
@@ -2098,7 +2098,7 @@ namespace OWTest
                 .ToList();
             if (shots.Count == 0)
             {
-                Log.Message(P + "SKIP the checks of another mod's weapons: run.sh --with-mod <Vanilla Expanded Framework's folder>"
+                Log.Message(P + "SKIP the checks of another mod's weapons: python3 -I Tests/run.py game --with-mod <Vanilla Expanded Framework's folder>"
                     + " --with-mod <Vanilla Weapons Expanded's> loads them");
                 return;
             }
@@ -6108,7 +6108,7 @@ namespace OWTest
         private static readonly string[] TestPackages = { "brrainz.harmony", "githubcreaker.oldwounds", "owtest.harness" };
 
         // Each condition def the game loaded, one per line, as the reviewed list has them but for its last column, needs;
-        // run.sh keeps it in its results as <config>-coverage.tsv.
+        // The runner keeps it in its results as <config>-coverage.tsv.
         private static string CoverageFile => Path.Combine(GenFilePaths.SaveDataFolderPath, "owtest-coverage.tsv");
 
         /// <summary>
@@ -6244,7 +6244,7 @@ namespace OWTest
             }
         }
 
-        // ----- preview: a scene for the Workshop's preview image, made with run.sh --preview
+        // ----- preview: a scene for the Workshop's preview image, made with game --preview
 
         // A colonist who lost her left leg to a raider's rifle at New Hope, with scars from the same fight higher up;
         // then the game's clock moves on a year and a half, so the wounds' tooltips say how long ago. The leg's row is
@@ -6289,7 +6289,7 @@ namespace OWTest
             Scar(hana, hana.RaceProps.body.AllParts.Last(p => p.def.defName == "Arm"), "Gunshot", DamageDefOf.Bullet, vex, rifle);
             BodyPartRecord head = PartNamed(hana, "Head");
             Scar(hana, head, "Cut", DamageDefOf.Cut, vex, null);
-            // With -owpreviewgrouped (run.sh --preview --grouped): two more cut scars on her head, from later fights a
+            // With -owpreviewgrouped (game --preview --grouped): two more cut scars on her head, from later fights a
             // quadrum apart, Rook's knife and Vex's gladius, all three as painful, so that the health tab lists them in
             // one row, as the game does wounds with one label and another mod can wounds of one kind. The clock's jump
             // below is shorter by as much, so the leg's time since stays the image's.
@@ -6316,7 +6316,7 @@ namespace OWTest
             // A year, two quadrums, three days and five hours on.
             Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + SettingsWindow.SampleTicksAgo - later);
             Prefs.DevMode = false;
-            // Half as large again, so the tooltip reads in the preview image: run.sh --preview opens a window large enough
+            // Half as large again, so the tooltip reads in the preview image: game --preview opens a window large enough
             // for it. Set here, as the game takes no scale from Prefs.xml for a window of that size.
             Prefs.UIScale = 1.5f;
             foreach (Letter letter in Find.LetterStack.LettersListForReading.ToList())

@@ -620,7 +620,7 @@ vanilla's fields at draw time:
   used. A finder that throws or gives a world object it can't use is passed
   over for the next (4.4): the wound keeps its cause, without the place
   where no finder gives one. Recording a cause depends on none of them.
-- **Tested with other mods** (`run.sh --with-mod`, the tests'
+- **Tested with other mods** (`python3 -I Tests/run.py game --with-mod`, the tests'
   [README](Tests/InGame/README.md)). Quality Colors (Continued): `main`
   checks that the tooltip keeps its color for a weapon's quality. Vanilla
   Expanded Framework alone: all seven configurations pass as without it.
@@ -642,7 +642,7 @@ vanilla's fields at draw time:
   made for an older version, but loads it. Three cut scars on one head, from
   three fights, which it lists in one row, show three tooltips under its own
   for the part, each with its own cause, date and time since, as the game's
-  own health tab does for wounds with one label (`run.sh --preview
+  own health tab does for wounds with one label (`python3 -I Tests/run.py game --preview
   --grouped`). The game places such a stack whole, below the mouse, else
   above it, else against the bottom of the screen, and never scrolls or
   splits it (`TooltipHandler.DoTooltipGUI`,
@@ -653,7 +653,7 @@ vanilla's fields at draw time:
   Nice Health Tab (`Andromeda.NiceHealthTab`), which draws the health tab
   its own way, with a figure of the pawn beside the list, and can draw its
   older design or the game's own tab instead: `core` passes as without it.
-  With the three cut scars, staged in each of the three (`run.sh
+  With the three cut scars, staged in each of the three (`python3 -I Tests/run.py game
   --mod-config` picks one), the scars' row and the figure's head each put up
   the three scars' tooltips on the screen, each with its own cause, date and
   time since, under its own tooltip for the part where it has one. None is
@@ -760,7 +760,7 @@ vanilla's fields at draw time:
   in-game tests check this with the original loaded. The port passed the
   same checks on 2026-12-17, with the same results; the release groups run
   only the original, as with both subscribed the game logs an error.
-- **Cost**, measured with `Tests/InGame/run.sh --perf` (the tests'
+- **Cost**, measured with `python3 -I Tests/run.py game --perf` (the tests'
   [README](Tests/InGame/README.md#the-benchmark) has the method and the
   figures, from three runs on 2026-12-14, each of its own build; the memory
   figures are estimates): in a battle of 40 colonists against 80 raiders, 5,000 ticks, Old
@@ -800,9 +800,9 @@ vanilla's fields at draw time:
 ## 6. Testing
 
 Configurations: **Core only, all five expansions, and each expansion
-alone** (seven in all). `Tests/InGame/run.sh`, adapted from Less Rebuff's
-and Same Room Lovin's harnesses, runs them; its
-[README](Tests/InGame/README.md) lists what each scenario checks. The
+alone** (seven in all). `python3 -I Tests/run.py game` runs the
+[Old Wounds harness](Tests/InGame/README.md) with the pinned shared runner.
+The guide lists what each scenario checks. The
 review's [32-configuration matrix](Old-Wounds-DLC-matrix.md) stays a reference if a bug points at a
 specific combination.
 
@@ -978,7 +978,7 @@ reproduced these in the game. Each was checked against the build since.
 | A later hit merging into a wound from before the mod is lost | **Fixed** (4.7): the wound gets a cause that records only the hits since, "Further damage: extreme heat", under "On record for" and the game's sentence where it has one. Tested with and without a sentence. |
 | A Deathless pawn's missing brain reads as a direct hit | **Fixed** (4.4, context table): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. It names no gene, as a hediff that prevents death does the same. Tested with a deathless raider (Biotech). |
 | "Who shot my leg off?" doubles the tooltip | **Fixed** (4.8): Old Wounds reads the game's cause line as the game does, so the sentence shows once, and with that mod loaded leaves its own time since to it; the settings page and the log say so. Tested with the original, and once with its 1.7 port. |
-| A part with several wounds of one kind, or one label, shows a tooltip for each, stacked; the cause block makes each taller, and the game neither scrolls nor splits a stack, so five cut scars on one head run off the top of the screen at 1.5x on 1920 x 1200, with Compact Hediffs or without (a later review) | **Known** (4.8). Left as it is: the game places every tooltip, any mod's included, and changing that could break other mods. Seen with `run.sh --preview --grouped` staged with five scars; three fit. |
+| A part with several wounds of one kind, or one label, shows a tooltip for each, stacked; the cause block makes each taller, and the game neither scrolls nor splits a stack, so five cut scars on one head run off the top of the screen at 1.5x on 1920 x 1200, with Compact Hediffs or without (a later review) | **Known** (4.8). Left as it is: the game places every tooltip, any mod's included, and changing that could break other mods. Seen with `python3 -I Tests/run.py game --preview --grouped` staged with five scars; three fit. |
 | After a change of the game's language, an implant weapon or a body part group used with no tool is named twice, once in the old language: only its label was saved, and the game's own wound label follows the language (a later review) | **Fixed** (4.3): their defs are saved too, labeled and compared by def; a tool's label stays text, as the game keeps it, so it still matches. Tested on Dan's wounds from Zed's power claw and teeth, the labels changed as a new language would. |
 | An exposure frame claims any wound on its pawn, as a hit with an attacker that another mod deals during the exposure (a later review) | **Fixed** (4.4, action contexts): an exposure frame applies only to damage with no attacker and no weapon, not limited further by damage type, which a mod may change. Tested with Zed's cut, and a cut added with no damage, inside Oz's heat. |
 | Another mod's skipping prefix pops an outer frame | **Fixed** (4.4, action contexts). Tested with a skipping prefix on the heat check inside an operation. |
@@ -1025,12 +1025,12 @@ reproduced these in the game. Each was checked against the build since.
 | The cached cause line keeps whether the wound's label named the weapon, which another mod can change by changing the wound's source (a later review) | **Fixed** (4.5): both caches are keyed on it. Tested by clearing and restoring a burn's source within one tick. |
 | A placeholder inside another's arguments, as the game's own Russian and Romanian translations write them, or a function, reaches the tooltip as written (a later review) | **Fixed** (4.5): such a placeholder goes whole to the game's reading of one placeholder. Tested with `{COUNT_multiple ? {COUNT} hits : one hit}`, a name holding a placeholder inside one, and placeholders naming no argument. |
 | A saved weapon quality beyond the game's range wraps round to another, as 259 to "good" (a later review; a damaged save) | **Fixed**: one outside the range is left out. Tested with 259. |
-| The test runner moves aside any installed mod that names Old Wounds, Harmony or a `--with-mod` mod as a dependency, and leaves behind a relative symbolic link it moved, with only a warning (a later review) | **Fixed** (`Tests/InGame/run.sh`): only a mod's own `packageId` counts; the entries moved are listed, each goes back as it was, a link included, and a run that can't put one back fails. Tested in a throwaway install with a stand-in for the game: a mod that only depends on Harmony, a duplicate, a relative link with the parking folder at another depth, an interrupted run and a name back in Mods before the end. |
+| The test runner moves aside any installed mod that names Old Wounds, Harmony or a `--with-mod` mod as a dependency, and leaves behind a relative symbolic link it moved, with only a warning (a later review) | **Fixed** (original shell runner): only a mod's own `packageId` counts; the entries moved are listed, each goes back as it was, a link included, and a run that can't put one back fails. Tested in a throwaway install with a stand-in for the game: a mod that only depends on Harmony, a duplicate, a relative link with the parking folder at another depth, an interrupted run and a name back in Mods before the end. |
 | Harmony's folder or a `--with-mod` one inside Mods is moved aside before it is copied, and the build doesn't use the given Harmony (a later review) | **Fixed**: the copies are made first, and both builds get Harmony's DLL from `HARMONY_DIR`. Tested in the throwaway install with both inside Mods. |
 | A run can pass while testing less than it was asked to: an expansion not installed is skipped, and nothing checks the mods the game loaded (a later review) | **Fixed**: each test mod logs the active mods, which must be the list the runner gave the game, and a configuration that can't run, or a run with none, fails. |
 | The benchmark gives the save's size in characters as KB, and its tooltip sample as wounds (a later review) | **Fixed**: sizes are in bytes, the sample is called visible hediffs, the memory figures are called estimates, and the release also lets go of the causes the tooltip cache holds. The figures in the tests' README from before are in characters, within 0.1% of the bytes for a save of plain text. |
 | A custom `OW_TEST_DIR` loses any `savedata` folder already in it (a later review) | **Fixed**: the runner marks the save-data folder it makes, and won't delete one without the mark. |
-| The runner deletes a `--with-mod` mod's or Harmony's `PublishedFileId.txt` from the original when its `About` folder is a symbolic link, and a link left at a copy's name passes the check for leftovers, then is deleted (a later review) | **Fixed** (`Tests/InGame/run.sh`): those mods are copied with every link followed and the ID left out, so nothing is deleted from a copy; anything at a copy's name, a link included, stops the run first, and the run deletes only the copies it made. Tested in the throwaway install with Harmony's and a mod's `About` linked, in a run that passes and one that fails, comparing the originals before and after; with a link leading nowhere at a copy's name; and with one inside a `--with-mod` mod, which stops the run. |
+| The runner deletes a `--with-mod` mod's or Harmony's `PublishedFileId.txt` from the original when its `About` folder is a symbolic link, and a link left at a copy's name passes the check for leftovers, then is deleted (a later review) | **Fixed** (original shell runner): those mods are copied with every link followed and the ID left out, so nothing is deleted from a copy; anything at a copy's name, a link included, stops the run first, and the run deletes only the copies it made. Tested in the throwaway install with Harmony's and a mod's `About` linked, in a run that passes and one that fails, comparing the originals before and after; with a link leading nowhere at a copy's name; and with one inside a `--with-mod` mod, which stops the run. |
 | An operation's or an emergence's frame claims a hit naming only a weapon, as a rifle's or an implanted claw's with no attacker (a later review) | **Fixed** (4.4, context table): only damage naming no one, or for an operation its doctor, is the procedure's; the weapon's hit is the weapon's, also in an emergence inside an operation. Tested with a rifle's cut and a power claw's in each frame, against the cuts naming no one, Zed's and the doctor's. |
 | Duplication counts twice an injury that merged into two wounds the copy then merges (a later review) | **Fixed** (4.3, 4.4): each receiver notes the injury by the game's ID for it, and the copies count it once. Tested with Lou's two burns apart, Ash's merged into both, duplicated: "Made worse 2 times since". |
 | One blast whose pieces land on one part, or a failed operation that wounds one part twice, reads as the wound made worse since by the same cause, just now (found with a missile from Vanilla Weapons Expanded) | **Fixed** (4.4): a merge of the same moment and cause as the wound's latest isn't counted. Tested with a frag grenade split in three on one torso, and an operation's two crush wounds on one kidney. |

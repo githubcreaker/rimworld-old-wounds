@@ -90,31 +90,55 @@ tools. With Git and Python 3.11 or newer, run these commands from the mod's
 repository root without starting RimWorld.
 
 ```bash
-python3 Tests/run.py validate
-python3 Tests/run.py xml
+python3 -I Tests/run.py validate
+python3 -I Tests/run.py xml
 ```
 
 The first run gets the commit in `Tests/Release/common.sha256`
 from a neighboring `rimworld-common` checkout or GitHub. The launcher checks
 the revision and checksums and shares the cached copy across mods. Later
 runs can use it offline. To try local framework edits, use
-`python3 Tests/run.py --dev validate` with `../rimworld-common` checked out.
+`python3 -I Tests/run.py --dev validate` with `../rimworld-common` checked out.
 Release checks still follow the selected mod revision's pin.
 
 ## Tests
 
-The in-game tests run the mod in RimWorld itself, with no expansion, with all five, and with each alone: see [Tests/InGame/README.md](Tests/InGame/README.md).
+Old Wounds keeps its C# harness, save loader, coverage lists, screenshot
+and benchmark tools in [Tests/InGame](Tests/InGame/README.md). The shared
+runner reads [runner.toml](Tests/InGame/runner.toml) and this mod's
+[release settings](Tests/Release/release.toml).
+
+Run the repository tests and preview the game launches without starting RimWorld.
 
 ```bash
-Tests/InGame/run.sh
+python3 -I -m unittest discover -s Tests/Runner
+python3 -I Tests/run.py game --plan
 ```
 
-Before a release, `Tests/Release/release.py` checks the version, the changelog, the files and the XML. It builds the DLL again to compare it with the committed one, makes the download, and runs the in-game tests on the files in that download, with Harmony alone and with other mods: see [Tests/Release/README.md](Tests/Release/README.md). Its first stage, `Tests/Release/xmlcheck.py`, checks every XML file in the repository without the game: see [Tests/Release/XML.md](Tests/Release/XML.md). `release.py` takes this mod's settings from `Tests/Release/release.toml`, so both can be copied into another mod's repository as they are: see [Tests/Release/RELEASE.md](Tests/Release/RELEASE.md).
+On macOS with the game and build tools installed, check the Workshop versions,
+rehearse the release groups with a stand-in for RimWorld and test the shared
+deployment targets on temporary copies. The mod's own deployment target stays
+in its project file.
 
 ```bash
-python3 Tests/Release/xmlcheck.py
-python3 Tests/Release/release.py check
+python3 -I Tests/run.py workshop status
+python3 -I Tests/run.py test-runner --all
+python3 -I Tests/run.py test-deploy
 ```
+
+Close RimWorld for the real in-game tests. The first command runs all four
+scenarios with no expansions, with all five and with each alone. The second
+checks the release files in the working tree.
+
+```bash
+python3 -I Tests/run.py game
+python3 -I Tests/run.py release check --worktree
+```
+
+[Release qualification](Tests/Release/README.md) builds the DLL again,
+compares it with the committed one and runs all 11 groups on the extracted
+download. The [in-game guide](Tests/InGame/README.md) also covers optional
+Workshop combinations, screenshots and the benchmark.
 
 ## Checking the docs
 
