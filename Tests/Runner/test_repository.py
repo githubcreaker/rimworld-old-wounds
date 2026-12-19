@@ -104,6 +104,10 @@ class Settings(unittest.TestCase):
             {"name": "baseline", "configs": ["core", "all", *EXPANSIONS]},
         )
 
+    def test_psycasts_runs_with_royalty_alone_and_with_all_expansions(self):
+        groups = {group["name"]: group["configs"] for group in TEST["groups"]}
+        self.assertEqual(groups["psycasts"], ["Royalty", "all"])
+
     def test_only_main_starts_a_new_colony(self):
         self.assertFalse(PROFILE["defaults"]["quick"])
         self.assertEqual(PROFILE["scenario"]["main"], {"quick": True})

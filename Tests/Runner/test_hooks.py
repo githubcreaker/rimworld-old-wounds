@@ -79,6 +79,16 @@ class Hooks(unittest.TestCase):
             ),
         )
 
+    def test_benchmark_timeout_default_and_explicit_override(self):
+        run = self.runplan
+        run.args = arguments("--perf", "1")
+        os.environ.pop("OW_TEST_TIMEOUT", None)
+        hooks["prepare"](run)
+        self.assertEqual(int(run.timeout), 900)
+        os.environ["OW_TEST_TIMEOUT"] = "1200"
+        hooks["prepare"](run)
+        self.assertEqual(int(run.timeout), 1200)
+
     def test_missing_battle_logs_leave_no_pair(self):
         self.runplan.args = arguments("--perf", "2")
         self.assertEqual(hooks["matching_saves"](self.runplan, "core"), {})
