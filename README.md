@@ -82,6 +82,25 @@ It mirrors the `Old Wounds` folder into `Mods/OldWounds` (`-p:RimWorldModFolderN
 
 `About/Preview.png` is the image the game's mod list and the Steam Workshop show. It is made from a scene in the game, as [Tests/InGame/README.md](Tests/InGame/README.md#the-workshop-preview) explains.
 
+## Shared development tools
+
+[`rimworld-common`](https://github.com/githubcreaker/rimworld-common) supplies
+shared checks and a game test runner. Players can use the mod without these
+tools. With Git and Python 3.11 or newer, run these commands from the mod's
+repository root without starting RimWorld.
+
+```bash
+python3 Tests/run.py validate
+python3 Tests/run.py xml
+```
+
+The first run gets the commit in `Tests/Release/common.sha256`
+from a neighboring `rimworld-common` checkout or GitHub. The launcher checks
+the revision and checksums and shares the cached copy across mods. Later
+runs can use it offline. To try local framework edits, use
+`python3 Tests/run.py --dev validate` with `../rimworld-common` checked out.
+Release checks still follow the selected mod revision's pin.
+
 ## Tests
 
 The in-game tests run the mod in RimWorld itself, with no expansion, with all five, and with each alone: see [Tests/InGame/README.md](Tests/InGame/README.md).
