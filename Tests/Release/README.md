@@ -56,8 +56,9 @@ The shared runner takes `--package`, `--inventory` and `--work` as described in 
 | `psycasts-alpha-animals` | `Royalty`, `all` | Vanilla Expanded Framework, Vanilla Psycasts Expanded, Alpha Animals |
 | `who-shot` | `core`, `all` | Who shot my leg off? |
 | `epoe-ebf` | `core`, `all` | Elite Bionics Framework, Expanded Prosthetics and Organ Engineering - Forked |
+| `weapons` | `core`, `all` | Vanilla Expanded Framework, Vanilla Weapons Expanded, Vanilla Weapons Expanded - Heavy Weapons |
 
-The 104 launches must all pass. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
+The 112 launches must all pass. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
 
 `qualify` says how to publish on the Steam Workshop, and lists what is left to check by hand: the preview image and the wording of the changelog.
 

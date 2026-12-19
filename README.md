@@ -136,7 +136,7 @@ python3 -I Tests/run.py release check --worktree
 ```
 
 [Release qualification](Tests/Release/README.md) builds the DLL again,
-compares it with the committed one and runs all 11 groups on the extracted
+compares it with the committed one and runs all 12 groups on the extracted
 download. The [in-game guide](Tests/InGame/README.md) also covers optional
 Workshop combinations, screenshots and the benchmark.
 

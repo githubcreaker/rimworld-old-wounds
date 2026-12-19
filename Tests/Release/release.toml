@@ -206,3 +206,12 @@ mods = [
     { workshop_id = "1665403571", package_id = "V1024.EBFramework", name = "Elite Bionics Framework" },
     { workshop_id = "1949064302", package_id = "vat.epoeforked", name = "Expanded Prosthetics and Organ Engineering - Forked" },
 ]
+
+[[tests.groups]]
+name = "weapons"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
+    { workshop_id = "1814383360", package_id = "VanillaExpanded.VWE", name = "Vanilla Weapons Expanded" },
+    { workshop_id = "2329126791", package_id = "VanillaExpanded.VWEHW", name = "Vanilla Weapons Expanded - Heavy Weapons" },
+]
