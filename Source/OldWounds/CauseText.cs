@@ -454,29 +454,25 @@ namespace OldWounds
                 }
             }
             string rest = word.Substring(found);
-            return made.EndsWith(rest.ToLower(), System.StringComparison.Ordinal) ? made.Substring(0, made.Length - rest.Length) + rest : made;
+            string lowered = rest.ToLower();
+            return made.EndsWith(lowered, System.StringComparison.Ordinal) ? made.Substring(0, made.Length - lowered.Length) + rest : made;
         }
 
         /// <summary>The parts of a token's arguments, told apart by the template's own marks, then each with its tokens resolved.</summary>
         private static List<string> Parts(string text, char mark, NamedArgument[] args)
         {
             List<string> parts = new List<string>();
-            int depth = 0;
             int from = 0;
             for (int i = 0; i <= text.Length; i++)
             {
-                if (i == text.Length || text[i] == mark && depth == 0)
+                if (i == text.Length || text[i] == mark)
                 {
                     parts.Add(PutIn(text.Substring(from, i - from).Trim(' '), args));
                     from = i + 1;
                 }
-                else if (text[i] == '{')
+                else if (text[i] == '{' && NextToken(text, i, out _, out int close))
                 {
-                    depth++;
-                }
-                else if (text[i] == '}')
-                {
-                    depth--;
+                    i = close;
                 }
             }
             return parts;
@@ -526,15 +522,19 @@ namespace OldWounds
         /// <summary>The brace that closes the token opening at <paramref name="open"/>, tokens inside it included; -1 for none.</summary>
         private static int Closing(string text, int open)
         {
-            // The game's "{{...}" is a token of its own, which the first closing brace ends.
-            if (open + 1 < text.Length && text[open + 1] == '{')
-            {
-                return text.IndexOf('}', open);
-            }
             int depth = 0;
             for (int i = open; i < text.Length; i++)
             {
-                if (text[i] == '{')
+                // The first closing brace ends an escape even inside a function or a choice.
+                if (text[i] == '{' && i + 1 < text.Length && text[i + 1] == '{')
+                {
+                    i = text.IndexOf('}', i + 2);
+                    if (i < 0 || depth == 0)
+                    {
+                        return i;
+                    }
+                }
+                else if (text[i] == '{')
                 {
                     depth++;
                 }

@@ -10,6 +10,10 @@ Every text of Old Wounds' own is in one file, [`Old Wounds/Languages/English/Key
 
 `OldWounds.CauseLine` controls the label, punctuation and order of the mod's cause line in the tooltip and settings preview. Keep `{CAUSE}` for the entire description or battle log sentence. You can put it first or leave out the label. If you omit this key, Old Wounds uses the game's translated label for the cause, followed by a colon and a space. RimWorld's own cause line stays as it is.
 
+Old Wounds inserts `{CAUSE}` after the game has applied its grammar rules. It skips a second pass over the finished sentence. Choose wording around `{CAUSE}` that needs no automatic corrections, such as a label separated from the cause by punctuation.
+
+Choose a name for `OldWounds.Settings.SampleAttacker` that fits the female forms and pronouns used in the preview.
+
 In XML, write `&amp;` for `&` and `&lt;` for `<`. The game reads a text of plain spaces alone as empty, so `OldWounds.Separator` needs another character too; the spaces around that one stay.
 
 ## Placeholders
@@ -20,6 +24,8 @@ A word in braces, such as `{DOCTOR}`, is filled in by the mod. Keep each one the
 - **Ask for another form** than English does: `{TERRAIN_definite}` or `{TERRAIN_indefinite}` for the language's article, where English has `{TERRAIN}`, or `{DOCTOR}` with no article where English has `{DOCTOR_indefinite}`.
 - **Choose words by one:** `{COUNT_multiple ? times : time}`, or by the language's own plural forms, `{COUNT_numCase ? … : … : …}`, which also writes the number. Another placeholder can go inside the choices. A colon in the choices' own words would end a choice, as in the game's texts, but one in what a placeholder holds doesn't.
 - **Use the language's functions:** `{lookup: {WEAPON}; Case; 1}` takes another form of a word from the game's word lists for the language, and `{replace: {WEAPON}; "old"-"new"}` changes part of one.
+
+An escape starts with `{{` and ends at the first `}`. For example, `{{X}` displays `{X`. This works inside choices and functions too.
 
 The colors for names and times are put on after all of that, so leave them out of the text.
 

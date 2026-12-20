@@ -23,7 +23,8 @@
 	       "d'Alix". -->
 
 	<!-- Old Wounds' own line in the tooltip and the settings preview. {CAUSE} is the whole cause, sometimes a
-	     sentence from the battle log. Without this translation the game supplies the label. -->
+	     sentence from the battle log. The game has already applied its grammar rules. Choose wording around {CAUSE}
+	     that needs no further corrections. Without this translation the game supplies the label. -->
 	<OldWounds.CauseLine>Cause: {CAUSE}</OldWounds.CauseLine>
 
 	<!-- An attacker: a pawn, a turret or a trap, such as "Vex" or "a thrumbo". -->
@@ -159,6 +160,7 @@
 	<OldWounds.Settings.NoLine>(no line)</OldWounds.Settings.NoLine>
 	<!-- The preview's example wound: the place it happened at, its attacker's name and faction, and its weapon where a mod has removed the game's assault rifle. -->
 	<OldWounds.Settings.SamplePlace>New Hope</OldWounds.Settings.SamplePlace>
+	<!-- The preview uses the female forms for this name. -->
 	<OldWounds.Settings.SampleAttacker>Vex</OldWounds.Settings.SampleAttacker>
 	<OldWounds.Settings.SampleFaction>Red Fang Band</OldWounds.Settings.SampleFaction>
 	<OldWounds.Settings.SampleWeapon>assault rifle</OldWounds.Settings.SampleWeapon>

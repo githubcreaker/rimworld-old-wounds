@@ -6133,7 +6133,7 @@ namespace OWTest
             Check(nested == "2 by " + n1 + ", her own" && live == Named(pawn.LabelShort) + " is a person" && ErrorCount() == errors,
                 "the same inside another's options, and a pawn still there takes what it does in the game's texts", nested + " / " + live);
 
-            string found = null, missed = null, french = null, frenchNested = null, period = null;
+            string found = null, missed = null, french = null, frenchNested = null, period = null, finished = null;
             WithLanguage(null, new Dictionary<string, string[]> { ["vex"] = new[] { "vex", "Vexa" } }, () =>
             {
                 found = Run("by {lookup: {NAME}; owtest; 1}", vex.Named("NAME"));
@@ -6144,6 +6144,7 @@ namespace OWTest
                 NamedArgument alix = Noun.Name("Alix", ColoredText.NameColor).Named("NAME");
                 french = Run("opération de {NAME}, par {ANIMAL_definite}", alix, Noun.Label("éléphant").Named("ANIMAL"));
                 frenchNested = Run("à cause de {CAUSE}", Run("{NAME} (Union)", alix).Named("CAUSE"));
+                finished = WithTexts(new Dictionary<string, string> { ["OldWounds.CauseLine"] = "[{CAUSE}]" }, () => CauseText.CauseLine("de Alix"));
                 return period = WithTexts(new Dictionary<string, string> { ["OldWounds.OnRecord"] = "moins de {PERIOD}", ["OldWounds.LessThanAnHour"] = "une heure" },
                     () => TimeLine.OnRecord(new OldWoundsSettings(), 1));
             });
@@ -6152,6 +6153,7 @@ namespace OWTest
             Check(french == "opération d'" + Named("Alix") + ", par l'éléphant" && frenchNested == "à cause d'" + Named("Alix") + " (Union)"
                 && period == "moins d'" + Timed("une heure") && ErrorCount() == errors,
                 "French's own fixes reach a highlighted name, one inside a cause and a highlighted time", french + " / " + frenchNested + " / " + period);
+            Check(finished == "[de Alix]", "the cause line leaves a finished sentence unchanged", finished);
 
             // The last brackets and comma that were in the code: a translation's own.
             string reworded = WithTexts(new Dictionary<string, string> { ["OldWounds.WeaponQuality"] = "{QUALITY} {WEAPON}", ["OldWounds.KindAndFaction"] = "{FACTION}; {KIND}" },
@@ -6214,6 +6216,20 @@ namespace OWTest
             });
             Check(functions.SequenceEqual(new[] { Named("Rex: the; {NAME}"), "c;d", "c;d; " + operation, "Vexa" }) && ErrorCount() == errors,
                 "nor does one end a function's argument, and a function inside another resolves first", string.Join(" / ", functions));
+
+            // An escape ends at the first closing brace. The next separator or placeholder still belongs to the surrounding text.
+            NamedArgument name = Noun.Name("Vex", gender: Gender.Female).Named("NAME");
+            string[] escaped =
+            {
+                Run("{{NAME}} / {NAME}", name),
+                Run("{replace: {{X}; \"X\"-\"Y\"} / {NAME}", name),
+                Run("{NAME_replace ? \"{{X}\"-\"Y\" : \"Vex\"-\"OK\"}", name),
+                Run("{NAME_gender ? he : {{X} : it}", name),
+                Run("{COUNT_multiple ? {replace: {{X}; \"X\"-\"Y\"} : once}", 2.Named("COUNT")),
+                Run("{replace: {{X}; unfinished", name),
+            };
+            Check(escaped.SequenceEqual(new[] { "{NAME} / Vex", "{Y / Vex", "OK", "{X", "{Y", "{replace: {{X}; unfinished" }) && ErrorCount() == errors,
+                "escaped braces inside functions and choices leave later arguments and placeholders intact", string.Join(" / ", escaped));
 
             // Capitals: what the translation or the table gives stays, with names highlighted or not; what a lookup has no
             // entry for stays as it was, though Russian's gives it back in lower case.
@@ -6280,6 +6296,25 @@ namespace OWTest
             Check(genders.SequenceEqual(new[] { female + ", she, she", "cow, she, she", Gender.Male.GetLabel() + ", he, he", female, female + ": Rat 1", none + ", it: Lancer 1, remove part" })
                 && SavedLabel.Of(PawnKindDef.Named("Muffalo")).Animal && !SavedLabel.Of(pawn).Animal && ErrorCount() == errors,
                 "a gender asked for by itself is that of the one named, as its choices and pronouns have it, and a label's its word's", string.Join(" / ", genders));
+
+            // The preview keeps its example across draws. Invalidate its description around the temporary translation.
+            WoundCause sample = (WoundCause)AccessTools.Field(typeof(SettingsWindow), "SampleCause").GetValue(null);
+            try
+            {
+                sample.cachedLanguage = null;
+                string preview = WithTexts(new Dictionary<string, string>
+                {
+                    ["OldWounds.AttackerDetails"] = "{NAME} ({NAME_gender ? male : female}, {NAME_gender ? M : F : N}, {NAME_pronoun}) {DETAILS}",
+                }, () => Strip((string)AccessTools.Method(typeof(SettingsWindow), "SampleCauseLine").Invoke(null, null)));
+                Check(preview.Contains("Vex (female, F, she)") && ErrorCount() == errors,
+                    "the preview uses Vex's gender for both choices and for her pronoun", preview);
+                SavedLabel missing = SavedLabel.Of(null, Gender.Female);
+                Check(missing.Gender == Gender.Female && missing.Now == null, "the example keeps its gender even without the gunner kind");
+            }
+            finally
+            {
+                sample.cachedLanguage = null;
+            }
         }
 
         /// <summary>
@@ -6382,7 +6417,8 @@ namespace OWTest
         private static readonly Dictionary<string, string> LongLabels = new Dictionary<string, string>
         {
             ["OldWounds.Settings.Age"] = "How old the pawn was at the time",
-            ["OldWounds.Settings.Separator"] = "What goes between the parts:",
+            ["OldWounds.Settings.Precision"] = "How precisely to show the time since injury",
+            ["OldWounds.Settings.Separator"] = "Text between the parts of the time line",
             ["OldWounds.Settings.SinceAndDate"] = "How long ago it was, then the date in brackets",
             ["OldWounds.Settings.Decimal"] = "One unit with a decimal fraction, as the game has it elsewhere, \"{EXAMPLE}\"",
             ["OldWounds.Settings.SeparatorDefault"] = "As the language has it",
@@ -6424,6 +6460,16 @@ namespace OWTest
                 if (controls["precision"].width < Text.CalcSize(longest).x)
                 {
                     cut.Add("precision " + controls["precision"].width + " for " + Text.CalcSize(longest).x);
+                }
+                // These two labels have the full column to themselves, with no checkbox beside the text.
+                Rect column = controls["show.Age"];
+                foreach (string key in new[] { "OldWounds.Settings.Precision", "OldWounds.Settings.Separator" })
+                {
+                    string label = key.Translate();
+                    Vector2 single = Text.CalcSize(label);
+                    float height = Text.CalcHeight(label, column.width);
+                    Check(single.x > LabelColumn && single.x <= column.width && height <= single.y && height <= column.height,
+                        key + " fits on one line in the wider column", single + " in " + column + " takes " + height);
                 }
                 float left = controls["style"].xMin;
                 Check(cut.Count == 0 && controls["show.Age"].width > LabelColumn && new[] { "show.Time", "show.Place", "highlightNames", "highlightTime" }.All(c => controls[c].width == controls["show.Age"].width)
@@ -7100,7 +7146,7 @@ namespace OWTest
 
             WoundCause example = new WoundCause
             {
-                evidence = Evidence.Observed, attacker = "Vex", attackerNamed = true, attackerIs = SavedLabel.Of(PawnKindDef.Named("Mercenary_Gunner")),
+                evidence = Evidence.Observed, attacker = "Vex", attackerNamed = true, attackerIs = SavedLabel.Of(PawnKindDef.Named("Mercenary_Gunner"), Gender.Female),
                 attackerFaction = "Rowan's Dragons", weaponDef = "Gun_AssaultRifle", weaponLabel = "assault rifle",
             };
             string displayed = Strip(CauseText.Description(example, null));
@@ -7157,7 +7203,8 @@ namespace OWTest
             Check(SettingsWindow.LastPreview.Select(Strip).SequenceEqual(expected), "the preview's lines are German where the tests' file has them, with the game's German dates, and English elsewhere",
                 string.Join(" / ", SettingsWindow.LastPreview));
             string cause = Strip(SettingsWindow.LastPreviewCause);
-            Check(cause == "Ursache: Vex (Söldnerschütze, Red Fang Band), mit Sturmgewehr (gut)", "the preview's older wound has its cause, with the game's German for the kind, the weapon and its quality", cause);
+            Check(cause == "Ursache: Vex (Söldnerschützin, Red Fang Band), mit Sturmgewehr (gut)",
+                "the preview uses the game's German for a female gunner, the weapon and its quality", cause);
         }
 
         // ----- reinstall: the colony saved again without the mod

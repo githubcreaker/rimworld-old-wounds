@@ -299,7 +299,7 @@ namespace OldWounds
             // Set each time, as they follow the language; the cause's text is cached per language and highlighting.
             SampleCause.attacker = "OldWounds.Settings.SampleAttacker".Translate().RawText;
             PawnKindDef kind = DefDatabase<PawnKindDef>.GetNamedSilentFail("Mercenary_Gunner");
-            SampleCause.attackerIs = kind != null ? SavedLabel.Of(kind) : null;
+            SampleCause.attackerIs = SavedLabel.Of(kind, Gender.Female);
             SampleCause.attackerFaction = "OldWounds.Settings.SampleFaction".Translate().RawText;
             // The game's own label for the rifle, or this, where a mod has removed it.
             SampleCause.weaponLabel = "OldWounds.Settings.SampleWeapon".Translate().RawText;

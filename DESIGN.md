@@ -458,9 +458,10 @@ tests until the list is reviewed.
    `{COUNT_numCase ? … }` for a language's plural forms or
    `{CAUSE_indefinite}`, is resolved by the game's own reading of that one
    placeholder, and a function such as `{lookup: …}` by the language's, still
-   with nothing capitalized, and the language's finishing touches apply to
-   the whole line. A placeholder naming no argument of its text stays as
-   written.
+   with nothing capitalized. The language's finishing touches apply to the
+   whole line except for `OldWounds.CauseLine`, which inserts the finished
+   description or battle log sentence without applying those rules again.
+   A placeholder naming no argument of its text stays as written.
 
    Placeholders can be inside another's options or a function's arguments, as
    the game's own translations nest them. The game fills those in first and
@@ -470,6 +471,8 @@ tests until the list is reviewed.
    as the translation wrote them: a mark of the mod's own stands for each
    placeholder in them while the game chooses, and only the one chosen is
    filled in. A function's arguments are split before anything goes in them.
+   At any depth, the first closing brace ends an escape that starts with
+   `{{`. The next separator belongs to the surrounding text.
 
    An attacker, a doctor, a porcupine and the patient are put in as nouns,
    plain text that knows whether it is a name. `{NAME}` is the text alone,
@@ -1154,3 +1157,5 @@ reproduced these in the game. Each was checked against the build since.
 | The harness's list of the mod's texts had 74 of its 75, all but the settings page's warning about "Who shot my leg off?", so nothing in game checked that one's English (a review of the tests) | **Fixed** (6): it has every one, and each scenario with the mod also fails where English has a text the list doesn't. |
 | Other languages were tested only with rules and texts put in as an English game ran, so nothing showed that the game loads a translation, or what one that leaves texts out looks like (the same review) | **Fixed** (6): a fifth scenario, `german`, starts the game in German, with a few of the mod's texts in German, as a translation mod would give, and loads the colony saved in English: the settings page, the tooltips of saved and new wounds, and English for the rest. |
 | The mod's name in Options and the title of its settings window were in the code (the same review) | **Fixed** (4.5): `OldWounds.Settings.Title`. The settings' file goes by the mod's folder and class, so it stays the same. Tested in English and in German. |
+| An escaped opening brace inside a function or a choice left the expression and later placeholders unresolved | **Fixed** (4.5). The same rule now finds the end of an escape at any depth, including when splitting arguments. |
+| The settings preview used a neuter pronoun for Vex | **Fixed** (4.5). The preview uses female forms even if a mod removes the gunner kind. Tests check both forms of gender choice, the pronoun and the German label for a female gunner. |
