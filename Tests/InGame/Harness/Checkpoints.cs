@@ -1,0 +1,247 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Xml;
+using HarmonyLib;
+using OldWounds;
+using RimWorld;
+using Verse;
+
+namespace OWTest
+{
+    public partial class OWTestComponent
+    {
+        /// <summary>
+        /// Ask the same warning list as the Mods page. Hide Harmony from the dependency lookup in memory only.
+        /// The assemblies stay loaded and the test never saves the temporary mod selection.
+        /// </summary>
+        private void HarmonyDependencyChecks()
+        {
+            const string id = "brrainz.harmony";
+            ModMetaData mod = ModLister.GetActiveModWithIdentifier("githubcreaker.oldwounds", ignorePostfix: true);
+            ModDependency dependency = mod.Dependencies.Single(d => string.Equals(d.packageId, id, StringComparison.OrdinalIgnoreCase));
+            string expected = "ModUnsatisfiedDependency".Translate("Harmony");
+            string Warning() => ModsConfig.GetModWarnings()[mod.PackageId];
+            string before = Warning();
+            Check(dependency.IsSatisfied && dependency.displayName == "Harmony" && !before.Contains(expected),
+                "the Mods page accepts Old Wounds with Harmony active", before);
+
+            List<string> original = ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId).ToList();
+            Dictionary<string, List<ModMetaData>> installed = (Dictionary<string, List<ModMetaData>>)
+                AccessTools.Field(typeof(ModLister), "modsByPackageIdIgnorePostfix").GetValue(null);
+            List<ModMetaData> copies = installed[id];
+            try
+            {
+                ModsConfig.SetActiveToList(original.Where(p => !copies.Any(m => m.PackageId == p)).ToList());
+                installed.Remove(id);
+                string warning = Warning();
+                Check(ModLister.GetModWithIdentifier(id, ignorePostfix: true) == null && !dependency.IsSatisfied
+                    && dependency.Tooltip.Contains("ContentNotInstalled".Translate().RawText) && warning.Contains(expected),
+                    "the Mods page names Harmony as missing from Old Wounds and marks it as not installed", warning);
+            }
+            finally
+            {
+                installed[id] = copies;
+                ModsConfig.SetActiveToList(original);
+            }
+            Check(dependency.IsSatisfied && Warning() == before && ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId).SequenceEqual(original),
+                "restoring Harmony clears the dependency warning and keeps the original load order");
+        }
+
+        // main keeps a separate save of Bob's scar. After checking the ordinary colony, load plays from that save,
+        // saving and loading again after each change. The other scenarios still use the ordinary colony.
+        private enum ArmStage { Scar, Shot, Bionic, Removed }
+
+        // Each load creates a new GameComponent. Only the test results and expected values travel between games.
+        private static (ArmStage stage, int checks, int failures, int errorsBefore)? resume;
+        private static string expectedArmCause;
+        private static int scarId;
+        private static int missingArmId;
+        private static string expiredSentence;
+        private static string expiredCause;
+        private static string expiredDate;
+        private static int expiredShooterId;
+        private static int expiredWoundId;
+
+        private static string ArmSave(ArmStage stage) => "OWTest_Arm_" + stage;
+
+        private void SaveArmCheckpoint(ArmStage stage)
+        {
+            string name = ArmSave(stage);
+            GameDataSaveLoader.SaveGame(name);
+            string path = GenFilePaths.FilePathForSavedGame(name);
+            if (Check(File.Exists(path), "saved Bob's arm at " + stage) && stage == ArmStage.Bionic)
+            {
+                Pawn bob = TestPawn(Find.CurrentMap, "Bob");
+                BodyPartRecord shoulder = PartNamed(bob, "Arm").parent;
+                XmlDocument doc = new XmlDocument();
+                doc.Load(path);
+                List<Hediff> parts = bob.health.hediffSet.hediffs.Where(h => IsUnder(h.Part, shoulder)).ToList();
+                XmlNode Saved(int id) => doc.SelectSingleNode("//hediffs/li[loadID=" + id + "]");
+                Check(Saved(scarId) == null && Saved(missingArmId) == null && parts.Any(h => h is Hediff_AddedPart)
+                    && parts.All(h => Saved(h.loadID) is XmlNode node && node["oldWounds"] == null),
+                    "the save has neither the old scar nor the lost arm and no part of the bionic arm has a cause node");
+            }
+        }
+
+        private void LoadArmCheckpoint(ArmStage stage)
+        {
+            string name = ArmSave(stage);
+            if (!File.Exists(GenFilePaths.FilePathForSavedGame(name)))
+            {
+                Finish("missing checkpoint " + name);
+                return;
+            }
+            resume = (stage, checks, failures, errorsBefore);
+            step = -1; // Wait for the next game's component.
+            GameDataSaveLoader.LoadGame(name);
+        }
+
+        private static void ShootOffArm(Pawn bob, BodyPartRecord arm, Pawn vex, ThingDef rifle)
+        {
+            DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, PastHealth(bob, arm), 2f, -1f, vex, arm, rifle, weaponQuality: QualityCategory.Good);
+            shot.SetAllowDamagePropagation(false);
+            bob.TakeDamage(shot);
+        }
+
+        private void ResumeArmChecks()
+        {
+            ArmStage stage = resume.Value.stage;
+            (_, checks, failures, errorsBefore) = resume.Value;
+            resume = null;
+            Map map = Find.CurrentMap;
+            Pawn bob = TestPawn(map, "Bob");
+            Pawn mara = TestPawn(map, "Mara");
+            BodyPartRecord arm = PartNamed(bob, "Arm");
+            BodyPartRecord shoulder = arm.parent;
+            BodyPartRecord hand = arm.parts.First(p => p.def.defName == "Hand");
+            List<Hediff> parts = bob.health.hediffSet.hediffs.Where(h => IsUnder(h.Part, shoulder)).ToList();
+            string detail = string.Join("; ", parts.Select(Describe));
+            Hediff expired = null;
+            switch (stage)
+            {
+                case ArmStage.Scar:
+                    Hediff_Injury scar = parts.OfType<Hediff_Injury>().FirstOrDefault(h => h.Part == hand && h.def.defName == "Cut");
+                    if (!Check(scar != null && scar.IsPermanent() && Cause(scar)?.Attacker == "Zed" && Tip(scar, bob).Contains("Cause: Zed ("),
+                        "Bob's permanent hand scar still names Zed after loading", detail))
+                    {
+                        Finish(null);
+                        return;
+                    }
+                    scarId = scar.loadID;
+                    Pawn vex = AllTestPawns(map).Single(p => ((NameTriple)p.Name).Nick == "Vex");
+                    ShootOffArm(bob, arm, vex, ThingDef.Named("Gun_AssaultRifle"));
+                    expectedArmCause = Fields(Cause(MissingPart(bob, arm)));
+                    break;
+                case ArmStage.Shot:
+                    Hediff_MissingPart lost = MissingPart(bob, arm);
+                    WoundCause shot = Cause(lost);
+                    string tip = lost != null ? Tip(lost, bob) : "";
+                    Check(shot?.Attacker == "Vex" && shot.WeaponDef == "Gun_AssaultRifle" && Fields(shot) == expectedArmCause
+                        && shot.Place == map.Parent.LabelCap && tip.Contains("Cause: Vex (") && tip.Contains("assault rifle (good)")
+                        && CountOf(tip, "Cause:") == 1
+                        && tip.Contains(GenDate.DateFullStringAt(shot.absTick, Find.WorldGrid.LongLatOf(map.Tile)))
+                        && tip.Contains(shot.Place) && HasTimeSince(tip)
+                        && !parts.Any(h => h.Part == hand && h is Hediff_Injury) && parts.All(h => h == lost || Cause(h) == null),
+                        "the loaded arm loss keeps only Vex's shot with its rifle, time and place", detail + " / " + tip);
+                    missingArmId = lost?.loadID ?? -1;
+                    Operate(bob, mara, DefDatabase<RecipeDef>.GetNamed("InstallBionicArm"), shoulder, null);
+                    break;
+                case ArmStage.Bionic:
+                    Hediff implant = parts.FirstOrDefault(h => h is Hediff_AddedPart && h.Part == shoulder);
+                    string implantTip = implant != null ? Tip(implant, bob) : "";
+                    Check(implant != null && parts.All(h => Cause(h) == null)
+                        && !implantTip.Contains("Cause:") && !implantTip.Contains("On record for") && !Dated(implantTip),
+                        "the loaded bionic arm and its parts have no wound history", detail);
+                    SavedOperation bill = RemoveBionicArm(bob, mara, shoulder);
+                    WoundCause removal = Cause(MissingPart(bob, shoulder));
+                    Check(removal?.operation == bill, "Mara's recorded operation matches the bill before removal", removal?.operation?.ToString());
+                    expectedArmCause = Fields(removal);
+                    expired = ExpireBattle(map, mara, bob);
+                    break;
+                case ArmStage.Removed:
+                    Hediff_MissingPart removed = MissingPart(bob, shoulder);
+                    WoundCause cause = Cause(removed);
+                    string removalTip = removed != null ? Tip(removed, bob) : "";
+                    Check(cause?.Context == WoundContext.Operation && cause.Doctor == "Mara" && !cause.Failed && !cause.Operation.NullOrEmpty()
+                        && Fields(cause) == expectedArmCause && removalTip.Contains("Cause: operation by Mara: " + Strip(cause.Operation))
+                        && CountOf(removalTip, "Cause:") == 1 && HasTimeSince(removalTip)
+                        && parts.All(h => h == removed || Cause(h) == null),
+                        "the loaded shoulder loss records only Mara's removal of the bionic arm", detail);
+                    CheckExpiredBattle(map);
+                    Finish(null);
+                    return;
+            }
+            ArmStage next = stage + 1;
+            SaveArmCheckpoint(next);
+            if (expired != null)
+            {
+                Check(expired.combatLogEntry == null && Strip(expired.combatLogText) == expiredSentence,
+                    "saving Joy clears the stale battle reference but keeps the sentence");
+            }
+            LoadArmCheckpoint(next);
+        }
+
+        /// <summary>
+        /// Let BattleLog.Add retire a real fight. Only the clock advances between the later fights, so the injury
+        /// cannot heal. The shot stays on the wound until the game saves the colony and drops its stale reference.
+        /// </summary>
+        private Hediff ExpireBattle(Map map, Pawn mara, Pawn bob)
+        {
+            Pawn victim = MakeColonist("Joy", map);
+            Pawn shooter = MakeAttacker("Ted", Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false));
+            expiredShooterId = shooter.thingIDNumber;
+            ThingDef rifle = ThingDef.Named("Gun_AssaultRifle");
+            BattleLogEntry_RangedImpact Impact(Pawn from, Pawn to) =>
+                new BattleLogEntry_RangedImpact(from, to, to, rifle, rifle.Verbs[0].defaultProjectile, null);
+            DamageWorker.DamageResult result = victim.TakeDamage(Plain(DamageDefOf.Bullet, 5f, shooter, victim.RaceProps.body.corePart, rifle));
+            BattleLogEntry_RangedImpact entry = Impact(shooter, victim);
+            BattleLog log = Find.BattleLog;
+            log.Add(entry);
+            result.AssociateWithLog(entry);
+            Hediff wound = victim.health.hediffSet.hediffs.Single(h => h.combatLogEntry?.Target == entry);
+            expiredWoundId = wound.loadID;
+            expiredCause = Fields(Cause(wound));
+            expiredSentence = Strip(wound.combatLogText);
+            expiredDate = GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(map.Tile));
+            Check(log.IsEntryActive(entry) && log.AnyEntryConcerns(shooter) && Cause(wound)?.Attacker == "Ted"
+                && !expiredSentence.NullOrEmpty() && expiredSentence.Contains("Ted") && Tip(wound, victim).Contains(expiredSentence),
+                "Ted's shot at Joy starts with a live battle log entry and its sentence");
+
+            // BattleLog compares the entry's absolute timestamp with TicksGame, which starts at a different
+            // date. Pass its seven-day cutoff on that clock, then let each later fight end before the next.
+            Find.TickManager.DebugSetTicksGame(Math.Max(Find.TickManager.TicksGame, entry.Timestamp) + 8 * GenDate.TicksPerDay);
+            for (int i = 0; i < 20; i++)
+            {
+                if (i == 19)
+                {
+                    Check(log.IsEntryActive(entry), "Joy's fight is still among the twenty most recent battles");
+                }
+                Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + Battle.TicksForBattleExit + 1);
+                log.Add(Impact(mara, bob));
+            }
+            Check(!log.IsEntryActive(entry) && !log.AnyEntryConcerns(shooter) && wound.combatLogEntry?.Target == entry,
+                "the battle log itself drops the fight before the shooter is discarded or the wound saved",
+                log.Battles.Count + " battles, entry active: " + log.IsEntryActive(entry) + ", timestamp " + entry.Timestamp
+                    + ", game tick " + Find.TickManager.TicksGame);
+            Find.WorldPawns.RemoveAndDiscardPawnViaGC(shooter);
+            Check(shooter.Discarded && !Find.WorldPawns.Contains(shooter) && wound.combatLogEntry?.Target == entry,
+                "the game discards Ted while Joy's wound still points to the old entry");
+            return wound;
+        }
+
+        private void CheckExpiredBattle(Map map)
+        {
+            Pawn victim = TestPawn(map, "Joy");
+            Hediff wound = victim.health.hediffSet.hediffs.Single(h => h.loadID == expiredWoundId);
+            string tip = Tip(wound, victim);
+            Check(wound.combatLogEntry?.Target == null && !Find.BattleLog.AnyEntryConcerns(victim)
+                && AllTestPawns(map).All(p => p.thingIDNumber != expiredShooterId) && Strip(wound.combatLogText) == expiredSentence
+                && Cause(wound)?.Attacker == "Ted" && Fields(Cause(wound)) == expiredCause
+                && CountOf(tip, "Cause:") == 1 && CountOf(tip, expiredSentence) == 1 && tip.Contains(expiredDate)
+                && (WhoShotLoaded ? CountOf(tip, "Occurred ") == 1 && !HasTimeSince(tip) : HasTimeSince(tip)),
+                "after natural battle log expiry and a reload Joy's tooltip keeps the sentence once, the shooter and the original date", tip);
+        }
+    }
+}

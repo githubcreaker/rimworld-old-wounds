@@ -130,6 +130,13 @@ name = "baseline"
 configs = ["core", "all", "Royalty", "Ideology", "Biotech", "Anomaly", "Odyssey"]
 
 [[tests.groups]]
+name = "quality-colors"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "3513846773", package_id = "DawnsGlow.qualcolor", name = "Quality Colors (Continued)" },
+]
+
+[[tests.groups]]
 name = "ebf-mse2"
 configs = ["core"]
 mods = [

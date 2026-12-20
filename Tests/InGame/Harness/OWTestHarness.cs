@@ -12,6 +12,7 @@ using RimWorld;
 using RimWorld.Planet;
 using UnityEngine;
 using Verse;
+using Verse.AI.Group;
 using EngineInput = UnityEngine.InputSystem.InputSystem;
 using EngineMouse = UnityEngine.InputSystem.Mouse;
 
@@ -20,13 +21,14 @@ namespace OWTest
     /// <summary>
     /// In-game tests for Old Wounds (see Tests/InGame/README.md). Inert unless the game is started with -owtest=main, load,
     /// german or reinstall. main starts a quick-test colony, wounds test pawns in each way the mod records, checks the causes
-    /// and the tooltips, saves the colony, then checks the time line's settings and clicks the settings page. load loads that colony and checks that every cause came back as saved.
+    /// and the tooltips, saves the colony, then checks the time line's settings and clicks the settings page. load checks
+    /// that every cause came back as saved, then loads each stage of Bob's arm and checks a fight the battle log dropped.
     /// german loads it in a game in German, with a few of the mod's texts translated, and checks the tooltips and the
     /// settings page. reinstall loads the colony that the loader without the mod (Tests/InGame/Plain) saved again, and checks the
     /// fallback for wounds saved without the mod. Each check is logged as "[OWTEST] PASS ..." or, as a warning,
     /// "[OWTEST] FAIL ...", then one "[OWTEST] RESULT" line, and the game quits.
     /// </summary>
-    public class OWTestComponent : GameComponent
+    public partial class OWTestComponent : GameComponent
     {
         internal const string P = "[OWTEST] ";
         internal const string SaveName = "OWTest_Colony";
@@ -102,6 +104,11 @@ namespace OWTest
                         {
                             return;
                         }
+                        if (scenario == "load" && resume != null)
+                        {
+                            ResumeArmChecks();
+                            return;
+                        }
                         // A few ticks first, so that the game's own <c>tickAdded</c>, which reinstall falls back to, is above 0.
                         while ((scenario == "main" || scenario == "preview") && Find.TickManager.TicksGame < 10)
                         {
@@ -128,7 +135,8 @@ namespace OWTest
                                 return;
                             case "load":
                                 LoadChecks();
-                                break;
+                                LoadArmCheckpoint(ArmStage.Scar);
+                                return;
                             case "german":
                                 GermanChecks();
                                 if (headless)
@@ -392,6 +400,7 @@ namespace OWTest
         {
             // What Old Wounds started with, as its developer summary says; first, before any check registers a finder.
             DiagnosticsChecks();
+            HarmonyDependencyChecks();
             // How Old Wounds handles each condition the game and its expansions define, against the reviewed list.
             CoverageChecks();
             Map map = Find.CurrentMap;
@@ -413,13 +422,11 @@ namespace OWTest
             scar.TryGetComp<HediffComp_GetsPermanent>().IsPermanent = true;
             Check(Cause(scar) is WoundCause scarCause && scarCause.Evidence == Evidence.Observed && scarCause.Attacker == "Zed",
                 "a cut on Bob's hand from Zed is recorded as Zed's", Describe(scar));
+            SaveArmCheckpoint(ArmStage.Scar);
 
             // Vex shoots the arm off with a good assault rifle: more than twice the arm's health, which the game doesn't
             // reduce to spare the part.
-            float damage = PastHealth(bob, arm);
-            DamageInfo shot = new DamageInfo(DamageDefOf.Bullet, damage, 2f, -1f, vex, arm, rifle, weaponQuality: QualityCategory.Good);
-            shot.SetAllowDamagePropagation(false);
-            bob.TakeDamage(shot);
+            ShootOffArm(bob, arm, vex, rifle);
             Hediff_MissingPart missingArm = MissingPart(bob, arm);
             Check(missingArm != null, "Vex's shot takes Bob's arm off");
             Check(!bob.health.hediffSet.hediffs.Contains(scar), "the scar on Bob's hand went with the arm");
@@ -562,15 +569,15 @@ namespace OWTest
             }
 
             // Removing it again: the shoulder is missing with the operation as its cause.
-            Operate(bob, mara, DefDatabase<RecipeDef>.GetNamed("RemoveBodyPart"), shoulder, null);
+            SavedOperation expectedRemoval = RemoveBionicArm(bob, mara, shoulder);
             Hediff_MissingPart removed = MissingPart(bob, shoulder);
             WoundCause removedCause = Cause(removed);
             Check(removed != null && removedCause != null && removedCause.Evidence == Evidence.Contextual && removedCause.Context == WoundContext.Operation
                 && removedCause.Doctor == "Mara" && !removedCause.Failed && !removedCause.Operation.NullOrEmpty(),
                 "removing the bionic arm leaves the shoulder missing, with Mara's operation as its cause", Describe(removed));
             tip = removed != null ? Tip(removed, bob) : "";
-            Check(removedCause?.operation?.Implant == "BionicArm" && removedCause.Operation == removedCause.operation.Original
-                && tip.Contains("Cause: operation by Mara: " + removedCause.Operation),
+            Check(removedCause?.operation == expectedRemoval && removedCause.Operation == expectedRemoval.Original
+                && tip.Contains("Cause: operation by Mara: " + Strip(expectedRemoval.Original)),
                 "the operation still names the implant after Mara removed it", tip + " | " + removedCause?.operation);
             if (removedCause?.operation != null)
             {
@@ -4119,6 +4126,9 @@ namespace OWTest
         private void ExposureChecks(Map map, Pawn zed)
         {
             Pawn oz = MakeColonist("Oz", map);
+            // A role can give Oz clothing even with forceNoGear. The heat giver hits a random outside part,
+            // so even a hat can stop the one burn this test needs.
+            oz.apparel.DestroyAll();
             List<HediffGiver> givers = oz.RaceProps.hediffGiverSets.SelectMany(s => s.hediffGivers).ToList();
             HediffGiver_Hypothermia cold = givers.OfType<HediffGiver_Hypothermia>().FirstOrDefault();
             HediffGiver_Heat heat = givers.OfType<HediffGiver_Heat>().FirstOrDefault();
@@ -4202,7 +4212,7 @@ namespace OWTest
             tip = burns.Count > 0 ? Tip(burns[0], oz) : "";
             Check(burns.Count > 0 && burns.All(h => Cause(h) is WoundCause hc && hc.Evidence == Evidence.Contextual && hc.Context == WoundContext.Heat)
                 && tip.Contains("Cause: extreme heat") && HasTimeSince(tip), "burns from the heat are extreme heat's, dated",
-                string.Join("; ", burns.Select(Describe)) + "\n" + tip);
+                burns.Count == 0 ? "no burn on Oz" : string.Join("; ", burns.Select(Describe)) + "\n" + tip);
             Sample("a burn from the heat", tip);
             string zedTip = zedsCut != null ? Tip(zedsCut, oz) : "";
             string bareTip = bareCut != null ? Tip(bareCut, oz) : "";
@@ -5549,6 +5559,40 @@ namespace OWTest
             Check(ActionContexts.Depth == 0, "no action frame is left open after the metalhorror cases");
         }
 
+        /// <summary>Run the outcome of a completed bestowing ceremony, without waiting for a quest or a shuttle.</summary>
+        private void BestowingCheck(Map map)
+        {
+            Faction empire = Faction.OfEmpire;
+            Pawn recipient = MakeColonist("Yara", map);
+            RoyalTitleDef title = DefDatabase<RoyalTitleDef>.GetNamed("Yeoman");
+            int honor = empire.def.RoyalTitlesAwardableInSeniorityOrderForReading
+                .Where(t => t.seniority <= title.seniority).Sum(t => t.favorCost);
+            recipient.royalty.SetFavor(empire, honor, notifyOnFavorChanged: false);
+            Pawn bestower = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Empire_Royal_Bestower, empire,
+                forceGenerateNewPawn: true, canGeneratePawnRelations: false, forceNoGear: true));
+            GenSpawn.Spawn(bestower, CellFinder.RandomClosewalkCellNear(recipient.Position, map, 4), map);
+            Thing amplifier = ThingMaker.MakeThing(ThingDefOf.PsychicAmplifier);
+            if (!Check(recipient.GetMainPsylinkSource() == null && recipient.royalty.GetCurrentTitle(empire) == null
+                && recipient.royalty.GetTitleAwardedWhenUpdating(empire, honor) == title
+                && bestower.inventory.innerContainer.TryAdd(amplifier), "Yara starts without a psylink and is due her first psylink at the ceremony"))
+            {
+                return;
+            }
+            // The outcome uses the lord's map for the room score. No AI or jobs need to run.
+            var ceremony = new LordJob_BestowingCeremony(bestower, recipient, recipient.Position, bestower.Position)
+            {
+                lord = new Lord { lordManager = map.lordManager }
+            };
+            RitualOutcomeEffectDefOf.BestowingCeremony.GetInstance().Apply(1f, new Dictionary<Pawn, int>(), ceremony);
+            Hediff psylink = recipient.GetMainPsylinkSource();
+            string tip = psylink != null ? Tip(psylink, recipient) : "";
+            Check(amplifier.Destroyed && recipient.royalty.GetCurrentTitle(empire) == title && recipient.GetPsylinkLevel() > 0
+                && psylink != null && recipient.health.hediffSet.hediffs.Contains(psylink),
+                "the bestowing ceremony consumes the amplifier, grants the title and gives Yara a psylink", tip);
+            Check(psylink != null && Cause(psylink) == null && !tip.Contains("Cause:") && !tip.Contains("On record for") && !Dated(tip),
+                "the psylink from the ceremony has no wound cause or time", tip);
+        }
+
         /// <summary>Each expansion's own sources (section 6), where it is loaded.</summary>
         private void ExpansionChecks(Map map, Pawn doctor, Pawn zed)
         {
@@ -5562,6 +5606,7 @@ namespace OWTest
                 string tip = psylink != null ? Tip(psylink, quin) : "";
                 Check(psylink != null && Cause(psylink) == null && !tip.Contains("Cause:") && !tip.Contains("On record for") && !HasTimeSince(tip),
                     "Quin's psylink gets no cause and nothing in its tooltip", tip);
+                BestowingCheck(map);
             }
             else
             {
@@ -7120,10 +7165,14 @@ namespace OWTest
             Pawn bob = TestPawn(map, "Bob");
             Hediff missing = bob != null ? MissingPart(bob, PartNamed(bob, "Arm").parent) : null;
             string tip = missing != null ? Tip(missing, bob) : "";
-            string arm = "RemovePart".Translate(DefDatabase<HediffDef>.GetNamed("BionicArm").label).RawText + " (" + missing?.Part.Label + ")";
-            Check(missing != null && Cause(missing)?.Operation == arm && Cause(missing).operation.Original != arm
-                && tip.Contains("Ursache: Operation durch Mara: " + arm) && Regex.IsMatch(tip, GermanWhen),
-                "with no cause line translation, the game's German label precedes Mara's operation, implant and shoulder in German", tip + " / " + arm);
+            // main checked the bill before removal. The comparison above checks the original and all its fields again.
+            SavedOperation removal = Cause(missing)?.operation;
+            bool custom = removal != null && removal.Recipe == null;
+            string arm = custom ? removal.Original : missing != null ? StandardArmBill(missing.Part).Original : null;
+            Check(removal != null && !arm.NullOrEmpty() && Cause(missing).Operation == arm && (custom || removal.Original != arm)
+                && tip.Contains("Ursache: Operation durch Mara: " + Strip(arm)) && Regex.IsMatch(tip, GermanWhen),
+                custom ? "Mara's operation in German keeps the custom wording of the bill"
+                    : "with no cause line translation, the game's German label precedes Mara's operation, implant and shoulder in German", tip + " / " + arm);
             Pawn cal = TestPawn(map, "Cal");
             Hediff merged = cal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && Cause(h)?.Merges == 1);
             tip = merged != null ? Tip(merged, cal) : "";
@@ -7409,15 +7458,36 @@ namespace OWTest
             public override string Label => "custom {OPERATION}";
         }
 
+        private static SavedOperation StandardArmBill(BodyPartRecord shoulder)
+        {
+            string label = "RemovePart".Translate(HediffDef.Named("BionicArm").label).RawText + " (" + shoulder.Label + ")";
+            return new SavedOperation(label, "RemoveBodyPart", shoulder.body.defName, shoulder.Index, shoulder.def.defName,
+                shoulder.untranslatedCustomLabel, Implant: "BionicArm");
+        }
+
+        private SavedOperation RemoveBionicArm(Pawn patient, Pawn doctor, BodyPartRecord shoulder)
+        {
+            // Compare with the bill the doctor saw. Extra text such as a health multiplier belongs to the
+            // original bill and cannot be rebuilt from the implant and shoulder alone.
+            SavedOperation standard = StandardArmBill(shoulder);
+            string label = null;
+            Operate(patient, doctor, RecipeDefOf.RemoveBodyPart, shoulder, null, bill => label = bill.Label);
+            Check(!label.NullOrEmpty() && label.Contains(HediffDef.Named("BionicArm").label) && label.Contains(shoulder.Label),
+                "the bill names the bionic arm and the shoulder before removal", label);
+            return label == standard.Original ? standard : new SavedOperation(label);
+        }
+
         private void OperationChecks(Hediff wound, SavedOperation removal)
         {
+            // Exercise the guards for a standard bill even when another mod gave this removal custom wording.
+            SavedOperation standard = StandardArmBill(wound.Part);
             const string original = "as recorded";
-            SavedOperation saved = removal with { Original = original };
+            SavedOperation saved = standard with { Original = original };
             BodyPartRecord other = wound.Part.body.AllParts.First(p => p.def == wound.Part.def && p != wound.Part);
-            Check(saved.Now == removal.Original && (saved with { Recipe = "OWTest_NoRecipe" }).Now == original
+            Check(saved.Now == standard.Original && (saved with { Recipe = "OWTest_NoRecipe" }).Now == original
                 && (saved with { Body = "OWTest_NoBody" }).Now == original && (saved with { Index = int.MaxValue }).Now == original
                 && (saved with { Index = other.Index }).Now == original && (saved with { Implant = "OWTest_NoImplant" }).Now == original,
-                "a missing recipe, body, part or implant, or the opposite shoulder at the saved index, keeps the original bill", removal.ToString());
+                "a missing recipe, body, part or implant, or the opposite shoulder at the saved index, keeps the original bill", standard.ToString());
 
             CustomBill bill = new CustomBill { recipe = DefDatabase<RecipeDef>.GetNamed("InstallBionicArm"), Part = wound.Part };
             Check(SavedOperation.Of(bill) == new SavedOperation(bill.Label), "another mod's custom bill keeps its wording");
@@ -7444,7 +7514,7 @@ namespace OWTest
                     Tip(wound, wound.pawn), Strip((string)AccessTools.Method(typeof(SettingsWindow), "SampleCauseLine").Invoke(null, null)),
                     CauseText.CauseLine("Mara: {CAUSE}"),
                 });
-                Check(lines[0].Contains("[operation by Mara: " + removal.Original + "] / why") && !lines[0].Contains("Cause: ")
+                Check(lines[0].Contains("[operation by Mara: " + Strip(removal.Original) + "] / why") && !lines[0].Contains("Cause: ")
                     && lines[1].StartsWith("[") && lines[1].EndsWith("] / why") && lines[2] == "[Mara: {CAUSE}] / why",
                     "a translator can put the cause before its label in a tooltip and the preview, braces intact", string.Join(" / ", lines));
             }
@@ -7473,7 +7543,8 @@ namespace OWTest
         }
 
         /// <summary>Completes an operation as a doctor would, with the outcome given (null: always succeeds).</summary>
-        private void Operate(Pawn patient, Pawn doctor, RecipeDef recipe, BodyPartRecord part, SurgeryOutcomeEffectDef outcome)
+        private void Operate(Pawn patient, Pawn doctor, RecipeDef recipe, BodyPartRecord part, SurgeryOutcomeEffectDef outcome,
+            Action<Bill_Medical> beforeOperation = null)
         {
             SurgeryOutcomeEffectDef saved = recipe.surgeryOutcomeEffect;
             recipe.surgeryOutcomeEffect = outcome;
@@ -7487,6 +7558,7 @@ namespace OWTest
                 Bill_Medical bill = new Bill_Medical(recipe, null);
                 patient.BillStack.AddBill(bill);
                 bill.Part = part;
+                beforeOperation?.Invoke(bill);
                 bill.Notify_IterationCompleted(doctor, new List<Thing>());
             }
             finally

@@ -110,6 +110,16 @@ class Settings(unittest.TestCase):
         groups = {group["name"]: group["configs"] for group in TEST["groups"]}
         self.assertEqual(groups["psycasts"], ["Royalty", "all"])
 
+    def test_quality_colors_runs_its_checks_on_core_and_all(self):
+        group = next(g for g in TEST["groups"] if g["name"] == "quality-colors")
+        self.assertEqual(group["configs"], ["core", "all"])
+        (item,) = group["mods"]
+        self.assertEqual(item["workshop_id"], "3513846773")
+        self.assertEqual(
+            TEST["skips"]["the Quality Colors checks"],
+            {"mods": [item["package_id"].lower()]},
+        )
+
     def test_only_main_starts_a_new_colony(self):
         self.assertFalse(PROFILE["defaults"]["quick"])
         self.assertEqual(PROFILE["scenario"]["main"], {"quick": True})

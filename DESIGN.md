@@ -78,7 +78,7 @@ still in old saves. That part of the original mod's description is right.
 
 | What the player sees | Vanilla cause |
 |---|---|
-| A wound's "Cause:" line disappears after a while | `BattleLog` keeps 20 battles. Past that, it drops the oldest once its last entry is 7 days (420,000 ticks) old. Worse, `Battle.Notify_PawnDiscarded` deletes every entry that concerns a discarded pawn. `WorldPawnGC` discards dead raiders routinely, so the line can vanish within days of the fight. |
+| A wound's "Cause:" line disappears after a while | `BattleLog` keeps at least 20 battles. Past that, it drops the oldest when `TicksGame` exceeds the battle's `LastEntryTimestamp` by more than 420,000 ticks. That timestamp uses the absolute clock, so this can take longer than seven days of play. `Battle.Notify_PawnDiscarded` also deletes entries that concern a discarded pawn. `WorldPawnGC` discards dead raiders routinely, so the line can vanish within days of the fight. |
 | Scars and missing limbs on starting colonists and recruits | `AgeInjuryUtility.GenerateRandomOldAgeInjuries` invents them during pawn generation: a 15% roll per eighth of life expectancy (humanlikes), with some becoming amputations and half of lost legs getting a peg leg (installed with no surgeon). These have no cause by design. |
 | Surgery scars, amputations, harvested organs | `Recipe_RemoveBodyPart.DamagePart` and `HealthUtility.GiveRandomSurgeryInjuries` call `TakeDamage` with no instigator and no log. The surgeon is recorded only in a `DidSurgery` tale. |
 | Frostbite, heat burns, vacuum burns | `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn` call `TakeDamage` with no instigator. Heat and terrain burns use the same `Burn` def as fire, but only fire writes a log. |
@@ -662,7 +662,9 @@ vanilla's fields at draw time:
 
 - **Harmony is a hard dependency.** About.xml declares `brrainz.harmony` in
   `modDependencies` and `loadAfter`, unlike Same Room Lovin', which uses it
-  optionally. The missing-dependency message is not tested yet.
+  optionally. The harness temporarily hides Harmony from the game's dependency
+  lookup in memory. It checks the Mods page warning names Harmony, then restores
+  the lookup and checks the warning clears and the load order is unchanged.
 - Prefixes, postfixes and finalizers. No transpilers.
 - **Each patch class goes in on its own,** as Harmony's `PatchAll` puts
   them in one after another, but so that one that fails is reported once and
@@ -693,7 +695,8 @@ vanilla's fields at draw time:
   where no finder gives one. Recording a cause depends on none of them.
 - **Tested with other mods** (`python3 -I Tests/run.py game --with-mod`, the tests'
   [README](Tests/InGame/README.md)). Quality Colors (Continued): `main`
-  checks that the tooltip keeps its color for a weapon's quality. Vanilla
+  checks that the tooltip keeps its color for a weapon's quality. Releases
+  run this group with Core alone and with all expansions. Vanilla
   Expanded Framework alone: all seven configurations pass as without it.
   With Vanilla Weapons Expanded and its Heavy Weapons on it: five of their
   weapons, each fired through its own verb as a colonist ordered to attack
@@ -892,21 +895,20 @@ In every configuration:
 
 1. **Bob's arm.** A pawn with a hand scar loses the arm to a named shooter
    with a rifle. The missing arm shows the shooter, the rifle, the date and
-   the place; the hand scar is gone. Install a bionic arm: no cause remains
-   for that arm, in the tooltip or in the save. Remove the bionic: the arm is
-   missing with the removal operation as its cause. Each step is checked in
-   the running game; the colony is saved after the last and checked again
-   once loaded. A save and reload after each step is planned.
+   the place. The hand scar is gone. Installing a bionic arm clears the cause
+   from the tooltip and the save. Removing the bionic leaves the shoulder
+   missing with the removal operation as its cause. The harness saves and
+   reloads the colony at each step, starting with the scar.
 2. **Healing clears.** A cut heals fully; a scar is cured (biosculpter,
    healer mech serum where available). Nothing remains in the tooltip or the
    save.
 3. **Merges.** Two burns from different sources on one part: first cause,
    most recent, count. Repeat with a tended injury, which doesn't merge.
 4. **Operations.** Success, failure, and a removal-only operation.
-5. **Expired log.** The attacker is discarded and the wound's battle log
-   entry dropped, as the log drops an old fight, rather than waiting for the
-   log to drop it: the cause still shows. Letting the log drop it on its own
-   is planned.
+5. **Expired log.** Advance the clock past the cutoff and add 20 later
+   battles. The log keeps the fight through the nineteenth and drops it on
+   the twentieth. Discard the attacker, save and reload. The wound keeps
+   the cause and original date, and the game's sentence appears once.
 6. **Old save.** Load a save made without the mod: fallback text only, no
    invented surgeon, attacker or date.
 7. **Removal.** Remove the mod from a copy of a populated save, load, save,
@@ -928,8 +930,8 @@ is checked against what is loaded, and the patch classes are checked to go
 in one at a time, a failing one leaving the next in place (4.8).
 
 Each other expansion alone exercises its own injury sources: Royalty
-(a psylink gained, its level set directly; the ritual that grants one is
-planned), Ideology (blinding, scarification, biosculpter cures),
+(a psylink given directly and one granted by the outcome of a bestowing
+ceremony), Ideology (blinding, scarification, biosculpter cures),
 Biotech (genes that prevent or cure scars, sterilization failures), Odyssey
 (vacuum burns, orbit and surface places).
 

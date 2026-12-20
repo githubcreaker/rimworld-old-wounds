@@ -60,6 +60,7 @@ The shared runner takes `--package`, `--inventory` and `--work` as described in 
 | Group | Configurations | Other mods |
 | --- | --- | --- |
 | `baseline` | all seven | none |
+| `quality-colors` | `core`, `all` | Quality Colors (Continued) |
 | `ebf-mse2` | `core` | Elite Bionics Framework, Medical System Expansion 2 |
 | `character-editor` | `core`, `all` | Character Editor |
 | `outposts` | `core`, `all` | Vanilla Expanded Framework, Vanilla Outposts Expanded |
@@ -72,7 +73,7 @@ The shared runner takes `--package`, `--inventory` and `--work` as described in 
 | `epoe-ebf` | `core`, `all` | Elite Bionics Framework, Expanded Prosthetics and Organ Engineering - Forked |
 | `weapons` | `core`, `all` | Vanilla Expanded Framework, Vanilla Weapons Expanded, Vanilla Weapons Expanded - Heavy Weapons |
 
-The 140 launches must all pass. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
+All 150 launches must pass. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the weapon color checks in `quality-colors` or the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
 
 `qualify` says how to publish on the Steam Workshop, and lists what is left to check by hand: the preview image and the wording of the changelog.
 
