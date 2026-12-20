@@ -204,7 +204,10 @@ class Workshop(unittest.TestCase):
 
 class Runner(unittest.TestCase):
     def test_only_main_and_load_share_outside_the_two_controls(self):
-        data = json.loads(tools("game", "--batch", "--plan-json"))
+        data = json.loads(tools("game", "--plan-json"))
+        self.assertEqual(data, json.loads(tools("game", "--batch", "--plan-json")))
+        separate = json.loads(tools("game", "--standalone", "--plan-json"))
+        self.assertEqual((separate["scenarios"], separate["processes"]), (35, 35))
         self.assertEqual((data["scenarios"], data["processes"]), (35, 30))
         self.assertEqual(
             [

@@ -1,6 +1,6 @@
 # In-game tests
 
-These tests run the mod in RimWorld 1.7 itself, in seven expansion configurations: no expansion (`core`), all five (`all`), and each alone (`Royalty`, `Ideology`, `Biotech`, `Anomaly`, `Odyssey`), as [DESIGN.md](../../DESIGN.md#6-testing) sets out. By default, local tests start the game five times per configuration, once per scenario. A small test mod, the harness (`Harness/`, `packageId` `owtest.harness`), runs the checks, logs each to the game's log, and quits the game. A second, the loader (`Plain/`, `packageId` `owtest.plain`), names nothing from Old Wounds, so the game can run it without the mod. The [shared runner](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/InGame/README.md) reads [runner.toml](runner.toml) and [release.toml](../Release/release.toml). Old Wounds keeps its screenshot, benchmark and coverage handling in [hooks.py](hooks.py) and [report.sh](report.sh).
+These tests run the mod in RimWorld 1.7 itself, in seven expansion configurations: no expansion (`core`), all five (`all`), and each alone (`Royalty`, `Ideology`, `Biotech`, `Anomaly`, `Odyssey`), as [DESIGN.md](../../DESIGN.md#6-testing) sets out. Each configuration runs five scenarios. A small test mod, the harness (`Harness/`, `packageId` `owtest.harness`), runs the checks, logs each to the game's log, and quits the game. A second, the loader (`Plain/`, `packageId` `owtest.plain`), names nothing from Old Wounds, so the game can run it without the mod. The [shared runner](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/InGame/README.md) reads [runner.toml](runner.toml) and [release.toml](../Release/release.toml). Old Wounds keeps its screenshot, benchmark and coverage handling in [hooks.py](hooks.py) and [report.sh](report.sh).
 
 World generation can queue an `Ideo` for removal and then give it to a faction. Before the first tick of a new test game, the harness calls `TestWorldIdeos.CheckRemovalQueue` from `rimworld-common`. It removes only entries a faction holds and logs each correction with `[OWTEST]`. Loading a save leaves its queue untouched.
 
@@ -14,9 +14,11 @@ From the repository root, preview the launches with `python3 -I Tests/run.py gam
 python3 -I Tests/run.py game
 ```
 
-Use `--batch` to run `main` and `load` in one process where the profile allows it. The harness returns to an empty menu and opens the original save from disk. The arm and battle log checks still reload their checkpoints. The baseline keeps separate starts for `core` and `all` to test loading after a restart. The full local run takes 30 launches for 35 results. The German, removal and reinstall scenarios always start separately.
+By default, `main` and `load` share one process where the profile allows it. The harness returns to an empty menu and opens the original save from disk. The arm and battle log checks still reload their checkpoints. The baseline keeps separate starts for `core` and `all` to test loading after a restart. The full local run takes 30 launches for 35 results. The German, removal and reinstall scenarios always start separately.
 
-Preview the process boundaries with `python3 -I Tests/run.py game --batch --plan-json --config Ideology load`. Omit `--plan-json` to run that selection. Each scenario keeps its log, standard output and result row. The complete process logs and timing index are in `results/batch-*`. For a pair, each scenario has its own timeout and the game has 15 seconds to quit after `BATCH END`.
+Use `python3 -I Tests/run.py game --standalone` for a fresh process per scenario (35 launches for the full run). Explicit `--batch` still selects the default behavior.
+
+Preview the process boundaries with `python3 -I Tests/run.py game --plan-json --config Ideology load`. Omit `--plan-json` to run that selection. Each scenario keeps its log, standard output and result row. The complete process logs and timing index are in `results/batch-*`. For a pair, each scenario has its own timeout and the game has 15 seconds to quit after `BATCH END`.
 
 To run only selected configurations, name them on the command line. You can also name a scenario such as `reinstall`. The runner schedules its prerequisites (`main` and `remove`) in order, so each save exists before the next launch tries to load it.
 
