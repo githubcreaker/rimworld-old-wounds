@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- Test only, never shipped, and not a translation to start from: TRANSLATING.md says how to make one. German for a few of
+     Old Wounds' texts, as a translation mod would give, which the runner adds to its copy of the harness. Only a game in
+     German loads it, as the german scenario's is. That expects these texts as they are here, and English for the rest,
+     as for the age, the place and "not recorded", which it needs left out of this file. -->
+<LanguageData>
+	<OldWounds.AttackerWithWeapon>{ATTACKER}, mit {WEAPON}</OldWounds.AttackerWithWeapon>
+	<OldWounds.OperationBy>Operation durch {DOCTOR}: {OPERATION}</OldWounds.OperationBy>
+	<OldWounds.MergedOnce>Seitdem verschlimmert: {CAUSE}</OldWounds.MergedOnce>
+	<OldWounds.Ago>vor {PERIOD}</OldWounds.Ago>
+	<OldWounds.JustNow>gerade eben</OldWounds.JustNow>
+	<OldWounds.Settings.Title>Alte Wunden</OldWounds.Settings.Title>
+	<OldWounds.Settings.Time>Wann</OldWounds.Settings.Time>
+	<OldWounds.Settings.Preview>Vorschau</OldWounds.Settings.Preview>
+</LanguageData>

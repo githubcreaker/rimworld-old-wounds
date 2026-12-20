@@ -248,10 +248,15 @@ class Hooks(unittest.TestCase):
         self.assertEqual(
             run.scenarios["remove"].mods, ["brrainz.harmony", "$extras", "owtest.plain"]
         )
-        self.launch.name = "main"
-        self.launch.args = []
-        hooks["before"](run, self.launch)
-        self.assertEqual(self.launch.args, [f"-owtestshots={self.work}/core"])
+        for name, shots in [("load", False), ("german", True), ("main", True)]:
+            with self.subTest(name=name):
+                self.launch.name = name
+                self.launch.args = []
+                hooks["before"](run, self.launch)
+                self.assertEqual(
+                    self.launch.args,
+                    [f"-owtestshots={self.work}/core"] if shots else [],
+                )
         stale = run.results / "core-coverage.tsv"
         write(stale, "previous run")
         hooks["after"](run, self.launch)

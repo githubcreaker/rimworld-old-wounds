@@ -66,10 +66,10 @@ code = ["Source"]
 
 [tests]
 runner = ["{python}", "-I", "{common}/run.py", "game"]
-# main wounds test pawns and saves the colony; load loads it with the mod;
-# remove loads it without the mod and saves it again; reinstall loads that with
-# the mod.
-scenarios = ["main", "load", "remove", "reinstall"]
+# main wounds test pawns and saves the colony; load loads it with the mod, and
+# german in a game in German; remove loads it without the mod and saves it
+# again; reinstall loads that with the mod.
+scenarios = ["main", "load", "german", "remove", "reinstall"]
 without_mod = ["remove"]
 # The mods the game runner adds: the harness that runs the checks in the game,
 # and the one that only saves a colony, in the run without Old Wounds.

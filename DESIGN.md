@@ -534,7 +534,8 @@ tests until the list is reviewed.
    does, and whether the wound's label names the weapon; one that names the
    patient isn't cached with the cause), so a change applies to every wound
    at once, old ones included, and nothing about it is saved with a game. They're kept in RimWorld's Config
-   folder. The separator is saved in brackets, since the game reads XML
+   folder, in a file the game names by the mod's folder and class, so a
+   translation can change the mod's name in Options without losing them. The separator is saved in brackets, since the game reads XML
    without its whitespace, which would empty a separator of spaces.
 
    The page offers switches, arrows and a separator field, not a free-form
@@ -855,7 +856,7 @@ vanilla's fields at draw time:
 Configurations: **Core only, all five expansions, and each expansion
 alone** (seven in all). `python3 -I Tests/run.py game` runs the
 [Old Wounds harness](Tests/InGame/README.md) with the pinned shared runner.
-The guide lists what each scenario checks. The
+The guide lists what each scenario checks, one of them in a game in German. The
 review's [32-configuration matrix](Old-Wounds-DLC-matrix.md) stays a reference if a bug points at a
 specific combination.
 
@@ -1136,3 +1137,6 @@ reproduced these in the game. Each was checked against the build since.
 | [MODDERS.md](MODDERS.md) still said `Attacker` is "a warg", in the language of the time (the same review) | **Fixed:** it says what `Attacker` and `Doctor` give, and what they fall back to. [TRANSLATING.md](TRANSLATING.md) is new, for translators. |
 | A numbered mech whose label another mod words, saved as text with no kind, read as male, "he": no gender was taken for one not known (a review of those fixes) | **Fixed** (4.3): the gender is saved as it was, none included, and is unknown only for what isn't a pawn. An animal so worded is still an animal. Tested with a mech and an animal whose labels a patch of the tests' own words, and a trap, as recorded and after a save and a load. |
 | `DoctorNamed` was true for a cause with no doctor, as its default for causes saved before it was is true (the same review) | **Fixed:** it is false where there is no doctor, and [MODDERS.md](MODDERS.md) says to check `Doctor` first. Tested. |
+| The harness's list of the mod's texts had 74 of its 75, all but the settings page's warning about "Who shot my leg off?", so nothing in game checked that one's English (a review of the tests) | **Fixed** (6): it has every one, and each scenario with the mod also fails where English has a text the list doesn't. |
+| Other languages were tested only with rules and texts put in as an English game ran, so nothing showed that the game loads a translation, or what one that leaves texts out looks like (the same review) | **Fixed** (6): a fifth scenario, `german`, starts the game in German, with a few of the mod's texts in German, as a translation mod would give, and loads the colony saved in English: the settings page, the tooltips of saved and new wounds, and English for the rest. |
+| The mod's name in Options and the title of its settings window were in the code (the same review) | **Fixed** (4.5): `OldWounds.Settings.Title`. The settings' file goes by the mod's folder and class, so it stays the same. Tested in English and in German. |

@@ -117,6 +117,8 @@
 	<OldWounds.QuillFurtherMany>{COUNT} more quills recorded, the last: {CAUSE}</OldWounds.QuillFurtherMany>
 
 	<!-- The settings page, in Options > Mod options. -->
+	<!-- The mod's name in the list there, and the title of its page. -->
+	<OldWounds.Settings.Title>Old Wounds</OldWounds.Settings.Title>
 	<!-- At the top of the settings page, in a red box, where Tixiv's "Who shot my leg off?" or its 1.7 port is loaded.
 	     {MOD} is that mod's name as the mod list shows it. Best kept short, about two lines as in English, so that the page
 	     fits its window; where it doesn't fit, the page scrolls. -->

@@ -18,10 +18,11 @@ using EngineMouse = UnityEngine.InputSystem.Mouse;
 namespace OWTest
 {
     /// <summary>
-    /// In-game tests for Old Wounds (see Tests/InGame/README.md). Inert unless the game is started with -owtest=main, load
-    /// or reinstall. main starts a quick-test colony, wounds test pawns in each way the mod records, checks the causes
+    /// In-game tests for Old Wounds (see Tests/InGame/README.md). Inert unless the game is started with -owtest=main, load,
+    /// german or reinstall. main starts a quick-test colony, wounds test pawns in each way the mod records, checks the causes
     /// and the tooltips, saves the colony, then checks the time line's settings and clicks the settings page. load loads that colony and checks that every cause came back as saved.
-    /// reinstall loads the colony that the loader without the mod (Tests/InGame/Plain) saved again, and checks the
+    /// german loads it in a game in German, with a few of the mod's texts translated, and checks the tooltips and the
+    /// settings page. reinstall loads the colony that the loader without the mod (Tests/InGame/Plain) saved again, and checks the
     /// fallback for wounds saved without the mod. Each check is logged as "[OWTEST] PASS ..." or, as a warning,
     /// "[OWTEST] FAIL ...", then one "[OWTEST] RESULT" line, and the game quits.
     /// </summary>
@@ -31,9 +32,9 @@ namespace OWTest
         internal const string SaveName = "OWTest_Colony";
         internal const string RemovedSaveName = "OWTest_Removed";
         private const string LastName = "Testwound";
-        private static readonly string[] Scenarios = { "main", "load", "reinstall", "preview" };
+        private static readonly string[] Scenarios = { "main", "load", "german", "reinstall", "preview" };
 
-        // Every key the mod translates: all must exist in English.
+        // Every key the mod translates: all must exist in English, and English must have no other.
         private static readonly string[] Keys =
         {
             "OldWounds.Attacker", "OldWounds.AttackerDetails", "OldWounds.KindAndFaction", "OldWounds.WeaponQuality", "OldWounds.AttackerWithWeapon", "OldWounds.UnseenAttacker", "OldWounds.OperationBy",
@@ -45,7 +46,7 @@ namespace OWTest
             "OldWounds.Emerged", "OldWounds.EmergedDuring", "OldWounds.LostWhenDowned", "OldWounds.DownedBy", "OldWounds.FurtherOnce",
             "OldWounds.FurtherMany", "OldWounds.Quills", "OldWounds.QuillsAny", "OldWounds.QuillsUnseen", "OldWounds.QuillMergedOnce",
             "OldWounds.QuillMergedMany", "OldWounds.QuillFurtherOnce", "OldWounds.QuillFurtherMany",
-            "OldWounds.Settings.Intro", "OldWounds.Settings.Time", "OldWounds.Settings.Age", "OldWounds.Settings.Place",
+            "OldWounds.Settings.Title", "OldWounds.Settings.WhoShot", "OldWounds.Settings.Intro", "OldWounds.Settings.Time", "OldWounds.Settings.Age", "OldWounds.Settings.Place",
             "OldWounds.Settings.DateAndSince", "OldWounds.Settings.SinceAndDate", "OldWounds.Settings.DateOnly",
             "OldWounds.Settings.SinceOnly", "OldWounds.Settings.MoveUp", "OldWounds.Settings.MoveDown", "OldWounds.Settings.Precision",
             "OldWounds.Settings.TwoUnits", "OldWounds.Settings.OneUnit", "OldWounds.Settings.Decimal", "OldWounds.Settings.Separator",
@@ -137,19 +138,22 @@ namespace OWTest
                                     break;
                                 }
                                 // Then the settings page, over the next frames.
-                                GenCommandLine.TryGetCommandLineArg("owtestshots", out shots);
-                                // The messages main's checks left on screen go first: the game draws each over every
-                                // window for 13 seconds, so the dozen it keeps reach the page's top rows, and the
-                                // clicks meant for those went to them.
-                                ClearMessages(log: true);
-                                dialog = new Dialog_ModSettings(LoadedModManager.GetMod<OldWoundsMod>());
-                                Find.WindowStack.Add(dialog);
-                                frames = 0;
+                                OpenSettingsPage();
                                 step = 1;
                                 return;
                             case "load":
                                 LoadChecks();
                                 break;
+                            case "german":
+                                GermanChecks();
+                                if (headless)
+                                {
+                                    Log.Message(P + "SKIP the settings page: with -headless the game draws no window");
+                                    break;
+                                }
+                                OpenSettingsPage();
+                                step = 30;
+                                return;
                             case "reinstall":
                                 ReinstallChecks();
                                 break;
@@ -283,6 +287,19 @@ namespace OWTest
                             Finish(null);
                         }
                         return;
+                    case 30:
+                        // The settings page in German, and its screenshot, as main's.
+                        if (++frames == 20 && shots != null)
+                        {
+                            Shot("settings-page-german.png");
+                        }
+                        if (frames < 30)
+                        {
+                            return;
+                        }
+                        GermanPageChecks();
+                        Finish(null);
+                        return;
                     case 10:
                         if (++frames == 30)
                         {
@@ -376,8 +393,12 @@ namespace OWTest
                 HarmonyLib.Patches info = Harmony.GetPatchInfo(AccessTools.Method(type, method));
                 Check(info != null && info.Owners.Contains("githubcreaker.OldWounds"), "Old Wounds patches " + type.Name + "." + method);
             }
-            List<string> missing = Keys.Where(k => !k.CanTranslate()).ToList();
-            Check(missing.Count == 0, "every text the mod shows has its English translation", "missing: " + string.Join(", ", missing));
+            // In English itself, whatever language the game is in.
+            LoadedLanguage english = LanguageDatabase.defaultLanguage;
+            List<string> missing = Keys.Where(k => !english.HaveTextForKey(k)).ToList();
+            List<string> unlisted = english.keyedReplacements.Keys.Where(k => k.StartsWith("OldWounds.", StringComparison.Ordinal) && !Keys.Contains(k)).ToList();
+            Check(missing.Count == 0 && unlisted.Count == 0, "every text the mod shows has its English translation, and the tests' list has every one (" + Keys.Length + ")",
+                "missing in English: " + string.Join(", ", missing) + "; missing in the tests' list: " + string.Join(", ", unlisted));
         }
 
         // ----- main: wounds of every kind, then the save
@@ -5742,6 +5763,8 @@ namespace OWTest
         {
             OldWoundsSettings live = OldWoundsMod.Settings;
             Check(live != null && live.IsDefault, "the time line's settings start as the mod ships them");
+            string title = LoadedModManager.GetMod<OldWoundsMod>().SettingsCategory();
+            Check(title == "Old Wounds", "Options lists the mod as Old Wounds", title);
 
             MissingWeaponChecks();
             PlaceholderNameChecks();
@@ -5923,6 +5946,18 @@ namespace OWTest
         {
             string line = TimeLine.Format(s, date, ago, age, place);
             Check(line == expected, "the time line is colored right: " + what, (line ?? "null") + " / expected " + (expected ?? "null"));
+        }
+
+        /// <summary>Opens the mod's settings window, as a click on the mod in Options does.</summary>
+        private void OpenSettingsPage()
+        {
+            GenCommandLine.TryGetCommandLineArg("owtestshots", out shots);
+            // The messages the checks left on screen go first: the game draws each over every window for 13 seconds, so
+            // the dozen it keeps reach the page's top rows, and the clicks meant for those went to them.
+            ClearMessages(log: true);
+            dialog = new Dialog_ModSettings(LoadedModManager.GetMod<OldWoundsMod>());
+            Find.WindowStack.Add(dialog);
+            frames = 0;
         }
 
         private static string SettingsFile(OldWoundsMod mod) =>
@@ -6944,6 +6979,164 @@ namespace OWTest
             NewWoundCheck(map);
         }
 
+        // ----- german: the colony main saved, in a game in German
+
+        private const string TitleKey = "OldWounds.Settings.Title";
+
+        // How long ago, by the tests' German file, then the age and the place, which that leaves in English.
+        private const string GermanWhen = @"\((gerade eben|vor \d[^()]*)\) · age \d+ · at ";
+
+        /// <summary>
+        /// The game started in German, as a player's, with its own German files, and with Tests/InGame/Languages/German for a
+        /// few of Old Wounds' texts, as a translation mod would give: those read in German and the rest in English, on
+        /// wounds saved in English and on new ones, with the game's German names and articles in both.
+        /// </summary>
+        private void GermanChecks()
+        {
+            Check(LoadedFromMenu.Done, "the colony was loaded from the main menu");
+            // As players have it: with developer mode on, the game puts accents on a text it shows in English.
+            Prefs.DevMode = false;
+            LoadedLanguage german = LanguageDatabase.activeLanguage;
+            LoadedLanguage english = LanguageDatabase.defaultLanguage;
+            Check(german != english && german.folderName == "German (Deutsch)" && german.Worker is LanguageWorker_German && "Cause".Translate().RawText == "Ursache",
+                "the game is in German, with its own German text and grammar", german.folderName + ", " + german.Worker.GetType().Name);
+
+            string harness = LoadedModManager.RunningModsListForReading.First(m => string.Equals(m.PackageId, "owtest.harness", StringComparison.OrdinalIgnoreCase)).RootDir;
+            List<string> translated = Keys.Where(k => german.HaveTextForKey(k)).ToList();
+            List<string> untranslated = Keys.Except(translated).ToList();
+            Check(translated.Contains(TitleKey) && translated.All(k => german.keyedReplacements[k].fileSourceFullPath.StartsWith(harness, StringComparison.Ordinal)),
+                "the game loaded the tests' German for " + translated.Count + " of Old Wounds' texts, from its file", string.Join(", ", translated));
+            List<string> wrong = untranslated.Where(k => k.Translate().RawText != english.keyedReplacements[k].value).ToList();
+            Check(untranslated.Count > 0 && wrong.Count == 0, "the " + untranslated.Count + " texts with no German read in English", string.Join(", ", wrong));
+
+            GermanSettingsChecks(german);
+            GermanWoundChecks();
+        }
+
+        /// <summary>The mod's name in Options, and that the settings' file doesn't go by it.</summary>
+        private void GermanSettingsChecks(LoadedLanguage german)
+        {
+            OldWoundsMod mod = LoadedModManager.GetMod<OldWoundsMod>();
+            string title = mod.SettingsCategory();
+            LoadedLanguage.KeyedReplacement own = german.keyedReplacements[TitleKey];
+            string fallback;
+            try
+            {
+                german.keyedReplacements.Remove(TitleKey);
+                fallback = mod.SettingsCategory();
+            }
+            finally
+            {
+                german.keyedReplacements[TitleKey] = own;
+            }
+            Check(title == "Alte Wunden" && fallback == "Old Wounds", "Options lists the mod by its German name, and by its English one where a translation has none",
+                title + " / " + fallback);
+
+            OldWoundsSettings live = OldWoundsMod.Settings;
+            string[] files;
+            OldWoundsSettings read;
+            try
+            {
+                live.showAge = false;
+                mod.WriteSettings();
+                read = ReadSettings(mod);
+                files = Directory.GetFiles(GenFilePaths.ConfigFolderPath, "Mod_*" + nameof(OldWoundsMod) + ".xml");
+            }
+            finally
+            {
+                live.Reset();
+                mod.WriteSettings();
+            }
+            Check(!read.showAge && files.Length == 1 && Path.GetFileName(files[0]) == Path.GetFileName(SettingsFile(mod)),
+                "with the German name, the settings are still in the one file named by the mod's folder and class", string.Join(", ", files));
+        }
+
+        private void GermanWoundChecks()
+        {
+            Map map = Find.CurrentMap;
+            if (!Check(File.Exists(ExpectFile), "main left what the load must find"))
+            {
+                return;
+            }
+            // The third field is the part's label, which the game gives in German now.
+            string NoPart(string line) => string.Join("|", line.Split('|').Where((_, i) => i != 2));
+            List<string> expected = File.ReadAllLines(ExpectFile).Select(NoPart).ToList();
+            List<string> found = Signatures(map).Select(NoPart).ToList();
+            Check(expected.Count > 0 && !expected.Except(found).Any() && !found.Except(expected).Any(),
+                "every test wound has the cause it was saved with in English (" + expected.Count + " wounds)",
+                "lost: " + string.Join(" / ", expected.Except(found)) + "; gained: " + string.Join(" / ", found.Except(expected)));
+
+            Pawn bob = TestPawn(map, "Bob");
+            Hediff missing = bob != null ? MissingPart(bob, PartNamed(bob, "Arm").parent) : null;
+            string tip = missing != null ? Tip(missing, bob) : "";
+            Check(tip.Contains("Ursache: Operation durch Mara: ") && Regex.IsMatch(tip, GermanWhen),
+                "Bob's missing shoulder shows Mara's operation and how long ago in German, and the age and the place in English", tip);
+            Pawn cal = TestPawn(map, "Cal");
+            Hediff merged = cal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && Cause(h)?.Merges == 1);
+            tip = merged != null ? Tip(merged, cal) : "";
+            Check(tip.Contains("Seitdem verschlimmert: Zed ("), "Cal's merged burn shows Zed as the latest, in German", tip);
+
+            // What the wounds were saved with in English, the attacker's kind and the weapon, is the game's German now.
+            List<WoundCause> shots = AllTestPawns(map).SelectMany(p => p.health.hediffSet.hediffs).Select(Cause)
+                .Where(c => c != null && c.Evidence == Evidence.Observed && c.AttackerNamed && c.attackerIs != null && c.WeaponDef == "Gun_AssaultRifle").ToList();
+            List<string> read = shots.Select(c => Strip(CauseText.Description(c, null))).ToList();
+            Check(shots.Count > 0 && shots.All(c => c.weaponLabel == "assault rifle")
+                && shots.Zip(read, (c, text) => text.StartsWith(c.Attacker + " (" + GermanKind(c.attackerIs) + ", " + c.attackerFaction + "), mit Sturmgewehr", StringComparison.Ordinal)).All(same => same),
+                "the " + shots.Count + " gunshots saved in English name the attacker's kind and the assault rifle in the game's German", string.Join(" / ", read));
+
+            Pawn ora = TestPawns(map).Where(p => ((NameTriple)p.Name).Nick == "Ora").OrderBy(p => p.thingIDNumber).FirstOrDefault();
+            Hediff old = ora?.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part?.def.defName == "Torso");
+            tip = old != null ? Tip(old, ora) : "";
+            Check(tip.Contains("Ursache: not recorded") && Regex.IsMatch(tip, @"On record for \d+ Tage"),
+                "Ora's cut from before the mod reads in English, with the game's German in it", tip);
+
+            NewWoundCheck(map);
+            if (bob == null)
+            {
+                return;
+            }
+            // Old Wounds' English text for an attacker asks for an article, and gets German's, by the gender the game's
+            // German files give the word.
+            foreach ((string kind, string part, string cause) in new[] { ("Warg", "Leg", "ein Warg"), ("Rat", "Torso", "eine Ratte") })
+            {
+                Pawn beast = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDef.Named(kind), null, forceGenerateNewPawn: true,
+                    fixedBiologicalAge: 3f, fixedChronologicalAge: 3f));
+                List<Hediff> before = bob.health.hediffSet.hediffs.ToList();
+                bob.TakeDamage(Plain(DamageDefOf.Cut, 2f, beast, PartNamed(bob, part)));
+                Hediff cut = bob.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
+                tip = cut != null ? Tip(cut, bob) : "";
+                Check(tip.Contains("Ursache: " + cause + "\n") && Regex.IsMatch(tip, GermanWhen), "a new cut from a wild animal reads \"Ursache: " + cause + "\"", tip);
+                Find.WorldPawns.PassToWorld(beast, PawnDiscardDecideMode.KeepForever);
+            }
+        }
+
+        /// <summary>What an attacker was, by the game's own label for the kind and gender saved, now.</summary>
+        private static string GermanKind(SavedLabel saved)
+        {
+            string[] fields = saved.ToString().Split('/');
+            PawnKindDef kind = DefDatabase<PawnKindDef>.GetNamedSilentFail(fields[1]);
+            return kind != null && Enum.TryParse(fields[2], out Gender gender) ? GenLabel.BestKindLabel(kind, gender) : fields[0];
+        }
+
+        private void GermanPageChecks()
+        {
+            Check(Find.WindowStack.IsOpen(dialog), "the settings window opened in German and stayed open for 30 frames");
+            Vector2 size = SettingsWindow.LastSize;
+            List<string> outside = SettingsWindow.LastControls.Where(c => c.Value.xMin < 0f || c.Value.yMin < 0f || c.Value.xMax > size.x || c.Value.yMax > size.y)
+                .Select(c => c.Key).ToList();
+            Check(SettingsWindow.LastControls.Count > 0 && outside.Count == 0 && !SettingsWindow.LastScrolls, "the page's controls are inside it, without scrolling",
+                SettingsWindow.LastControls.Count + " controls; outside: " + string.Join(", ", outside) + "; used " + SettingsWindow.LastHeight + " of " + size.y);
+            string[] expected =
+            {
+                "12. Septober 5502 (vor 1 Jahr, 2 Quartale) · age 34 · at New Hope", "12. Septober 5502 (gerade eben) · age 34 · at New Hope",
+                "On record for 1 Jahr, 2 Quartale",
+            };
+            Check(SettingsWindow.LastPreview.Select(Strip).SequenceEqual(expected), "the preview's lines are German where the tests' file has them, with the game's German dates, and English elsewhere",
+                string.Join(" / ", SettingsWindow.LastPreview));
+            string cause = Strip(SettingsWindow.LastPreviewCause);
+            Check(cause == "Ursache: Vex (Söldnerschütze, Red Fang Band), mit Sturmgewehr (gut)", "the preview's older wound has its cause, with the game's German for the kind, the weapon and its quality", cause);
+        }
+
         // ----- reinstall: the colony saved again without the mod
 
         private void ReinstallChecks()
@@ -7315,7 +7508,7 @@ namespace OWTest
     }
 
     /// <summary>
-    /// For -owtest=load and reinstall, which start without -quicktest, at the main menu: loads the colony that main saved,
+    /// For -owtest=load, german and reinstall, which start without -quicktest, at the main menu: loads the colony that main saved,
     /// or that the loader without the mod saved again.
     /// </summary>
     [StaticConstructorOnStartup]
@@ -7326,9 +7519,9 @@ namespace OWTest
 
         static LoadedFromMenu()
         {
-            if (GenCommandLine.TryGetCommandLineArg("owtest", out string scenario) && (scenario == "load" || scenario == "reinstall"))
+            if (GenCommandLine.TryGetCommandLineArg("owtest", out string scenario) && (scenario == "load" || scenario == "german" || scenario == "reinstall"))
             {
-                string name = scenario == "load" ? OWTestComponent.SaveName : OWTestComponent.RemovedSaveName;
+                string name = scenario == "reinstall" ? OWTestComponent.RemovedSaveName : OWTestComponent.SaveName;
                 LongEventHandler.QueueLongEvent(() => Load(name), "LoadingLongEvent", false, null);
             }
         }

@@ -9,6 +9,10 @@ ignore_workshop_duplicates = true
 OWTest_Harness = "Harness"
 OWTest_Plain = "Plain"
 
+# A few texts in German, as a translation mod would give, for the german scenario.
+[overlays]
+"OWTest_Harness/Languages" = "Languages"
+
 [defaults]
 mods = ["brrainz.harmony", "$extras", "$mod", "owtest.harness"]
 quick = false
@@ -16,5 +20,6 @@ quick = false
 [scenario]
 main = { quick = true }
 load = { parent = "main" }
+german = { parent = "main", language = "German (Deutsch)" }
 remove = { parent = "main", mods = ["$extras", "owtest.plain"] }
 reinstall = { parent = "remove" }

@@ -7,6 +7,9 @@ from pathlib import Path
 
 from plan import Scenario, require
 
+# The scenarios that take screenshots.
+SHOTS = ("main", "german", "preview")
+
 
 def options(parser):
     modes = parser.add_mutually_exclusive_group()
@@ -100,7 +103,7 @@ def before(run, launch):
                 launch.args.append(
                     "-owperfsave=" + pair["off" if "-off-" in launch.name else "on"]
                 )
-    if launch.name in ("main", "preview") and (a.preview or a.shots):
+    if launch.name in SHOTS and (a.preview or a.shots):
         folder = (a.preview or a.shots).resolve() / launch.config
         require("=" not in str(folder), "The game can't use '=' in the screenshot path")
         folder.mkdir(parents=True, exist_ok=True)
@@ -119,7 +122,7 @@ def after(run, launch):
         if coverage.is_file():
             coverage.replace(result)
             print(f"Coverage report: {result}", flush=True)
-    if launch.name in ("main", "preview") and (run.args.preview or run.args.shots):
+    if launch.name in SHOTS and (run.args.preview or run.args.shots):
         folder = (run.args.preview or run.args.shots).resolve() / launch.config
         print(f"Screenshot folder: {folder}", flush=True)
         for path in sorted(folder.glob("*.png")):

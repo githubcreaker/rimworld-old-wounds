@@ -53,8 +53,11 @@ namespace OldWounds
             WhoShot.Report();
         }
 
-        /// <summary>The mod's name in Options > Mod options, and the title of its settings window.</summary>
-        public override string SettingsCategory() => "Old Wounds";
+        /// <summary>
+        /// The mod's name in Options > Mod options, and the title of its settings window. Only shown: the game names the
+        /// settings' file by the mod's folder and this class.
+        /// </summary>
+        public override string SettingsCategory() => "OldWounds.Settings.Title".Translate();
 
         public override void DoSettingsWindowContents(Rect inRect) => SettingsWindow.Draw(inRect, Settings);
     }

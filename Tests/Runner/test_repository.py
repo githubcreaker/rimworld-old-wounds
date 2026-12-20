@@ -81,12 +81,14 @@ class Settings(unittest.TestCase):
         # The settings page is skipped only in a headless game. Releases draw it.
         self.assertEqual(logged, set(TEST["skips"]) | {"the settings page"})
 
-    def test_seven_configurations_and_four_scenarios(self):
+    def test_seven_configurations_and_five_scenarios(self):
         self.assertEqual(
             TEST["configs"],
             {"core": [], "all": EXPANSIONS, **{name: [name] for name in EXPANSIONS}},
         )
-        self.assertEqual(TEST["scenarios"], ["main", "load", "remove", "reinstall"])
+        self.assertEqual(
+            TEST["scenarios"], ["main", "load", "german", "remove", "reinstall"]
+        )
         self.assertEqual(TEST["without_mod"], ["remove"])
         self.assertEqual(TEST["runner_mods"], [HARNESS, PLAIN])
         self.assertEqual(
@@ -113,12 +115,37 @@ class Settings(unittest.TestCase):
         self.assertEqual(PROFILE["scenario"]["main"], {"quick": True})
         for child, parent in [
             ("load", "main"),
+            ("german", "main"),
             ("remove", "main"),
             ("reinstall", "remove"),
         ]:
             sc = PROFILE["scenario"][child]
             self.assertEqual(sc["parent"], parent)
             self.assertFalse(sc.get("quick"))
+
+    def test_only_german_runs_in_another_language(self):
+        scenarios = PROFILE["scenario"]
+        self.assertNotIn("language", PROFILE["defaults"])
+        self.assertEqual(
+            {
+                name: sc["language"]
+                for name, sc in scenarios.items()
+                if "language" in sc
+            },
+            {"german": "German (Deutsch)"},
+        )
+        self.assertEqual(PROFILE["overlays"], {"OWTest_Harness/Languages": "Languages"})
+        # The overlay gives the harness the tests' German. The mod ships none of it.
+        files = [p for p in (GAME / "Languages").rglob("*") if p.is_file()]
+        german = GAME / "Languages/German/Keyed/OldWounds.xml"
+        self.assertEqual([p for p in files if p.name != ".DS_Store"], [german])
+        english = (
+            ROOT / CONFIG["mod"]["folder"] / "Languages/English/Keyed/OldWounds.xml"
+        )
+        keys = {node.tag for node in ET.parse(german).getroot()}
+        self.assertTrue(keys)
+        # The scenario needs some texts left in English.
+        self.assertLess(keys, {node.tag for node in ET.parse(english).getroot()})
 
     def test_coverage_lists_are_embedded_in_the_harness(self):
         project = ET.parse(GAME / "Harness/OWTestHarness.csproj")
@@ -164,7 +191,7 @@ class Runner(unittest.TestCase):
     def test_baseline_removes_harmony_with_old_wounds(self):
         expected = []
         for name in ("core", "all", *EXPANSIONS):
-            for scenario in ("main", "load", "remove", "reinstall"):
+            for scenario in ("main", "load", "german", "remove", "reinstall"):
                 mods = [PLAIN] if scenario == "remove" else [HARMONY, MOD, HARNESS]
                 expected.append((name, scenario, mods))
         self.assertEqual(plan(), expected)
