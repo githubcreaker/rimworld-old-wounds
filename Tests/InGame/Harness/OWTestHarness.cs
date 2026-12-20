@@ -9,6 +9,7 @@ using System.Xml;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
+using RimWorldTests;
 using RimWorld.Planet;
 using UnityEngine;
 using Verse;
@@ -81,7 +82,7 @@ namespace OWTest
 
         public OWTestComponent(Game game)
         {
-            active = GenCommandLine.TryGetCommandLineArg("owtest", out scenario) && Scenarios.Contains(scenario);
+            active = TestBatch.Scenario("owtest", out scenario) && Scenarios.Contains(scenario);
             headless = GenCommandLine.CommandLineArgPassed("headless");
         }
 
@@ -120,7 +121,7 @@ namespace OWTest
                         {
                             Find.TickManager.DoSingleTick();
                         }
-                        GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
+                        string run = TestBatch.RunId("owtest");
                         Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions() + " mods=" + ActiveMods()
                             + " oldwounds=" + OldWoundsDll());
                         // Errors from here on are the tests'. The runner also counts those the game logged as it started.
@@ -302,7 +303,7 @@ namespace OWTest
                     case 10:
                         if (++frames == 30)
                         {
-                            Root.Shutdown();
+                            TestBatch.ExitOrContinue("owtest", "main", "load", LoadedFromMenu.LoadOriginal);
                         }
                         return;
                 }
@@ -4331,6 +4332,9 @@ namespace OWTest
         private static WorldObject findGood;
         private static bool findThrows;
         private static HoldingLodge lodgeNow;
+
+        // Registered finders live for the process. They must be inert before the next colony loads.
+        internal static bool FindersIdle => findFor == null && findBad == null && findGood == null && !findThrows && lodgeNow == null;
         private const string FinderThrowText = "a test finder's own exception";
 
         // A passable tile on the surface with no world object, for one the tests add: 2 to 6 tiles from the colony, as
@@ -7695,7 +7699,7 @@ namespace OWTest
             int errors = ErrorCount() - errorsBefore;
             // A scenario that made no check tests nothing, so it fails.
             bool pass = abortReason == null && failures == 0 && errors == 0 && checks > 0;
-            Log.Message(P + "RESULT " + (pass ? "PASS" : "FAIL") + " scenario=" + scenario + " checks=" + checks + " failed=" + failures + " errors=" + errors
+            Log.Message(P + "RESULT " + (pass ? "PASS" : "FAIL") + " scenario=" + scenario + TestBatch.ResultId("owtest", pass) + " checks=" + checks + " failed=" + failures + " errors=" + errors
                 + (abortReason == null ? checks == 0 ? " no checks ran" : "" : " aborted: " + abortReason));
             step = 10;
             frames = 0;
@@ -7749,11 +7753,20 @@ namespace OWTest
 
         static LoadedFromMenu()
         {
+            // Only a standalone launch loads from the command line. A batch enters through LoadOriginal.
             if (GenCommandLine.TryGetCommandLineArg("owtest", out string scenario) && (scenario == "load" || scenario == "german" || scenario == "reinstall"))
             {
                 string name = scenario == "reinstall" ? OWTestComponent.RemovedSaveName : OWTestComponent.SaveName;
                 LongEventHandler.QueueLongEvent(() => Load(name), "LoadingLongEvent", false, null);
             }
+        }
+
+        internal static void LoadOriginal()
+        {
+            if (!OWTestComponent.FindersIdle)
+                throw new InvalidOperationException("Test finders retained state from the first colony");
+            Done = false;
+            Load(OWTestComponent.SaveName);
         }
 
         private static void Load(string name)

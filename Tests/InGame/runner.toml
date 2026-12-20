@@ -5,6 +5,10 @@ work = "oldwounds-ingame-tests"
 hooks = "hooks.py"
 ignore_workshop_duplicates = true
 
+[[batch]]
+scenarios = ["main", "load"]
+standalone = ["baseline/core", "baseline/all"]
+
 [local]
 OWTest_Harness = "Harness"
 OWTest_Plain = "Plain"

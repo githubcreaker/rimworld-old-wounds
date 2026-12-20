@@ -55,7 +55,7 @@ python3 -I -m unittest discover -s Tests/Runner
 
 ## The tests
 
-The shared runner takes `--package`, `--inventory` and `--work` as described in the [runner contract](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md#the-test-runner). Each launch is one of five scenarios: `main` wounds test pawns and saves the colony, `load` loads it with the mod, `german` does so in a game in German, `remove` loads it without the mod and saves it again, and `reinstall` loads that with the mod. `release.toml` lists `remove` in `without_mod`, so a `remove` launch that loaded Old Wounds fails. It lists the test mods the runner adds in `runner_mods`: `owtest.harness`, which runs the checks, and `owtest.plain`, which saves the colony in `remove`. A launch that loads any other mod than these, Harmony, the configuration's expansions and the group's mods fails. The groups:
+The shared runner takes `--package`, `--inventory` and `--work` as described in the [runner contract](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md#the-test-runner). Each configuration runs five scenarios. The first, `main`, wounds test pawns and saves the colony, `load` loads it with the mod, `german` does so in a game in German, `remove` loads it without the mod and saves it again, and `reinstall` loads that with the mod. `release.toml` lists `remove` in `without_mod`, so a `remove` launch that loaded Old Wounds fails. It lists the test mods the runner adds in `runner_mods`: `owtest.harness`, which runs the checks, and `owtest.plain`, which saves the colony in `remove`. A launch that loads any other mod than these, Harmony, the configuration's expansions and the group's mods fails. The groups:
 
 | Group | Configurations | Other mods |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ The shared runner takes `--package`, `--inventory` and `--work` as described in 
 | `epoe-ebf` | `core`, `all` | Elite Bionics Framework, Expanded Prosthetics and Organ Engineering - Forked |
 | `weapons` | `core`, `all` | Vanilla Expanded Framework, Vanilla Weapons Expanded, Vanilla Weapons Expanded - Heavy Weapons |
 
-All 150 launches must pass. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the weapon color checks in `quality-colors` or the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
+All 150 scenario results must pass. The runner pairs `main` and `load` in 28 of the 30 group and configuration combinations for 122 launches. The baseline keeps five separate starts each for `core` and `all`. Add `--standalone` to `release qualify` for 150 fresh starts. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the weapon color checks in `quality-colors` or the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
 
 `qualify` says how to publish on the Steam Workshop, and lists what is left to check by hand: the preview image and the wording of the changelog.
 

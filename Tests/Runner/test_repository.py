@@ -1,6 +1,7 @@
 """Old Wounds' release settings and launch plans. No game or Steam installation needed."""
 
 import csv
+import json
 import os
 import re
 import subprocess
@@ -194,10 +195,26 @@ class Workshop(unittest.TestCase):
     def test_it_can_edit_the_settings(self):
         # validate adds a probe group and tries every real group removal in memory.
         count = sum(len(g["configs"]) for g in TEST["groups"]) * len(TEST["scenarios"])
-        self.assertIn(f"{count} launches", tools("validate"))
+        groups = sum(len(g["configs"]) for g in TEST["groups"])
+        starts = count - (groups - 2)
+        report = tools("validate")
+        self.assertIn(f"{count} results in {starts} processes", report)
+        self.assertIn(f"{starts} launches", report)
 
 
 class Runner(unittest.TestCase):
+    def test_only_main_and_load_share_outside_the_two_controls(self):
+        data = json.loads(tools("game", "--batch", "--plan-json"))
+        self.assertEqual((data["scenarios"], data["processes"]), (35, 30))
+        self.assertEqual(
+            [
+                (p["config"], p["scenarios"])
+                for p in data["plan"]
+                if len(p["scenarios"]) > 1
+            ],
+            [(name, ["main", "load"]) for name in EXPANSIONS],
+        )
+
     def test_baseline_removes_harmony_with_old_wounds(self):
         expected = []
         for name in ("core", "all", *EXPANSIONS):
