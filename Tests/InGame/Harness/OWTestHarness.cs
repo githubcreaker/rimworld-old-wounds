@@ -1774,6 +1774,16 @@ namespace OWTest
                 PawnKindDef biter = kinds.Where(k => k.race.thingClass == typeof(Pawn) && k.canMeleeAttack && !k.race.tools.NullOrEmpty()
                         && k.RaceProps.baseBodySize >= 0.5f)
                     .OrderBy(k => k.combatPower).ThenBy(k => k.defName, StringComparer.Ordinal).FirstOrDefault() ?? kinds[0];
+                // A quick-test map can have solid rock at its center and in all eight neighboring cells.
+                // Exercise that case even when the game gave us open ground.
+                IntVec3 center = map.Center, lone = center + IntVec3.East * 2, clear = center + IntVec3.East * 4;
+                IntVec3[] sample = { center, lone, clear, clear + IntVec3.North };
+                Check(TryFindMeleeCells(sample, c => c == lone || c == clear || c == clear + IntVec3.North, out IntVec3 first, out IntVec3 second)
+                    && first == clear && second == clear + IntVec3.North, "animal attacks bypass a blocked center and an isolated cell");
+                Check(!TryFindMeleeCells(sample, c => c == lone, out _, out _), "animal attacks require two open cells side by side");
+
+                bool Open(IntVec3 c) => c.InBounds(map) && c.Standable(map) && c.GetFirstPawn(map) == null;
+                IEnumerable<IntVec3> cells = GenRadial.RadialCellsAround(map.Center, 25f, useCenter: true).Concat(map.AllCells);
                 Pawn wild = Make(biter, null, map.Center);
                 Pawn tame = Make(biter, Faction.OfPlayer, map.Center);
                 if (tame.Name == null)
@@ -1789,12 +1799,17 @@ namespace OWTest
                     (pet, "Kip's bonded " + pet.KindLabel + ", Grit", true, "Grit"),
                 })
                 {
-                    Pawn bitten = MakeColonist("Kip", map);
+                    if (!Check(TryFindMeleeCells(cells, Open, out IntVec3 target, out IntVec3 beside),
+                            "the map has two open cells side by side for Kip and " + what, "map " + map.Size))
+                    {
+                        continue;
+                    }
+                    Pawn bitten = MakeColonist("Kip", map, position: target);
                     if (beast == pet)
                     {
                         bitten.relations.AddDirectRelation(PawnRelationDefOf.Bond, pet);
                     }
-                    List<Hediff> hits = AnimalAttack(beast, bitten, map);
+                    List<Hediff> hits = AnimalAttack(beast, bitten, map, beside);
                     Hediff hit = hits.FirstOrDefault();
                     string tip = hit != null ? Tip(hit, bitten) : "";
                     Check(hit != null && Cause(hit) is WoundCause c && c.Evidence == Evidence.Observed && c.AttackerNamed == named
@@ -1866,13 +1881,36 @@ namespace OWTest
             }
         }
 
+        // RandomClosewalkCellNear can return its blocked starting cell. Choose both positions together,
+        // sharing an edge so that even a corner between two rocks cannot prevent the attack.
+        private static bool TryFindMeleeCells(IEnumerable<IntVec3> cells, Func<IntVec3, bool> open, out IntVec3 target, out IntVec3 beside)
+        {
+            foreach (IntVec3 cell in cells)
+            {
+                if (!open(cell))
+                {
+                    continue;
+                }
+                foreach (IntVec3 offset in GenAdj.CardinalDirections)
+                {
+                    if (open(cell + offset))
+                    {
+                        target = cell;
+                        beside = cell + offset;
+                        return true;
+                    }
+                }
+            }
+            target = beside = IntVec3.Invalid;
+            return false;
+        }
+
         /// <summary>
         /// The animal's melee attack on the target, on map, from beside it, as a surprise, which always lands; the new
         /// wounds. The map is given, as a target the attack kills is on none.
         /// </summary>
-        private static List<Hediff> AnimalAttack(Pawn beast, Pawn target, Map map)
+        private static List<Hediff> AnimalAttack(Pawn beast, Pawn target, Map map, IntVec3 beside)
         {
-            IntVec3 beside = GenAdj.CellsAdjacent8Way(target).FirstOrDefault(c => c.Standable(map) && c.GetFirstPawn(map) == null);
             beast.Position = beside;
             beast.Notify_Teleported();
             List<Hediff> before = target.health.hediffSet.hediffs.ToList();
@@ -6529,14 +6567,14 @@ namespace OWTest
 
         private static WoundCause Cause(Hediff hediff) => WoundCauses.TryGet(hediff, out WoundCause cause) ? cause : null;
 
-        private static Pawn MakeColonist(string name, Map map, bool violent = false)
+        private static Pawn MakeColonist(string name, Map map, bool violent = false, IntVec3? position = null)
         {
             Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Colonist, Faction.OfPlayer, forceGenerateNewPawn: true,
                 canGeneratePawnRelations: false, mustBeCapableOfViolence: violent, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f, forceNoGear: true));
             pawn.Name = new NameTriple(name, name, LastName);
             // Without the wounds and conditions it was made with, so that each check sees only its own.
             pawn.health.Reset();
-            GenSpawn.Spawn(pawn, CellFinder.RandomClosewalkCellNear(map.Center, map, 10), map);
+            GenSpawn.Spawn(pawn, position ?? CellFinder.RandomClosewalkCellNear(map.Center, map, 10), map);
             return pawn;
         }
 
