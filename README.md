@@ -101,6 +101,24 @@ runs can use it offline. To try local framework edits, use
 `python3 -I Tests/run.py --dev validate` with `../rimworld-common` checked out.
 Release checks still follow the selected mod revision's pin.
 
+### Development workflow
+
+Before the first release, add player-facing changes to the existing
+`## 0.1.0` entry in [CHANGELOG.md](CHANGELOG.md). After that release,
+keep the published version while fixes accumulate. Start a single
+`## Unreleased` section above the numbered entries with the first change
+players need to know about.
+
+Run the development check from the repository root to include local edits.
+
+```bash
+python3 -I Tests/run.py release check --development --worktree
+```
+
+Rebuild the DLL after code changes and run the relevant [tests](#tests).
+When ready to publish, follow the [release guide](Tests/Release/README.md#development-and-release-checks)
+to check the version and prepare the download.
+
 ## Tests
 
 Old Wounds keeps its C# harness, save loader, coverage lists, screenshot
@@ -126,16 +144,15 @@ python3 -I Tests/run.py test-runner --all
 python3 -I Tests/run.py test-deploy
 ```
 
-Close RimWorld for the real in-game tests. The first command runs all four
-scenarios with no expansions, with all five and with each alone. The second
-checks the release files in the working tree.
+Close RimWorld for the real in-game tests. This runs all four scenarios
+with no expansions, with all five and with each alone.
 
 ```bash
 python3 -I Tests/run.py game
-python3 -I Tests/run.py release check --worktree
 ```
 
-[Release qualification](Tests/Release/README.md) builds the DLL again,
+For a release, run `python3 -I Tests/run.py release check --worktree`
+before committing. [Release qualification](Tests/Release/README.md) builds the DLL again,
 compares it with the committed one and runs all 12 groups on the extracted
 download. The [in-game guide](Tests/InGame/README.md) also covers optional
 Workshop combinations, screenshots and the benchmark.

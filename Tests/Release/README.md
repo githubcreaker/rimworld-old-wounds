@@ -4,10 +4,24 @@ The [pinned launcher](../run.py) uses the revision and checksums in `common.sha2
 
 See the shared [release guide](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md) and [XML checks](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/XML.md). This mod keeps its release settings in [release.toml](release.toml) and its scenario settings in [runner.toml](../InGame/runner.toml).
 
-From the repository root:
+## Development and release checks
+
+Run the development check from the repository root as you work.
 
 ```bash
-python3 -I Tests/run.py release check
+python3 -I Tests/run.py release check --development --worktree
+```
+
+- **Before the first release**, keep the `## 0.1.0` heading in [CHANGELOG.md](../../CHANGELOG.md) and update its notes as you go. Keep the project, About.xml and Manifest.xml at `0.1.0`.
+- **Between releases**, leave the published version and tag in place. Add player-facing notes under one nonempty `## Unreleased` heading above the numbered entries. Commit and push fixes as usual while the manifest version stays the same.
+- **When preparing an update**, choose the new version, rename the draft to `## X.Y.Z` using that number and update the project and both XML files. Keep the version change local until the download is available, as [the publishing steps](#releasing-by-hand) explain.
+
+`--worktree` includes local edits and uses the working tree's pin. Omit it to check the latest commit and its pin. With `--development`, the newest numbered entry still matches the mod version. An existing version tag must be annotated and point to the selected commit or an ancestor. For the working tree, the check uses HEAD. The launcher's separate `--dev` option selects local tools.
+
+For the first release and every update, run the strict check without `--development` before committing. It requires the numbered entry first and rejects a working tree whose version already has a tag. Run `qualify` on the release commit and `verify` after tagging it. Only `check` accepts `--development`.
+
+```bash
+python3 -I Tests/run.py release check --worktree
 python3 -I Tests/run.py release qualify --out ~/OldWounds-release/0.1.0
 python3 -I Tests/run.py release verify --report ~/OldWounds-release/0.1.0/release-report.json
 ```
@@ -87,7 +101,7 @@ It changes nothing for an item that isn't in a group, or while a mod left in a g
 
 Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers would offer the new version as soon as its commit is there, before it can be downloaded. The Workshop item and the GitHub release come first, from the tag.
 
-1. Set the new version in `Source/OldWounds/OldWounds.csproj`, `About/About.xml` and `About/Manifest.xml`. Add its section to the changelog. Build the DLL and run `check --worktree`. Then check whether Steam has updated the game, Harmony or a group's mods since they were last tested:
+1. Confirm that the first changelog heading matches the version in `Source/OldWounds/OldWounds.csproj`, `About/About.xml` and `About/Manifest.xml`. Build the DLL and run `python3 -I Tests/run.py release check --worktree`. Then check whether Steam has updated the game, Harmony or a group's mods since they were last tested.
 
    ```bash
    python3 -I Tests/run.py workshop status
