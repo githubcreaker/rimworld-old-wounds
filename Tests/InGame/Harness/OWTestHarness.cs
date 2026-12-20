@@ -34,29 +34,6 @@ namespace OWTest
         private const string LastName = "Testwound";
         private static readonly string[] Scenarios = { "main", "load", "german", "reinstall", "preview" };
 
-        // Every key the mod translates: all must exist in English, and English must have no other.
-        private static readonly string[] Keys =
-        {
-            "OldWounds.Attacker", "OldWounds.AttackerDetails", "OldWounds.KindAndFaction", "OldWounds.WeaponQuality", "OldWounds.AttackerWithWeapon", "OldWounds.UnseenAttacker", "OldWounds.OperationBy",
-            "OldWounds.Operation", "OldWounds.FailedOperationBy", "OldWounds.FailedOperation", "OldWounds.ExtremeCold",
-            "OldWounds.ExtremeHeat", "OldWounds.BurningGroundOf", "OldWounds.BurningGround", "OldWounds.Vacuum",
-            "OldWounds.PreExisting", "OldWounds.Unrecorded", "OldWounds.UnrecordedDamage", "OldWounds.DateAndSince",
-            "OldWounds.SinceAndDate", "OldWounds.Ago", "OldWounds.JustNow", "OldWounds.Age", "OldWounds.Place", "OldWounds.Separator",
-            "OldWounds.MergedOnce", "OldWounds.MergedMany", "OldWounds.OnRecord", "OldWounds.LessThanAnHour",
-            "OldWounds.Emerged", "OldWounds.EmergedDuring", "OldWounds.LostWhenDowned", "OldWounds.DownedBy", "OldWounds.FurtherOnce",
-            "OldWounds.FurtherMany", "OldWounds.Quills", "OldWounds.QuillsAny", "OldWounds.QuillsUnseen", "OldWounds.QuillMergedOnce",
-            "OldWounds.QuillMergedMany", "OldWounds.QuillFurtherOnce", "OldWounds.QuillFurtherMany",
-            "OldWounds.Settings.Title", "OldWounds.Settings.WhoShot", "OldWounds.Settings.Intro", "OldWounds.Settings.Time", "OldWounds.Settings.Age", "OldWounds.Settings.Place",
-            "OldWounds.Settings.DateAndSince", "OldWounds.Settings.SinceAndDate", "OldWounds.Settings.DateOnly",
-            "OldWounds.Settings.SinceOnly", "OldWounds.Settings.MoveUp", "OldWounds.Settings.MoveDown", "OldWounds.Settings.Precision",
-            "OldWounds.Settings.TwoUnits", "OldWounds.Settings.OneUnit", "OldWounds.Settings.Decimal", "OldWounds.Settings.Separator",
-            "OldWounds.Settings.SeparatorTip", "OldWounds.Settings.SeparatorDefault", "OldWounds.Settings.SeparatorDefaultTip", "OldWounds.Settings.Preview",
-            "OldWounds.Settings.PreviewOld", "OldWounds.Settings.PreviewFresh", "OldWounds.Settings.PreviewBeforeMod",
-            "OldWounds.Settings.NoLine", "OldWounds.Settings.SamplePlace", "OldWounds.Settings.Reset", "OldWounds.Settings.HighlightNames",
-            "OldWounds.Settings.HighlightNamesTip", "OldWounds.Settings.HighlightTime", "OldWounds.Settings.HighlightTimeTip",
-            "OldWounds.Settings.SampleAttacker", "OldWounds.Settings.SampleFaction", "OldWounds.Settings.SampleWeapon",
-        };
-
         // Dialog_ModSettings gives the mod its window's contents below a 40 high title, inside the window's margin.
         private static readonly Vector2 PageOffset = new Vector2(Window.StandardMargin, Window.StandardMargin + 40f);
 
@@ -395,9 +372,9 @@ namespace OWTest
             }
             // In English itself, whatever language the game is in.
             LoadedLanguage english = LanguageDatabase.defaultLanguage;
-            List<string> missing = Keys.Where(k => !english.HaveTextForKey(k)).ToList();
-            List<string> unlisted = english.keyedReplacements.Keys.Where(k => k.StartsWith("OldWounds.", StringComparison.Ordinal) && !Keys.Contains(k)).ToList();
-            Check(missing.Count == 0 && unlisted.Count == 0, "every text the mod shows has its English translation, and the tests' list has every one (" + Keys.Length + ")",
+            List<string> missing = TranslationKeys.All.Where(k => !english.HaveTextForKey(k)).ToList();
+            List<string> unlisted = english.keyedReplacements.Keys.Where(k => k.StartsWith("OldWounds.", StringComparison.Ordinal) && !TranslationKeys.All.Contains(k)).ToList();
+            Check(missing.Count == 0 && unlisted.Count == 0, "every text the mod shows has its English translation, and the tests' list has every one (" + TranslationKeys.All.Length + ")",
                 "missing in English: " + string.Join(", ", missing) + "; missing in the tests' list: " + string.Join(", ", unlisted));
         }
 
@@ -6981,6 +6958,8 @@ namespace OWTest
 
         // ----- german: the colony main saved, in a game in German
 
+        private readonly Dictionary<string, LoadedLanguage.KeyedReplacement> otherGerman = new Dictionary<string, LoadedLanguage.KeyedReplacement>();
+
         private const string TitleKey = "OldWounds.Settings.Title";
 
         // How long ago, by the tests' German file, then the age and the place, which that leaves in English.
@@ -7002,9 +6981,21 @@ namespace OWTest
                 "the game is in German, with its own German text and grammar", german.folderName + ", " + german.Worker.GetType().Name);
 
             string harness = LoadedModManager.RunningModsListForReading.First(m => string.Equals(m.PackageId, "owtest.harness", StringComparison.OrdinalIgnoreCase)).RootDir;
-            List<string> translated = Keys.Where(k => german.HaveTextForKey(k)).ToList();
-            List<string> untranslated = Keys.Except(translated).ToList();
-            Check(translated.Contains(TitleKey) && translated.All(k => german.keyedReplacements[k].fileSourceFullPath.StartsWith(harness, StringComparison.Ordinal)),
+            string harnessFolder = Path.TrimEndingDirectorySeparator(harness) + Path.DirectorySeparatorChar;
+            // Keep the fallback checks and preview independent of any German the mod itself ships.
+            // The harness loads last. Keep its texts in place until the page checks finish.
+            foreach (string key in TranslationKeys.All)
+            {
+                if (german.keyedReplacements.TryGetValue(key, out var text)
+                    && text.fileSourceFullPath?.StartsWith(harnessFolder, StringComparison.Ordinal) != true)
+                {
+                    otherGerman[key] = text;
+                    german.keyedReplacements.Remove(key);
+                }
+            }
+            List<string> translated = TranslationKeys.All.Where(k => german.HaveTextForKey(k)).ToList();
+            List<string> untranslated = TranslationKeys.All.Except(translated).ToList();
+            Check(translated.Count == 8 && translated.Contains(TitleKey),
                 "the game loaded the tests' German for " + translated.Count + " of Old Wounds' texts, from its file", string.Join(", ", translated));
             List<string> wrong = untranslated.Where(k => k.Translate().RawText != english.keyedReplacements[k].value).ToList();
             Check(untranslated.Count > 0 && wrong.Count == 0, "the " + untranslated.Count + " texts with no German read in English", string.Join(", ", wrong));
@@ -7080,9 +7071,25 @@ namespace OWTest
             List<WoundCause> shots = AllTestPawns(map).SelectMany(p => p.health.hediffSet.hediffs).Select(Cause)
                 .Where(c => c != null && c.Evidence == Evidence.Observed && c.AttackerNamed && c.attackerIs != null && c.WeaponDef == "Gun_AssaultRifle").ToList();
             List<string> read = shots.Select(c => Strip(CauseText.Description(c, null))).ToList();
+            // A generated faction name can include a possessive. The game's German grammar changes it in the
+            // displayed text even though the saved name stays in English.
+            bool GermanShot(WoundCause c, string text)
+            {
+                string prefix = c.Attacker + " (" + GermanKind(c.attackerIs) + ", " + c.attackerFaction + "), mit Sturmgewehr";
+                return text.StartsWith(Find.ActiveLanguageWorker.PostProcessed(prefix), StringComparison.Ordinal);
+            }
             Check(shots.Count > 0 && shots.All(c => c.weaponLabel == "assault rifle")
-                && shots.Zip(read, (c, text) => text.StartsWith(c.Attacker + " (" + GermanKind(c.attackerIs) + ", " + c.attackerFaction + "), mit Sturmgewehr", StringComparison.Ordinal)).All(same => same),
+                && shots.Zip(read, GermanShot).All(same => same),
                 "the " + shots.Count + " gunshots saved in English name the attacker's kind and the assault rifle in the game's German", string.Join(" / ", read));
+
+            WoundCause example = new WoundCause
+            {
+                evidence = Evidence.Observed, attacker = "Vex", attackerNamed = true, attackerIs = SavedLabel.Of(PawnKindDef.Named("Mercenary_Gunner")),
+                attackerFaction = "Rowan's Dragons", weaponDef = "Gun_AssaultRifle", weaponLabel = "assault rifle",
+            };
+            string displayed = Strip(CauseText.Description(example, null));
+            Check(GermanShot(example, displayed) && displayed.Contains("Rowans Dragons") && example.attackerFaction == "Rowan's Dragons",
+                "the German possessive in a faction name changes only on display", displayed);
 
             Pawn ora = TestPawns(map).Where(p => ((NameTriple)p.Name).Nick == "Ora").OrderBy(p => p.thingIDNumber).FirstOrDefault();
             Hediff old = ora?.health.hediffSet.hediffs.FirstOrDefault(h => h is Hediff_Injury && h.Part?.def.defName == "Torso");
@@ -7462,6 +7469,11 @@ namespace OWTest
 
         private void Finish(string abortReason)
         {
+            foreach (var text in otherGerman)
+            {
+                LanguageDatabase.activeLanguage.keyedReplacements[text.Key] = text.Value;
+            }
+            otherGerman.Clear();
             int errors = ErrorCount() - errorsBefore;
             // A scenario that made no check tests nothing, so it fails.
             bool pass = abortReason == null && failures == 0 && errors == 0 && checks > 0;

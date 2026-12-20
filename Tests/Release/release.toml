@@ -62,7 +62,8 @@ command = [
 
 [translations]
 key_prefix = "OldWounds."
-code = ["Source"]
+code = ["Source", "Tests/InGame/Harness/Translations"]
+test_languages = "Tests/InGame/Languages"
 
 [tests]
 runner = ["{python}", "-I", "{common}/run.py", "game"]

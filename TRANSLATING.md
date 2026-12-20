@@ -1,10 +1,10 @@
 # Translating Old Wounds
 
-Every text of Old Wounds' own is in one file, [`Old Wounds/Languages/English/Keyed/OldWounds.xml`](Old%20Wounds/Languages/English/Keyed/OldWounds.xml): the cause lines, the time line and the settings page. A comment above each text says where it shows and what its placeholders hold. Names of weapons, animals, body parts, damage and dates come from the game or the mod that adds them, in that one's own translation.
+Every text of Old Wounds' own is in one file, [`Old Wounds/Languages/English/Keyed/OldWounds.xml`](Old%20Wounds/Languages/English/Keyed/OldWounds.xml): the cause lines, the time line and the settings page, including its title (`OldWounds.Settings.Title`). There are no `DefInjected` entries to translate. A comment above each text says where it shows and what its placeholders hold. Names of weapons, animals, body parts, damage and dates come from the game or the mod that adds them, in that one's own translation.
 
 ## Making the file
 
-1. In `Old Wounds/Languages`, make a folder with the name the game gives the language in its own `Data/Core/Languages` (most are `.tar` files there), without the part in brackets: `French` for `French (Français)`, `PortugueseBrazilian` for `PortugueseBrazilian (Português Brasileiro)`. The full name works too.
+1. In `Old Wounds/Languages`, make a folder with the name the game gives the language in its own `Data/Core/Languages` (most are `.tar` files there), without the part in brackets: `French` for `French (Français)`, `PortugueseBrazilian` for `PortugueseBrazilian (Português Brasileiro)`. The full name works too. Keep all files for a language in the same folder.
 2. Copy the English file into a `Keyed` folder there, under the same name: `Old Wounds/Languages/French/Keyed/OldWounds.xml`.
 3. Translate what is between the tags, and keep the tags and the file's encoding, UTF-8, as they are. Leave out a text you haven't translated, its tags too: it shows in English, and with the game's developer mode on, with accents on its letters, so that you can find it.
 
@@ -45,6 +45,8 @@ python3 -I Tests/run.py xml
 
 It finds XML the game can't read, a key English doesn't have, and a placeholder that is missing or has another name. It doesn't know every form the game does: `{PAWN_bogus}` passes, and the game then shows nothing for it and logs an error. So look at the texts in the game too, with developer mode on: the settings page has an example of most of the time line and of a cause, and the health tab has the rest.
 
+Check the title in Options, too. The [in-game tests](Tests/InGame/README.md) include `python3 -I Tests/run.py game --config core german`. This uses test files in `Tests/InGame/Languages` to check translations and English fallback. Leave those files for the tests and check your wording in the game yourself.
+
 ## Sending it in
 
 Open a pull request on [GitHub](https://github.com/githubcreaker/rimworld-old-wounds/pulls), or attach the file to an [issue](https://github.com/githubcreaker/rimworld-old-wounds/issues). Translations must be written by someone fluent in the target language. Please do not submit machine-generated translations.
@@ -54,5 +56,7 @@ A pull request also adds the file to `files` under `[mod]` in [`Tests/Release/re
 ```toml
     "Languages/French/Keyed/OldWounds.xml",
 ```
+
+You can also publish a separate translation mod with the same `Languages` directory layout and load it after Old Wounds.
 
 When a later version changes an English text, its translation stays as it was until someone changes it, and a new text shows in English.

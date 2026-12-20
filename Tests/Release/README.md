@@ -41,7 +41,7 @@ python3 -I -m unittest discover -s Tests/Runner
 
 - **The changelog**, [CHANGELOG.md](../../CHANGELOG.md), and the tag, `v<version>`.
 
-- **The translations.** Every `OldWounds.` key the code in `Source` names has an English text.
+- **The translations.** Every `OldWounds.` key in `Source` or the [list the game tests use](../InGame/Harness/Translations/TranslationKeys.cs) must have English text. Include keys the code builds from parts when updating the list. The check skips comments and saved field names in `Scribe_*.Look`. The XML check compares shipped translations and [test translations](../InGame/Languages) with English separately. See [TRANSLATING.md](../../TRANSLATING.md).
 
 - **The docs**, with rumdl and `.vale/lint.py`, as the [main README](../../README.md#checking-the-docs) says.
 
