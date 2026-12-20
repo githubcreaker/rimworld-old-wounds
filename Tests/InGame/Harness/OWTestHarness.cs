@@ -79,6 +79,14 @@ namespace OWTest
 
         private static string ExpectFile => Path.Combine(GenFilePaths.SaveDataFolderPath, "owtest-expect.txt");
 
+        public override void StartedNewGame()
+        {
+            if (active)
+            {
+                RimWorldTests.TestWorldIdeos.CheckRemovalQueue(P);
+            }
+        }
+
         public override void GameComponentUpdate()
         {
             if (!active)

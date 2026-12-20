@@ -2,6 +2,8 @@
 
 These tests run the mod in RimWorld 1.7 itself, in seven expansion configurations: no expansion (`core`), all five (`all`), and each alone (`Royalty`, `Ideology`, `Biotech`, `Anomaly`, `Odyssey`), as [DESIGN.md](../../DESIGN.md#6-testing) sets out. In each configuration the game starts five times, once per scenario. A small test mod, the harness (`Harness/`, `packageId` `owtest.harness`), runs the checks, logs each to the game's log, and quits the game. A second, the loader (`Plain/`, `packageId` `owtest.plain`), names nothing from Old Wounds, so the game can run it without the mod. The [shared runner](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/InGame/README.md) reads [runner.toml](runner.toml) and [release.toml](../Release/release.toml). Old Wounds keeps its screenshot, benchmark and coverage handling in [hooks.py](hooks.py) and [report.sh](report.sh).
 
+World generation can queue an `Ideo` for removal and then give it to a faction. Before the first tick of a new test game, the harness calls `TestWorldIdeos.CheckRemovalQueue` from `rimworld-common`. It removes only entries a faction holds and logs each correction with `[OWTEST]`. Loading a save leaves its queue untouched.
+
 ## Running them
 
 Use macOS, RimWorld 1.7.5031 or later from Steam, the .NET 10 SDK or newer, Git and Python 3.11 or newer. Install Harmony from the Steam Workshop or set `HARMONY_DIR` to its folder. Set `RIMWORLD_DIR` if the game is outside its default location. The [launcher](../../README.md#shared-development-tools) verifies the pinned shared tools. Close RimWorld before launching tests.
