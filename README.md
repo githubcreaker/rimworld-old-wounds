@@ -54,6 +54,10 @@ It's safe to add to a game in progress: wounds from then on get their causes. It
 
 It works alongside Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) and its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621), which show the game's cause line on every wound the battle log wrote a cause for, with how long ago. On those wounds Old Wounds leaves out its own cause and time since, so its settings for the time since don't change them, and adds when and where. That mod also shows the game's sentence on conditions Old Wounds leaves blank because they can be hidden from the player. With either loaded, Old Wounds' settings page says so in a red box at the top, and the log says so as the game starts. Subscribe to only one of the two: they share a package ID, so with both subscribed the game logs an error as it starts, even with neither active, and lists only one of them.
 
+## Translating
+
+Every text is in one English file, and a translation can use the game's own grammar in it. [TRANSLATING.md](TRANSLATING.md) says which file to copy, what each placeholder holds, how to check the result and how to send it in.
+
 ## For mod authors
 
 Another mod can read the cause Old Wounds recorded for a wound, and tell it where a pawn is when the game can't say, as at a world object that keeps its pawns in a list of its own. [MODDERS.md](MODDERS.md) describes both, with an example of each, and how to support Old Wounds without requiring it.

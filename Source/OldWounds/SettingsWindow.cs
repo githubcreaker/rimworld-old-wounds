@@ -19,9 +19,14 @@ namespace OldWounds
         private const float LabelWidth = 200f;
         private const float Gap = 12f;
 
-        // Two columns: the labels, after the arrows that move a part, and the buttons and the separator's field.
+        // A checkbox at the end of its label, as the game's CheckboxLabeled draws one, and the gap it leaves before it.
+        private const float BoxWidth = 24f + 10f;
+
+        // Two columns: the labels, after the arrows that move a part, and the buttons and the separator's field. The labels'
+        // is as wide as LabelWidth, or as the longest label in it, as a translation's may be, where that leaves the controls
+        // this much.
         private const float LabelX = 2f * ArrowSize + 4f + Gap;
-        private const float ControlX = LabelX + LabelWidth + Gap;
+        private const float ControlRoom = 260f;
 
         // The example wounds in the preview. The older one: a year, two quadrums, three days and five hours ago, on the
         // 12th of Septober 5502 at longitude 0, when the pawn was 34, at an example place. The fresh one: a quarter of an
@@ -102,16 +107,17 @@ namespace OldWounds
             listing.Label("OldWounds.Settings.Intro".Translate());
             listing.GapLine();
 
+            float labels = LabelsWidth(listing.ColumnWidth);
             for (int i = 0; i < settings.order.Count; i++)
             {
-                PartRow(listing.GetRect(RowHeight), settings, i);
+                PartRow(listing.GetRect(RowHeight), labels, settings, i);
             }
             listing.Gap(6f);
-            PrecisionRow(listing.GetRect(RowHeight), settings);
-            SeparatorRow(listing.GetRect(RowHeight), settings);
+            PrecisionRow(listing.GetRect(RowHeight), labels, settings);
+            SeparatorRow(listing.GetRect(RowHeight), labels, settings);
             listing.Gap(6f);
-            Switch(listing.GetRect(RowHeight), "highlightNames", ref settings.highlightNames, true);
-            Switch(listing.GetRect(RowHeight), "highlightTime", ref settings.highlightTime, settings.ShowsSince);
+            Switch(listing.GetRect(RowHeight), labels, "highlightNames", ref settings.highlightNames, true);
+            Switch(listing.GetRect(RowHeight), labels, "highlightTime", ref settings.highlightTime, settings.ShowsSince);
 
             listing.GapLine();
             listing.Label("OldWounds.Settings.Preview".Translate());
@@ -124,10 +130,11 @@ namespace OldWounds
 
             listing.GapLine();
             Rect reset = listing.GetRect(ButtonHeight);
-            reset.width = Mathf.Min(reset.width, 220f);
+            string resetLabel = "OldWounds.Settings.Reset".Translate();
+            reset.width = ButtonWidth(220f, reset.width, resetLabel);
             LastControls["reset"] = reset;
             LastResetOnScreen = UI.GUIToScreenRect(reset);
-            if (Button(reset, "OldWounds.Settings.Reset".Translate(), !settings.IsDefault))
+            if (Button(reset, resetLabel, !settings.IsDefault))
             {
                 settings.Reset();
                 // A focused text field keeps showing what it had: let go of the separator's.
@@ -156,7 +163,32 @@ namespace OldWounds
             GUI.color = Color.white;
         }
 
-        private static void PartRow(Rect row, OldWoundsSettings settings, int index)
+        /// <summary>The labels' column's width, on a page this wide.</summary>
+        private static float LabelsWidth(float page)
+        {
+            float longest = Mathf.Max(Text.CalcSize(PrecisionRowLabel).x, Text.CalcSize(SeparatorRowLabel).x);
+            foreach (TimeLinePart part in OldWoundsSettings.DefaultOrder)
+            {
+                longest = Mathf.Max(longest, Text.CalcSize(PartLabel(part)).x + BoxWidth);
+            }
+            return Mathf.Max(LabelWidth, Mathf.Min(longest, page - LabelX - Gap - ControlRoom));
+        }
+
+        /// <summary>
+        /// A button's width: its usual one, or what the longest label it can show takes, as in a translation, so that it
+        /// doesn't change with the choice; and no more than the room there is.
+        /// </summary>
+        private static float ButtonWidth(float usual, float room, params string[] labels)
+        {
+            const float Padding = 10f;
+            foreach (string label in labels)
+            {
+                usual = Mathf.Max(usual, Text.CalcSize(label).x + 2f * Padding);
+            }
+            return Mathf.Min(usual, room);
+        }
+
+        private static void PartRow(Rect row, float labels, OldWoundsSettings settings, int index)
         {
             TimeLinePart part = settings.order[index];
             Widgets.DrawHighlightIfMouseover(row);
@@ -174,7 +206,7 @@ namespace OldWounds
                 settings.Move(index, 1);
             }
 
-            Rect check = new Rect(row.x + LabelX, row.y, LabelWidth, row.height);
+            Rect check = new Rect(row.x + LabelX, row.y, labels, row.height);
             LastControls["show." + part] = check;
             bool shown = settings.Shows(part);
             Widgets.CheckboxLabeled(check, PartLabel(part), ref shown);
@@ -185,7 +217,9 @@ namespace OldWounds
 
             if (part == TimeLinePart.Time)
             {
-                Rect style = new Rect(row.x + ControlX, row.y + (row.height - ButtonHeight) / 2f, Mathf.Min(260f, row.width - ControlX), ButtonHeight);
+                float left = LabelX + labels + Gap;
+                float width = ButtonWidth(260f, row.width - left, Array.ConvertAll((TimeStyle[])Enum.GetValues(typeof(TimeStyle)), StyleLabel));
+                Rect style = new Rect(row.x + left, row.y + (row.height - ButtonHeight) / 2f, width, ButtonHeight);
                 LastControls["style"] = style;
                 if (Button(style, StyleLabel(settings.timeStyle), settings.showTime))
                 {
@@ -199,10 +233,12 @@ namespace OldWounds
             }
         }
 
-        private static void PrecisionRow(Rect row, OldWoundsSettings settings)
+        private static void PrecisionRow(Rect row, float labels, OldWoundsSettings settings)
         {
-            Label(new Rect(row.x + LabelX, row.y, LabelWidth, row.height), "OldWounds.Settings.Precision".Translate(), settings.ShowsSince);
-            Rect button = new Rect(row.x + ControlX, row.y + (row.height - ButtonHeight) / 2f, Mathf.Min(360f, row.width - ControlX), ButtonHeight);
+            Label(new Rect(row.x + LabelX, row.y, labels, row.height), PrecisionRowLabel, settings.ShowsSince);
+            float left = LabelX + labels + Gap;
+            float width = ButtonWidth(360f, row.width - left, Array.ConvertAll((SincePrecision[])Enum.GetValues(typeof(SincePrecision)), PrecisionLabel));
+            Rect button = new Rect(row.x + left, row.y + (row.height - ButtonHeight) / 2f, width, ButtonHeight);
             LastControls["precision"] = button;
             if (Button(button, PrecisionLabel(settings.precision), settings.ShowsSince))
             {
@@ -215,10 +251,10 @@ namespace OldWounds
             }
         }
 
-        private static void SeparatorRow(Rect row, OldWoundsSettings settings)
+        private static void SeparatorRow(Rect row, float labels, OldWoundsSettings settings)
         {
-            Label(new Rect(row.x + LabelX, row.y, LabelWidth, row.height), "OldWounds.Settings.Separator".Translate(), true);
-            Rect field = new Rect(row.x + ControlX, row.y + (row.height - 24f) / 2f, 100f, 24f);
+            Label(new Rect(row.x + LabelX, row.y, labels, row.height), SeparatorRowLabel, true);
+            Rect field = new Rect(row.x + LabelX + labels + Gap, row.y + (row.height - 24f) / 2f, 100f, 24f);
             LastControls["separator"] = field;
             TooltipHandler.TipRegion(field, "OldWounds.Settings.SeparatorTip".Translate());
             string shown = settings.Separator;
@@ -228,9 +264,11 @@ namespace OldWounds
                 // Typing the language's own separator goes back to following it.
                 settings.separator = typed == "OldWounds.Separator".Translate().ToString() ? null : typed;
             }
-            Rect reset = new Rect(field.xMax + Gap, row.y + (row.height - ButtonHeight) / 2f, 120f, ButtonHeight);
+            string label = "OldWounds.Settings.SeparatorDefault".Translate();
+            float width = ButtonWidth(120f, row.xMax - field.xMax - Gap, label);
+            Rect reset = new Rect(field.xMax + Gap, row.y + (row.height - ButtonHeight) / 2f, width, ButtonHeight);
             LastControls["separatorDefault"] = reset;
-            if (Button(reset, "OldWounds.Settings.SeparatorDefault".Translate(), settings.separator != null))
+            if (Button(reset, label, settings.separator != null))
             {
                 settings.separator = null;
                 GUI.FocusControl(null);
@@ -242,13 +280,13 @@ namespace OldWounds
         /// A switch in the labels' column, dimmed and not taking clicks when it would change nothing shown. Nothing is to
         /// its right, so a label too long for the column, as in a translation, takes more of the row, on one line.
         /// </summary>
-        private static void Switch(Rect row, string name, ref bool value, bool enabled)
+        private static void Switch(Rect row, float labels, string name, ref bool value, bool enabled)
         {
             Widgets.DrawHighlightIfMouseover(row);
             string key = "OldWounds.Settings." + char.ToUpperInvariant(name[0]) + name.Substring(1);
             string label = key.Translate();
             // As CheckboxLabeled sizes the label, beside the box, and its own gap when it fits the label.
-            float width = Mathf.Min(row.width - LabelX, Mathf.Max(LabelWidth, Text.CalcSize(label).x + 24f + 10f));
+            float width = Mathf.Min(row.width - LabelX, Mathf.Max(labels, Text.CalcSize(label).x + BoxWidth));
             Rect check = new Rect(row.x + LabelX, row.y, width, row.height);
             LastControls[name] = check;
             Widgets.CheckboxLabeled(check, label, ref value, disabled: !enabled);
@@ -261,8 +299,8 @@ namespace OldWounds
             // Set each time, as they follow the language; the cause's text is cached per language and highlighting.
             SampleCause.attacker = "OldWounds.Settings.SampleAttacker".Translate().RawText;
             PawnKindDef kind = DefDatabase<PawnKindDef>.GetNamedSilentFail("Mercenary_Gunner");
-            string faction = "OldWounds.Settings.SampleFaction".Translate().RawText;
-            SampleCause.attackerDetails = kind != null ? kind.label + ", " + faction : faction;
+            SampleCause.attackerIs = kind != null ? SavedLabel.Of(kind) : null;
+            SampleCause.attackerFaction = "OldWounds.Settings.SampleFaction".Translate().RawText;
             // The game's own label for the rifle, or this, where a mod has removed it.
             SampleCause.weaponLabel = "OldWounds.Settings.SampleWeapon".Translate().RawText;
             return "Cause".Translate().RawText + ": " + CauseText.Description(SampleCause, null);
@@ -319,6 +357,10 @@ namespace OldWounds
             GUI.color = color;
             Text.Anchor = anchor;
         }
+
+        private static string PrecisionRowLabel => "OldWounds.Settings.Precision".Translate();
+
+        private static string SeparatorRowLabel => "OldWounds.Settings.Separator".Translate();
 
         private static string PartLabel(TimeLinePart part) => ("OldWounds.Settings." + part).Translate();
 

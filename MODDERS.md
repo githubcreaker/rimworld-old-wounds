@@ -65,11 +65,11 @@ The properties:
 
 - `Tick`: the game tick the wound happened at, as `Find.TickManager.TicksGame` gives it, or -1 where it isn't known.
 - `Place`: the name of the map's world object, the caravan, or the world object another mod's finder named; null where there was none.
-- `Attacker`: a pawn's name, as "Vex", or what the attacker was, as "a warg", as text in the game's language then. `AttackerNamed` says which: a pawn's name, not what it was, nor the number the game gives a colony's animals and mechs, as "Warg 3".
+- `Attacker`: a pawn's name, as "Vex"; the number the game gives a colony's animals and mechs, as "Warg 3"; or, for one with neither, what it was, as "warg", with no article. A name or a number is as it was then. What it was is in the game's language now, from the def it was saved with; where that def is gone, as after a mod is removed, or another mod had worded the label, it is as it read then. Null where no attacker is known. `AttackerNamed` is true only for a pawn's name. In a game saved with a development build from before 0.1.0, what an attacker was can still have its article, "a warg", in the language of the time.
 - `Unseen`: the player couldn't see the attacker when it struck. Old Wounds then keeps nothing about it, not even the weapon: `Attacker` and `WeaponDef` are null.
 - `WeaponDef`: the weapon's `defName`. The def may no longer be loaded, as after a mod is removed.
 - `Context`: an operation, cold, heat, burning ground, vacuum, a metalhorror's emergence (Anomaly), a brain destroyed as the pawn was downed, or a porcupine's defense (Odyssey); `None` otherwise.
-- `Operation`, `Doctor`, `DoctorNamed`, `Failed`: an operation as its bill named it, who did it, and whether it failed. For an emergence, the operation it happened during.
+- `Operation`, `Doctor`, `DoctorNamed`, `Failed`: an operation as its bill named it, who did it, and whether it failed. `Doctor` is as `Attacker`: "Mara", "Paramedic 1" or "paramedic", or null where there was none or it isn't known, so check it for null first. `DoctorNamed` says whether it is a pawn's name, and is false where `Doctor` is null. For an emergence, `Operation` is the one it happened during, and there is no doctor.
 - `Merges` and `Last`: later injuries the game merged into this wound, as burns on one part merge, and the cause of the latest. The wound's own cause stays the first. Check `Last` for null.
 
 Keep to what the player could see:
@@ -92,7 +92,7 @@ namespace MyMod
     {
         private static readonly bool oldWounds = ModLister.GetActiveModWithIdentifier("githubcreaker.OldWounds", ignorePostfix: true) != null;
 
-        /// <summary>Who or what dealt a wound, as Old Wounds recorded it; null where it isn't loaded or doesn't know.</summary>
+        /// <summary>Who or what dealt a wound, "Vex" or "warg", as Old Wounds recorded it; null where it isn't loaded or doesn't know.</summary>
         public static string DealtBy(Hediff wound) => oldWounds ? Recorded(wound) : null;
 
         [MethodImpl(MethodImplOptions.NoInlining)]

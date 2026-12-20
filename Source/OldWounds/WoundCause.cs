@@ -75,12 +75,14 @@ namespace OldWounds
         internal string place;
         internal string tile;
 
-        // Who: the attacker's name or label, what it was and its faction then. `attackerNamed`: the attacker is a
-        // pawn's name, "Vex", not what it was, "a warg", or the number the game gives a colony's animal, "Warg 3".
-        // `unseen`: the player couldn't see it, and nothing else about it is kept.
+        // Who: `attacker` is its name, "Vex", or the number the game gives a colony's animal, "Warg 3", and null for one
+        // with neither, as a wild animal or a turret. `attackerNamed`: a name, not a number. `attackerIs`: what it was,
+        // "warg" or "pirate gunner", with no article, which is for the translation to add. `attackerFaction`: its faction's
+        // name then. `unseen`: the player couldn't see it, and nothing else about it is kept.
         internal string attacker;
         internal bool attackerNamed;
-        internal string attackerDetails;
+        internal SavedLabel attackerIs;
+        internal string attackerFaction;
         internal bool unseen;
 
         // With what: a weapon def and its quality (-1 where it has none), or what a natural attack used. `bodyWeapon` is
@@ -108,12 +110,13 @@ namespace OldWounds
         internal int eventId = -1;
 
         // An operation: as the bill named it, who did it, and whether it failed. For an emergence, the operation it
-        // happened during. `doctorNamed`, as `attackerNamed`: the doctor is a pawn's name, "Mara", not what it was, "a
-        // paramedic", or the number the game gives a colony's mech, "Paramedic 1". True when not saved: before it was,
-        // every doctor was taken for a name.
+        // happened during. The doctor's fields are as the attacker's: a name, "Mara", or a number, "Paramedic 1", or null;
+        // whether it is a name; and what they were, "paramedic". `doctorNamed` is true when not saved: before it was, every
+        // doctor was taken for a name.
         internal string operation;
         internal string doctor;
         internal bool doctorNamed = true;
+        internal SavedLabel doctorIs;
         internal bool failed;
 
         // Burning ground: the terrain.
@@ -130,15 +133,13 @@ namespace OldWounds
 
         // The cause line and the date, built once per language: neither changes. The elapsed time does, so it isn't kept.
         // `cachedNames`: whether the cause line has its names highlighted, which the settings can change. `cachedQuality`:
-        // the weapon quality's label it was built with, which a mod can recolor. `cachedPatient`: for a wound from before
-        // the pawn was first seen, the pawn's name it was built with, which the player can change. `cachedLabelNames`:
-        // whether the wound's label named the weapon then, which leaves it out of the line.
+        // the weapon quality's label it was built with, which a mod can recolor. `cachedLabelNames`: whether the wound's
+        // label named the weapon then, which leaves it out of the line.
         internal string cachedDescription;
         internal string cachedDate;
         internal LoadedLanguage cachedLanguage;
         internal bool cachedNames;
         internal string cachedQuality;
-        internal string cachedPatient;
         internal bool cachedLabelNames;
 
         public Evidence Evidence => evidence;
@@ -148,8 +149,10 @@ namespace OldWounds
         /// <summary>The game tick the wound happened at, or -1 where that isn't known.</summary>
         public int Tick => tick;
 
-        public string Attacker => attacker;
+        /// <summary>The attacker's name or number, or what it was where it had neither, "warg"; null for none.</summary>
+        public string Attacker => attacker ?? attackerIs?.Now;
 
+        /// <summary>Whether <see cref="Attacker"/> is a pawn's name.</summary>
         public bool AttackerNamed => attackerNamed;
 
         public bool Unseen => unseen;
@@ -158,9 +161,11 @@ namespace OldWounds
 
         public string Operation => operation;
 
-        public string Doctor => doctor;
+        /// <summary>The doctor's name or number, or what they were where they had neither; null for none.</summary>
+        public string Doctor => doctor ?? doctorIs?.Now;
 
-        public bool DoctorNamed => doctorNamed;
+        /// <summary>Whether <see cref="Doctor"/> is a pawn's name; false for no doctor.</summary>
+        public bool DoctorNamed => doctorNamed && doctor != null;
 
         public bool Failed => failed;
 
@@ -187,7 +192,6 @@ namespace OldWounds
             copy.cachedDate = null;
             copy.cachedLanguage = null;
             copy.cachedQuality = null;
-            copy.cachedPatient = null;
             return copy;
         }
 
@@ -207,10 +211,12 @@ namespace OldWounds
         internal bool SameEventAs(WoundCause other) =>
             other != null && OwnRecorded && other.OwnRecorded && absTick == other.absTick && tick == other.tick
             && sourceId == other.sourceId && evidence == other.evidence && context == other.context && damageDef == other.damageDef
-            && attacker == other.attacker && attackerNamed == other.attackerNamed && attackerDetails == other.attackerDetails
+            && attacker == other.attacker && attackerNamed == other.attackerNamed && SavedLabel.Same(attackerIs, other.attackerIs)
+            && attackerFaction == other.attackerFaction
             && unseen == other.unseen && weaponDef == other.weaponDef && quality == other.quality && bodyWeapon == other.bodyWeapon
             && bodyWeaponHediff == other.bodyWeaponHediff && bodyWeaponGroup == other.bodyWeaponGroup
-            && operation == other.operation && doctor == other.doctor && doctorNamed == other.doctorNamed && failed == other.failed
+            && operation == other.operation && doctor == other.doctor && doctorNamed == other.doctorNamed
+            && SavedLabel.Same(doctorIs, other.doctorIs) && failed == other.failed
             && terrainDef == other.terrainDef;
 
         /// <summary>The events this cause recorded: its own, if it knows it, and its merges.</summary>
@@ -349,7 +355,15 @@ namespace OldWounds
             Scribe_Values.Look(ref tile, "tile");
             Scribe_Values.Look(ref attacker, "attacker");
             Scribe_Values.Look(ref attackerNamed, "attackerNamed");
-            Scribe_Values.Look(ref attackerDetails, "attackerDetails");
+            SavedLabel.Look(ref attackerIs, "attackerIs");
+            Scribe_Values.Look(ref attackerFaction, "attackerFaction");
+            if (Scribe.mode == LoadSaveMode.LoadingVars && attackerIs == null && attackerFaction == null)
+            {
+                // From before the attacker's kind was saved by itself: its kind and faction as one text, which reads the same
+                // in the faction's place. An attacker or a doctor without a name was saved with its article then, "a warg",
+                // and reads as it is.
+                Scribe_Values.Look(ref attackerFaction, "attackerDetails");
+            }
             Scribe_Values.Look(ref unseen, "unseen");
             Scribe_Values.Look(ref weaponDef, "weaponDef");
             Scribe_Values.Look(ref weaponLabel, "weaponLabel");
@@ -362,6 +376,7 @@ namespace OldWounds
             Scribe_Values.Look(ref operation, "operation");
             Scribe_Values.Look(ref doctor, "doctor");
             Scribe_Values.Look(ref doctorNamed, "doctorNamed", true);
+            SavedLabel.Look(ref doctorIs, "doctorIs");
             Scribe_Values.Look(ref failed, "failed");
             Scribe_Values.Look(ref terrainDef, "terrainDef");
             Scribe_Values.Look(ref terrainLabel, "terrainLabel");

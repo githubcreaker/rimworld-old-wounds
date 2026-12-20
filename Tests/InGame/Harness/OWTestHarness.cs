@@ -36,7 +36,7 @@ namespace OWTest
         // Every key the mod translates: all must exist in English.
         private static readonly string[] Keys =
         {
-            "OldWounds.AttackerDetails", "OldWounds.AttackerWithWeapon", "OldWounds.UnseenAttacker", "OldWounds.OperationBy",
+            "OldWounds.Attacker", "OldWounds.AttackerDetails", "OldWounds.KindAndFaction", "OldWounds.WeaponQuality", "OldWounds.AttackerWithWeapon", "OldWounds.UnseenAttacker", "OldWounds.OperationBy",
             "OldWounds.Operation", "OldWounds.FailedOperationBy", "OldWounds.FailedOperation", "OldWounds.ExtremeCold",
             "OldWounds.ExtremeHeat", "OldWounds.BurningGroundOf", "OldWounds.BurningGround", "OldWounds.Vacuum",
             "OldWounds.PreExisting", "OldWounds.Unrecorded", "OldWounds.UnrecordedDamage", "OldWounds.DateAndSince",
@@ -224,6 +224,20 @@ namespace OWTest
                             return;
                         }
                         ScrolledPageChecks();
+                        OpenLongPage();
+                        frames = 0;
+                        step = 7;
+                        return;
+                    case 7:
+                        if (++frames == 10 && shots != null)
+                        {
+                            Shot("settings-page-long.png");
+                        }
+                        if (frames < 20)
+                        {
+                            return;
+                        }
+                        LongPageChecks();
                         Finish(null);
                         return;
                     case 20:
@@ -404,8 +418,8 @@ namespace OWTest
             Check(missingArm != null, "Vex's shot takes Bob's arm off");
             Check(!bob.health.hediffSet.hediffs.Contains(scar), "the scar on Bob's hand went with the arm");
             WoundCause armCause = Cause(missingArm);
-            Check(armCause != null && armCause.Evidence == Evidence.Observed && armCause.Attacker == "Vex" && armCause.attackerDetails != null
-                && armCause.attackerDetails.Contains(enemy.Name) && armCause.WeaponDef == rifle.defName && armCause.quality == (int)QualityCategory.Good,
+            Check(armCause != null && armCause.Evidence == Evidence.Observed && armCause.Attacker == "Vex" && armCause.attackerIs?.Now == vex.KindLabel
+                && armCause.attackerFaction == enemy.Name && armCause.WeaponDef == rifle.defName && armCause.quality == (int)QualityCategory.Good,
                 "the missing arm records Vex, of " + enemy.Name + ", with a good assault rifle", Describe(missingArm));
             Check(armCause != null && armCause.Tick == Find.TickManager.TicksGame && armCause.Place == place && armCause.age == bob.ageTracker.AgeBiologicalYears,
                 "the missing arm records when, where and at what age", Describe(missingArm));
@@ -695,11 +709,13 @@ namespace OWTest
             eve.TakeDamage(Plain(DamageDefOf.Scratch, 3f, animal, PartNamed(eve, "Leg")));
             Hediff scratch = eve.health.hediffSet.hediffs.FirstOrDefault(h => !eveBeforeBite.Contains(h) && h is Hediff_Injury);
             WoundCause scratchCause = scratch != null ? Cause(scratch) : null;
-            Check(animal.Name == null && scratchCause != null && !scratchCause.AttackerNamed && !scratchCause.Attacker.NullOrEmpty()
-                && scratchCause.Attacker.Contains(animalKind.label), "a scratch from a wild " + animalKind.label + " records what it was, not a name",
+            Check(animal.Name == null && scratchCause != null && !scratchCause.AttackerNamed && scratchCause.attacker == null
+                && scratchCause.Attacker == animal.KindLabel, "a scratch from a wild " + animalKind.label + " records what it was, not a name, with no article",
                 scratch != null ? Describe(scratch) : "no scratch");
             string scratchTip = scratch != null ? scratch.GetTooltip(eve, false) : "";
-            Check(scratchTip.Contains("Cause: " + scratchCause?.Attacker) && !scratchTip.Contains(NameHex), "its tooltip names it without the color for names", scratchTip);
+            Check(Strip(scratchTip).Contains("Cause: " + Find.ActiveLanguageWorker.WithIndefiniteArticlePostProcessed(animal.KindLabel)) && !scratchTip.Contains(NameHex),
+                "its tooltip names it with an article, without the color for names", scratchTip);
+            SavedLabelChecks(animal);
 
             // One of the colony's own: the game numbers it, "Rat 1", as its battle log calls it, which tells one of many
             // apart. Kept as it is, with the colony, not in the color for names, and without what it is, which it says.
@@ -717,7 +733,7 @@ namespace OWTest
             string petTip = petScratch != null ? petScratch.GetTooltip(eve, false) : "";
             string colony = Faction.OfPlayer.Name;
             Check(pet.Name != null && pet.Name.Numerical && petCause != null && !petCause.AttackerNamed && petCause.Attacker == pet.LabelShortCap
-                && petCause.attackerDetails == (colony.NullOrEmpty() ? null : colony)
+                && petCause.attackerFaction == (colony.NullOrEmpty() ? null : colony)
                 && Strip(petTip).Contains("Cause: " + pet.LabelShortCap + (colony.NullOrEmpty() ? "" : " (" + colony + ")")) && !petTip.Contains(NameHex),
                 "a scratch from the colony's " + animalKind.label + ", numbered " + pet.Name?.ToStringShort + ", names it so, with the colony, not in the color for names",
                 (petScratch != null ? Describe(petScratch) : "no scratch") + "\n" + petTip);
@@ -791,6 +807,16 @@ namespace OWTest
             Check(good.Contains("<color=#") && Strip(good) == "good", "Quality Colors is loaded and colors the game's quality labels", good);
             string tip = wound.GetTooltip(pawn, false);
             Check(tip.Contains("assault rifle (" + good + ")"), "the missing arm's tooltip keeps Quality Colors' color for the rifle's quality", tip);
+
+            // As a language whose weapon takes another form after "with" would have it.
+            string form = WithLanguage(new LanguageWorker_Russian(), new Dictionary<string, string[]> { ["assault rifle"] = new[] { "assault rifle", "rifle of assault" } },
+                () => WithTexts(new Dictionary<string, string> { ["OldWounds.AttackerWithWeapon"] = "{ATTACKER}, {lookup: {WEAPON}; owtest; 1}" },
+                    () => CauseText.Description(new WoundCause
+                    {
+                        evidence = Evidence.Observed, attacker = "Vex", attackerNamed = true, weaponDef = "OWTest_NoSuchGun", weaponLabel = "assault rifle",
+                        quality = (int)QualityCategory.Good,
+                    }, null)));
+            Check(form == Named("Vex") + ", rifle of assault (" + good + ")", "the quality keeps that color with the rifle's name in another form", form);
 
             // Its colors, as its settings page changes them: the label takes the new color at once. They are in its Mod
             // class's static `Settings`, found by the mod's `packageId`, as the class's namespace differs between its builds.
@@ -2140,7 +2166,7 @@ namespace OWTest
                     + " --with-mod <Vanilla Weapons Expanded's> loads them");
                 return;
             }
-            string aFire = Find.ActiveLanguageWorker.WithIndefiniteArticle(ThingDefOf.Fire.label);
+            string aFire = ThingDefOf.Fire.label;
             Pawn wes = MakeColonist("Wes", map, violent: true);
             wes.skills.GetSkill(SkillDefOf.Shooting).Level = SkillRecord.MaxLevel;
             List<IntVec3> lanes = new List<IntVec3>();
@@ -2525,15 +2551,16 @@ namespace OWTest
 
             // Two fires burn Eli's arm in the same tick: the cause line reads "a fire" for each, as for two mini-turrets,
             // but they are two sources, so two events. The second's again, of the same moment, isn't another.
-            string aFire = Find.ActiveLanguageWorker.WithIndefiniteArticle(ThingDefOf.Fire.label);
+            string aFire = ThingDefOf.Fire.label;
             BodyPartRecord arm = PartNamed(eli, "Arm");
             Thing fireA = ThingMaker.MakeThing(ThingDefOf.Fire);
             Thing fireB = ThingMaker.MakeThing(ThingDefOf.Fire);
             eli.TakeDamage(Plain(DamageDefOf.Burn, 2f, fireA, arm));
             eli.TakeDamage(Plain(DamageDefOf.Burn, 2f, fireB, arm));
             List<Hediff> burns = BurnsOn(eli, arm);
-            Check(burns.Count == 1 && Cause(burns[0]) is WoundCause fc && fc.Attacker == aFire && fc.Merges == 1 && fc.Last?.Attacker == aFire,
-                "two fires burn Eli's arm in the same tick, each \"" + aFire + "\": the burn records two events", string.Join("; ", burns.Select(Describe)));
+            Check(burns.Count == 1 && Cause(burns[0]) is WoundCause fc && fc.Attacker == aFire && fc.Merges == 1 && fc.Last?.Attacker == aFire
+                && CauseText.Description(fc, null) == "a " + aFire,
+                "two fires burn Eli's arm in the same tick, each \"a " + aFire + "\": the burn records two events", string.Join("; ", burns.Select(Describe)));
             WoundCause fireLast = burns.Count == 1 ? Cause(burns[0])?.Last : null;
             eli.TakeDamage(Plain(DamageDefOf.Burn, 2f, fireB, arm));
             Check(burns.Count == 1 && Cause(burns[0]) is WoundCause gc && gc.Merges == 1 && gc.Last == fireLast,
@@ -2804,8 +2831,242 @@ namespace OWTest
                 old.Name = new NameTriple(name.First, "Renamed", name.Last);
                 string renamed = Tip(wounds[0], old);
                 Check(renamed.Contains("from before Renamed was first seen"), "renamed, in the same tick, the pawn has its new name there", renamed);
+                // What a translation asks of the pawn is as the pawn is now.
+                Gender gender = old.gender;
+                old.Name = new NameTriple(name.First, "Other", name.Last);
+                string[] asked = WithTexts(new Dictionary<string, string>
+                {
+                    ["OldWounds.PreExisting"] = "{PAWN}: {PAWN_gender ? he : she}, {PAWN_possessive}, a {PAWN_humanlike ? person : beast}",
+                }, () => new[] { Gender.Male, Gender.Female }.Select(g =>
+                {
+                    old.gender = g;
+                    return Tip(wounds[0], old);
+                }).ToArray());
+                old.gender = gender;
+                Check(asked[0].Contains("Cause: Other: he, his, a person") && asked[1].Contains("Cause: Other: she, her, a person"),
+                    "a translation can word it by the pawn's gender, and what else the game's own texts can ask of a pawn, as it is now", string.Join("\n", asked));
             }
             Find.WorldPawns.PassToWorld(old, PawnDiscardDecideMode.Discard);
+        }
+
+        /// <summary>Runs with these keyed texts in the language's own places, as a translation would have them, then puts those back.</summary>
+        private static T WithTexts<T>(Dictionary<string, string> texts, Func<T> run)
+        {
+            Dictionary<string, LoadedLanguage.KeyedReplacement> keyed = LanguageDatabase.activeLanguage.keyedReplacements;
+            Dictionary<string, LoadedLanguage.KeyedReplacement> was = texts.Keys.Where(keyed.ContainsKey).ToDictionary(k => k, k => keyed[k]);
+            try
+            {
+                foreach (KeyValuePair<string, string> text in texts)
+                {
+                    keyed[text.Key] = new LoadedLanguage.KeyedReplacement { key = text.Key, value = text.Value };
+                }
+                return run();
+            }
+            finally
+            {
+                foreach (string key in texts.Keys)
+                {
+                    if (was.TryGetValue(key, out LoadedLanguage.KeyedReplacement own))
+                    {
+                        keyed[key] = own;
+                    }
+                    else
+                    {
+                        keyed.Remove(key);
+                    }
+                }
+            }
+        }
+
+        private const string TestTable = "owtest";
+
+        /// <summary>Runs with this language's rules in place of English's and a lookup table of the test's own, then puts English's back.</summary>
+        private static T WithLanguage<T>(LanguageWorker rules, Dictionary<string, string[]> table, Func<T> run)
+        {
+            LoadedLanguage language = LanguageDatabase.activeLanguage;
+            Dictionary<string, Dictionary<string, string[]>> tables =
+                (Dictionary<string, Dictionary<string, string[]>>)AccessTools.Field(typeof(LanguageWordInfo), "lookupTables").GetValue(language.WordInfo);
+            System.Reflection.FieldInfo worker = AccessTools.Field(typeof(LoadedLanguage), "workerInt");
+            LanguageWorker own = language.Worker;
+            try
+            {
+                tables[TestTable] = table;
+                worker.SetValue(language, rules ?? own);
+                return run();
+            }
+            finally
+            {
+                worker.SetValue(language, own);
+                tables.Remove(TestTable);
+            }
+        }
+
+        /// <summary>
+        /// What an attacker was reads in the labels of the time, as in another language: a wild animal's kind, a young one's
+        /// life stage and a trap's, with what it was made of; and as saved where its def is gone. And causes saved by
+        /// development builds from before the kind was saved by itself read as they did.
+        /// </summary>
+        private void SavedLabelChecks(Pawn wild)
+        {
+            PawnKindDef young = DefDatabase<PawnKindDef>.AllDefs.FirstOrDefault(k => k.RaceProps != null && k.RaceProps.Animal && !k.RaceProps.Dryad
+                && k.lifeStages.Count > 1 && !k.lifeStages[0].label.NullOrEmpty() && k.lifeStages[0].labelMale == null && k.lifeStages[0].labelFemale == null);
+            ThingDef trapDef = DefDatabase<ThingDef>.GetNamedSilentFail("TrapSpike");
+            if (!Check(young != null && trapDef != null, "the game has an animal whose young have their own label, and the spike trap"))
+            {
+                return;
+            }
+            Pawn calf = PawnGenerator.GeneratePawn(new PawnGenerationRequest(young, null, forceGenerateNewPawn: true, fixedBiologicalAge: 0.001f, fixedChronologicalAge: 0.001f));
+            Thing trap = ThingMaker.MakeThing(trapDef, ThingDefOf.WoodLog);
+            string Reads(SavedLabel what) => CauseText.Description(new WoundCause { evidence = Evidence.Observed, attackerIs = what }, null);
+            string A(string label) => Find.ActiveLanguageWorker.WithIndefiniteArticlePostProcessed(label);
+            SavedLabel wildWas = SavedLabel.Of(wild), calfWas = SavedLabel.Of(calf), trapWas = SavedLabel.Of(trap);
+            string[] expected = { A(wild.KindLabel), A(calf.KindLabel), A(trap.LabelNoCount) };
+            string[] then = { Reads(wildWas), Reads(calfWas), Reads(trapWas) };
+            string wildLabel = wild.kindDef.label, calfLabel = young.lifeStages[0].label, trapLabel = trapDef.label;
+            string[] now;
+            try
+            {
+                wild.kindDef.label = "OWTest beast";
+                young.lifeStages[0].label = "OWTest young";
+                trapDef.label = "OWTest trap";
+                // As the game does when its language changes.
+                GenLabel.ClearCache();
+                now = new[] { Reads(wildWas), Reads(calfWas), Reads(trapWas) };
+            }
+            finally
+            {
+                wild.kindDef.label = wildLabel;
+                young.lifeStages[0].label = calfLabel;
+                trapDef.label = trapLabel;
+                GenLabel.ClearCache();
+            }
+            Check(then.SequenceEqual(expected) && calf.KindLabel == calfLabel && trap.LabelNoCount != trapLabel && now[0] == "an OWTest beast" && now[1] == "an OWTest young"
+                && now[2].EndsWith("OWTest trap", StringComparison.Ordinal) && now[2] != "an OWTest trap",
+                "relabeled, as in another language, a wild animal, a young one and a wooden trap that attacked read in the new labels",
+                string.Join(", ", then) + " / " + string.Join(", ", now));
+            Find.WorldPawns.PassToWorld(calf, PawnDiscardDecideMode.Discard);
+            WordedLabelChecks(trapWas);
+
+            string path = Path.Combine(GenFilePaths.SaveDataFolderPath, "OWTestCauses.xml");
+            File.WriteAllText(path, "<causes>"
+                + "<gone><attackerIsLabel>old turret</attackerIsLabel><attackerIsThing>OWTest_NoSuchThing</attackerIsThing></gone>"
+                + "<warg><attacker>a warg</attacker></warg>"
+                + "<vex><attacker>Vex</attacker><attackerNamed>True</attackerNamed><attackerDetails>pirate gunner, Red Fang Band</attackerDetails></vex>"
+                + "<medic><evidence>Contextual</evidence><context>Operation</context><operation>remove part</operation><doctor>a paramedic</doctor><doctorNamed>False</doctorNamed></medic>"
+                + "</causes>");
+            Dictionary<string, string> read = new Dictionary<string, string>();
+            try
+            {
+                Scribe.loader.InitLoading(path);
+                foreach (string node in new[] { "gone", "warg", "vex", "medic" })
+                {
+                    if (Scribe.EnterNode(node))
+                    {
+                        WoundCause cause = new WoundCause();
+                        cause.ExposeData();
+                        Scribe.ExitNode();
+                        read[node] = Strip(CauseText.Description(cause, null));
+                    }
+                }
+            }
+            finally
+            {
+                Scribe.loader.ForceStop();
+                File.Delete(path);
+            }
+            string all = string.Join(" / ", read.Select(r => r.Key + ": " + r.Value));
+            Check(all == "gone: an old turret / warg: a warg / vex: Vex (pirate gunner, Red Fang Band) / medic: operation by a paramedic: remove part",
+                "an attacker whose def is gone reads as saved, and causes a development build saved before read as they did", all);
+        }
+
+        // The pawns another mod would word the label of, for the checks.
+        private static readonly Dictionary<Pawn, string> Worded = new Dictionary<Pawn, string>();
+
+        private static void WordLabel(Pawn pawn, ref string __result)
+        {
+            if (pawn != null && Worded.TryGetValue(pawn, out string label))
+            {
+                __result = label;
+            }
+        }
+
+        /// <summary>
+        /// Pawns whose label another mod words, which is saved as text with no def: a mech is still of no gender and an
+        /// animal still an animal, when a translation asks it of the number they have, as recorded and after a save and a
+        /// load. A trap's gender isn't known, so it goes by the word.
+        /// </summary>
+        private void WordedLabelChecks(SavedLabel trap)
+        {
+            Pawn lancer = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDef.Named("Mech_Lancer"), Faction.OfMechanoids, forceGenerateNewPawn: true));
+            Pawn cow = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDef.Named("Muffalo"), null, forceGenerateNewPawn: true, fixedGender: Gender.Female));
+            System.Reflection.MethodInfo method = AccessTools.Method(typeof(GenLabel), nameof(GenLabel.BestKindLabel),
+                new[] { typeof(Pawn), typeof(bool), typeof(bool), typeof(bool), typeof(int) });
+            Harmony harmony = new Harmony("owtest.worded");
+            SavedLabel mech, animal;
+            try
+            {
+                Worded[lancer] = "OWTest sentry";
+                Worded[cow] = "OWTest cow";
+                harmony.Patch(method, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(WordLabel))));
+                mech = SavedLabel.Of(lancer);
+                animal = SavedLabel.Of(cow);
+            }
+            finally
+            {
+                harmony.Unpatch(method, HarmonyPatchType.Postfix, harmony.Id);
+                Worded.Clear();
+            }
+            WoundCause[] causes =
+            {
+                new WoundCause { evidence = Evidence.Observed, attacker = "Sentry 1", attackerIs = mech, doctor = "Sentry 1", doctorIs = mech },
+                new WoundCause { evidence = Evidence.Observed, attacker = "Cow 2", attackerIs = animal },
+                new WoundCause { evidence = Evidence.Observed, attacker = "Trap 3", attackerIs = trap },
+            };
+            string path = Path.Combine(GenFilePaths.SaveDataFolderPath, "OWTestWorded.xml");
+            List<WoundCause> loaded = new List<WoundCause>();
+            try
+            {
+                Scribe.saver.InitSaving(path, "causes");
+                for (int i = 0; i < causes.Length; i++)
+                {
+                    if (Scribe.EnterNode("cause" + i))
+                    {
+                        causes[i].ExposeData();
+                        Scribe.ExitNode();
+                    }
+                }
+                Scribe.saver.FinalizeSaving();
+                Scribe.loader.InitLoading(path);
+                for (int i = 0; i < causes.Length; i++)
+                {
+                    if (Scribe.EnterNode("cause" + i))
+                    {
+                        WoundCause cause = new WoundCause();
+                        cause.ExposeData();
+                        Scribe.ExitNode();
+                        loaded.Add(cause);
+                    }
+                }
+            }
+            finally
+            {
+                Scribe.loader.ForceStop();
+                File.Delete(path);
+            }
+            string[] Read(IEnumerable<WoundCause> of) => WithTexts(new Dictionary<string, string>
+            {
+                ["OldWounds.Attacker"] = "{NAME}: {NAME_gender}, {NAME_gender ? he : she : it}, {NAME_pronoun}", ["FemaleAnimal"] = "cow",
+            }, () => of.Select(c => CauseText.Description(c, null)).ToArray());
+            string[] expected = { "Sentry 1: " + Gender.None.GetLabel() + ", it, it", "Cow 2: cow, she, she", "Trap 3: " + Gender.Male.GetLabel() + ", he, he" };
+            string[] now = Read(causes), after = Read(loaded);
+            Check(mech.ToString().StartsWith("OWTest sentry//", StringComparison.Ordinal) && lancer.gender == Gender.None && now.SequenceEqual(expected)
+                && after.SequenceEqual(expected) && causes.Zip(loaded, (a, b) => Fields(a) == Fields(b)).All(same => same),
+                "a mech whose label another mod words is still of no gender, an animal so worded still an animal, and a trap's gender its word's, also after a save and a load",
+                string.Join(" / ", now) + " // " + string.Join(" / ", after) + " // " + mech + " " + animal);
+            Check(!new WoundCause().DoctorNamed && new WoundCause { doctor = "Mara" }.DoctorNamed && loaded[0].Doctor == "Sentry 1",
+                "a cause with no doctor doesn't say its doctor is named, and one saved before that was saved does");
+            Find.WorldPawns.PassToWorld(lancer, PawnDiscardDecideMode.Discard);
+            Find.WorldPawns.PassToWorld(cow, PawnDiscardDecideMode.Discard);
         }
 
         /// <summary>
@@ -3466,7 +3727,7 @@ namespace OWTest
             victim.TakeDamage(Plain(DamageDefOf.Cut, 3f, ghost, leg));
             Hediff cut = victim.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h is Hediff_Injury);
             WoundCause cause = Cause(cut);
-            Check(cause != null && cause.Unseen && cause.Attacker == null && cause.attackerDetails == null && cause.WeaponDef == null && cause.bodyWeapon == null,
+            Check(cause != null && cause.Unseen && cause.Attacker == null && cause.attackerIs == null && cause.attackerFaction == null && cause.WeaponDef == null && cause.bodyWeapon == null,
                 "the unseen attacker's cut records nothing about it", cut != null ? Describe(cut) : "no cut");
             string tip = cut != null ? Tip(cut, victim) : "";
             Check(tip.Contains("Cause: an unseen attacker") && !tip.Contains("Ghost") && !tip.Contains(enemy.Name), "its tooltip says only \"an unseen attacker\"", tip);
@@ -3956,7 +4217,7 @@ namespace OWTest
         {
             WoundCause Fresh(WoundCause c) => c == null ? null : new WoundCause
             {
-                evidence = c.evidence, attacker = c.attacker, attackerNamed = c.attackerNamed, attackerDetails = c.attackerDetails,
+                evidence = c.evidence, attacker = c.attacker, attackerNamed = c.attackerNamed, attackerIs = c.attackerIs, attackerFaction = c.attackerFaction,
                 bodyWeapon = c.bodyWeapon, bodyWeaponHediff = c.bodyWeaponHediff, bodyWeaponGroup = c.bodyWeaponGroup,
             };
             Pawn dan = MakeColonist("Dan", map);
@@ -5397,8 +5658,9 @@ namespace OWTest
             Pawn medic = PawnGenerator.GeneratePawn(new PawnGenerationRequest(paramedic, Faction.OfPlayer, forceGenerateNewPawn: true));
             // Kept for the save: the patient's memory of the botched surgery names it.
             Find.WorldPawns.PassToWorld(medic, PawnDiscardDecideMode.KeepForever);
-            void FailedBy(string patientName, string doctorLabel, bool named)
+            void FailedBy(string patientName, string doctorLabel, bool named, string shown = null)
             {
+                shown = shown ?? doctorLabel;
                 Pawn patient = MakeColonist(patientName, map);
                 RecipeDef recipe = DefDatabase<RecipeDef>.GetNamed(patient.gender == Gender.Female ? "TubalLigation" : "Vasectomy");
                 List<Hediff> was = patient.health.hediffSet.hediffs.ToList();
@@ -5406,16 +5668,20 @@ namespace OWTest
                 List<Hediff> wounds = NewWounds(patient, was);
                 string raw = wounds.Count > 0 ? wounds[0].GetTooltip(patient, false) : "";
                 Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Failed && c.Doctor == doctorLabel && c.DoctorNamed == named)
-                    && Strip(raw).Contains("Cause: failed operation by " + doctorLabel + ": " + recipe.label)
-                    && raw.Contains(" by " + (named ? Named(doctorLabel) : doctorLabel) + ": "),
-                    "the wounds of a failed operation by " + (named ? "the Paramedic, renamed " + doctorLabel + ", show its name in the color for names"
-                        : "a Paramedic no one has named read its number, \"" + doctorLabel + "\", not in the color for names"),
+                    && Strip(raw).Contains("Cause: failed operation by " + shown + ": " + recipe.label)
+                    && raw.Contains(" by " + (named ? Named(shown) : shown) + ": "),
+                    "the wounds of a failed operation by " + (named ? "the Paramedic, renamed " + shown + ", show its name in the color for names"
+                        : "a Paramedic no one has named read \"" + shown + "\", not in the color for names"),
                     string.Join("; ", wounds.Select(Describe)) + "\n" + raw);
             }
             Check(medic.Name != null && medic.Name.Numerical, "a new Paramedic of the colony has no name, only a number", medic.Name?.ToStringFull);
             FailedBy("Teo", medic.LabelShortCap, false);
             medic.Name = new NameSingle("Medi");
             FailedBy("Wes", "Medi", true);
+            // With no number either, as one another mod makes could be: what it is.
+            medic.Name = null;
+            FailedBy("Una", medic.KindLabel, false, "a " + medic.KindLabel);
+            medic.Name = new NameSingle("Medi");
         }
 
         /// <summary>
@@ -5480,6 +5746,8 @@ namespace OWTest
             MissingWeaponChecks();
             PlaceholderNameChecks();
             SubSymbolChecks();
+            NounChecks(map);
+            TokenChecks(map);
             UnknownQualityCheck(map);
 
             // On plain values: the preview's example wound, from 1 year, 2 quadrums, 3 days and 5 hours ago.
@@ -5765,7 +6033,7 @@ namespace OWTest
             }, null));
             string attack = Strip(CauseText.Description(new WoundCause
             {
-                evidence = Evidence.Observed, attacker = "{DETAILS}", attackerNamed = true, attackerDetails = "farmer, {WEAPON} Union",
+                evidence = Evidence.Observed, attacker = "{DETAILS}", attackerNamed = true, attackerFaction = "farmer, {WEAPON} Union",
                 weaponDef = "OWTest_NoSuchGun", weaponLabel = "{NAME} gun",
             }, null));
             Check(operation == "operation by {OPERATION}: remove part" && attack == "{DETAILS} (farmer, {WEAPON} Union), with {NAME} gun",
@@ -5814,6 +6082,178 @@ namespace OWTest
             Check(nestedMany == "2 hits" && nestedOnce == "one hit" && nestedName == "{COUNT} hits" && unknown == "{NOPE}, {NOPE_x ? a : b}" && ErrorCount() == errors,
                 "a token inside another's arguments resolves as in the game's own texts, a name in it shows as it is, and a token with no argument stays",
                 nestedMany + " / " + nestedOnce + " / " + nestedName + " / " + unknown);
+        }
+
+        /// <summary>
+        /// What a translation can do with a name or a label, and with a highlighted one as with a plain one: articles on a
+        /// label and not on a name; the gender of the one named; the language's lookup tables; and its own fixes, here
+        /// French's "de Alix" to "d'Alix". Each text is put in for the check, then taken out.
+        /// </summary>
+        private void NounChecks(Map map)
+        {
+            const string key = "OldWounds.OWTestNoun";
+            string Run(string template, params NamedArgument[] args) => WithTexts(new Dictionary<string, string> { [key] = template }, () => CauseText.Fill(key, args));
+            int errors = ErrorCount();
+            Noun vex = Noun.Name("Vex", ColoredText.NameColor, Gender.Female);
+            string[] asked = new[] { Noun.Label("warg"), Noun.Label("elephant"), vex, Noun.Name("Warg 3", null, Gender.Male) }
+                .Select(n => Run("{NAME}, {NAME_indefinite}, {NAME_definite}, {NAME_gender ? he : she}, {NAME_possessive}", n.Named("NAME"))).ToArray();
+            string n1 = Named("Vex");
+            Check(asked.SequenceEqual(new[] { "warg, a warg, the warg, he, his", "elephant, an elephant, the elephant, he, his", n1 + ", " + n1 + ", " + n1 + ", she, her",
+                    "Warg 3, Warg 3, Warg 3, he, his" }) && ErrorCount() == errors,
+                "a label takes the language's articles, a name and a number none, and each its gender", string.Join(" / ", asked));
+            string nested = Run("{COUNT_multiple ? {COUNT} by {NAME_definite}, {NAME_gender ? his : her} own : one}", 2.Named("COUNT"), vex.Named("NAME"));
+            Pawn pawn = map.mapPawns.FreeColonists.First(p => p.Name != null);
+            string live = Run("{PAWN_labelShort} is a {PAWN_humanlike ? person : beast}", Noun.Name(pawn.LabelShort, ColoredText.NameColor, pawn: pawn).Named("PAWN"));
+            Check(nested == "2 by " + n1 + ", her own" && live == Named(pawn.LabelShort) + " is a person" && ErrorCount() == errors,
+                "the same inside another's options, and a pawn still there takes what it does in the game's texts", nested + " / " + live);
+
+            string found = null, missed = null, french = null, frenchNested = null, period = null;
+            WithLanguage(null, new Dictionary<string, string[]> { ["vex"] = new[] { "vex", "Vexa" } }, () =>
+            {
+                found = Run("by {lookup: {NAME}; owtest; 1}", vex.Named("NAME"));
+                return missed = Run("by {lookup: {NAME}; owtest; 1}", Noun.Name("Mara", ColoredText.NameColor).Named("NAME"));
+            });
+            WithLanguage(new LanguageWorker_French(), new Dictionary<string, string[]>(), () =>
+            {
+                NamedArgument alix = Noun.Name("Alix", ColoredText.NameColor).Named("NAME");
+                french = Run("opération de {NAME}, par {ANIMAL_definite}", alix, Noun.Label("éléphant").Named("ANIMAL"));
+                frenchNested = Run("à cause de {CAUSE}", Run("{NAME} (Union)", alix).Named("CAUSE"));
+                return period = WithTexts(new Dictionary<string, string> { ["OldWounds.OnRecord"] = "moins de {PERIOD}", ["OldWounds.LessThanAnHour"] = "une heure" },
+                    () => TimeLine.OnRecord(new OldWoundsSettings(), 1));
+            });
+            Check(found == "by " + Named("Vexa") && missed == "by " + Named("Mara") && ErrorCount() == errors,
+                "a highlighted name is found in a lookup table, its form highlighted, and one not there stays as it is", found + " / " + missed);
+            Check(french == "opération d'" + Named("Alix") + ", par l'éléphant" && frenchNested == "à cause d'" + Named("Alix") + " (Union)"
+                && period == "moins d'" + Timed("une heure") && ErrorCount() == errors,
+                "French's own fixes reach a highlighted name, one inside a cause and a highlighted time", french + " / " + frenchNested + " / " + period);
+
+            // The last brackets and comma that were in the code: a translation's own.
+            string reworded = WithTexts(new Dictionary<string, string> { ["OldWounds.WeaponQuality"] = "{QUALITY} {WEAPON}", ["OldWounds.KindAndFaction"] = "{FACTION}; {KIND}" },
+                () => CauseText.Description(new WoundCause
+                {
+                    evidence = Evidence.Observed, attacker = "Vex", attackerNamed = true, attackerIs = SavedLabel.Of(pawn), attackerFaction = "Red Fang Band",
+                    weaponDef = "OWTest_NoSuchGun", weaponLabel = "old rifle", quality = (int)QualityCategory.Good,
+                }, null));
+            Check(reworded == n1 + " (Red Fang Band; " + pawn.KindLabel + "), with " + QualityCategory.Good.GetLabel() + " old rifle",
+                "a translation words a weapon with its quality, and an attacker's kind with its faction", reworded);
+        }
+
+        /// <summary>
+        /// Placeholders inside a placeholder's options or a function's arguments, as a translation may nest them: what goes
+        /// in is never read as the text's own marks, its highlight stays wherever it shows, a form a translation or a table
+        /// gives keeps its capitals, and the gender of the one named is the same however it is asked for.
+        /// </summary>
+        private void TokenChecks(Map map)
+        {
+            const string key = "OldWounds.OWTestToken";
+            string Run(string template, params NamedArgument[] args) => WithTexts(new Dictionary<string, string> { [key] = template }, () => CauseText.Fill(key, args));
+            int errors = ErrorCount();
+            string n1 = Named("Vex");
+
+            // A cause with a colon in it, as an operation has, and a name a player gave a colon, a semicolon and braces.
+            string operation = CauseText.Description(new WoundCause
+            {
+                evidence = Evidence.Contextual, context = WoundContext.Operation, operation = "remove part", doctor = "Mara", doctorNamed = true,
+            }, null);
+            NamedArgument cause = operation.Named("CAUSE");
+            const string odd = "Vex: the; {NAME}";
+            NamedArgument oddName = Noun.Name(odd, ColoredText.NameColor, Gender.Female).Named("NAME");
+            Pawn pawn = map.mapPawns.FreeColonists.First(p => p.Name != null);
+            const string many = "{COUNT_multiple ? {COUNT} times by {CAUSE} : once}";
+            string[] nested =
+            {
+                Run(many, 3.Named("COUNT"), cause),
+                Run(many, 1.Named("COUNT"), cause),
+                Run("{NAME_gender ? he, {NAME} : she, {NAME} : it, {NAME}}", oddName),
+                Run("{PAWN_humanlike ? person by {CAUSE} : beast by {CAUSE}}", Noun.Name(pawn.LabelShort, pawn: pawn).Named("PAWN"), cause),
+                Run("{COUNT_multiple ? {NAME_gender ? his {CAUSE} : her {CAUSE}} : once}", 2.Named("COUNT"), cause, oddName),
+                WithLanguage(new LanguageWorker_Russian(), new Dictionary<string, string[]>(),
+                    () => Run("{COUNT_numCase ? раз, {CAUSE} : раза, {CAUSE} : раз, {CAUSE}}", 3.Named("COUNT"), cause)),
+            };
+            Check(operation == "operation by " + Named("Mara") + ": remove part" && nested[0] == "3 times by " + operation && nested[1] == "once"
+                && nested[2] == "she, " + Named(odd) && nested[3] == "person by " + operation
+                && nested[4] == "her " + operation && nested[5] == "3 раза, " + operation && ErrorCount() == errors,
+                "a colon, a semicolon or a brace in a cause or a name doesn't end the option it is put in", string.Join(" / ", nested));
+            Dictionary<string, string[]> forms = new Dictionary<string, string[]>
+            {
+                ["vex"] = new[] { "vex", "Vexa" }, ["thing"] = new[] { "thing", "Thing" }, ["same"] = new[] { "same", "same" },
+                ["a;b"] = new[] { "a;b", "c;d" }, ["old rifle"] = new[] { "old rifle", "new rifle" },
+            };
+            string[] functions = WithLanguage(null, forms, () => new[]
+            {
+                Run("{replace: {NAME}; \"Vex\"-\"Rex\"}", oddName),
+                Run("{lookup: {NAME}; owtest; 1}", "a;b".Named("NAME")),
+                Run("{COUNT_multiple ? {lookup: {NAME}; owtest; 1}; {CAUSE} : once}", 2.Named("COUNT"), "a;b".Named("NAME"), cause),
+                Run("{lookup: {replace: {NAME}; \"Rex\"-\"Vex\"}; owtest; 1}", "Rex".Named("NAME")),
+            });
+            Check(functions.SequenceEqual(new[] { Named("Rex: the; {NAME}"), "c;d", "c;d; " + operation, "Vexa" }) && ErrorCount() == errors,
+                "nor does one end a function's argument, and a function inside another resolves first", string.Join(" / ", functions));
+
+            // Capitals: what the translation or the table gives stays, with names highlighted or not; what a lookup has no
+            // entry for stays as it was, though Russian's gives it back in lower case.
+            foreach (Color? color in new Color?[] { null, ColoredText.NameColor })
+            {
+                string Shown(string text) => color.HasValue ? text.Colorize(color.Value) : text;
+                string Ask(string template, string name) => Run(template, Noun.Name(name, color).Named("NAME"));
+                const string lookup = "{lookup: {NAME}; owtest; 1}";
+                string[] Asked() => new[]
+                {
+                    Ask("{replace: {NAME}; \"Vex\"-\"vex\"}", "Vex"), Ask("{NAME_replace ? \"Vex\"-\"vex\"}", "Vex"), Ask(lookup, "thing"), Ask(lookup, "Vex"),
+                    Ask(lookup, "Same"), Ask(lookup, "Mara"), Ask("{lookup: {NAME}; owtest; 5}", "Vex"),
+                };
+                string[] expected = new[] { "vex", "vex", "Thing", "Vexa", "same", "Mara", "Vex" }.Select(Shown).ToArray();
+                string[] english = WithLanguage(null, forms, Asked);
+                string[] russian = WithLanguage(new LanguageWorker_Russian(), forms, () => Asked().Append(Ask(lookup, "Vex (Red Band)")).ToArray());
+                Check(english.SequenceEqual(expected) && russian.SequenceEqual(expected.Append(Shown("Vexa (Red Band)"))) && ErrorCount() == errors,
+                    "a form a translation or a table gives keeps its capitals, and a word with no entry its own, " + (color.HasValue ? "highlighted" : "not highlighted"),
+                    string.Join(" / ", english) + " // " + string.Join(" / ", russian));
+            }
+
+            // Highlights: each time an argument shows, and on the part of one that a change of form leaves as it was.
+            NamedArgument two = 2.Named("COUNT");
+            string repeated = Run("{COUNT_multiple ? {CAUSE} + {CAUSE} : none}", two, Noun.Name("Vex", ColoredText.NameColor).Named("CAUSE"));
+            string mixed = Run("{COUNT_multiple ? {NAME}, {CAUSE}, {NAME_definite} : none}", two, Noun.Name("Vex", ColoredText.NameColor).Named("NAME"), cause);
+            string good = "good".Colorize(Color.green);
+            NamedArgument rifle = Run("{WEAPON} ({QUALITY})", "old rifle".Named("WEAPON"), good.Named("QUALITY")).Named("WEAPON");
+            string form = WithLanguage(new LanguageWorker_Russian(), forms, () => Run("{NAME}: {lookup: {WEAPON}; owtest; 1}", Noun.Name("Vex", ColoredText.NameColor).Named("NAME"), rifle));
+            string replaced = Run("{replace: {WEAPON}; \"old\"-\"very old\"}", rifle);
+            Check(repeated == n1 + " + " + n1 && mixed == n1 + ", " + operation + ", " + n1 && form == n1 + ": new rifle (" + good + ")"
+                && replaced == "very old rifle (" + good + ")" && ErrorCount() == errors,
+                "a highlight stays each time its name shows, and on a weapon's quality with the weapon in another form", string.Join(" / ", repeated, mixed, form, replaced));
+
+            // Gender, asked for by itself: that of the one named, from the game's own words for it.
+            string[] genders = WithTexts(new Dictionary<string, string>
+            {
+                ["FemaleAnimal"] = "cow", ["OldWounds.Attacker"] = "{NAME_gender}: {NAME}", ["OldWounds.OperationBy"] = "{DOCTOR_gender}, {DOCTOR_gender ? he : she : it}: {DOCTOR}, {OPERATION}",
+            }, () =>
+            {
+                string Asked(Noun noun) => Run("{NAME_gender}, {NAME_gender ? he : she : it}, {NAME_pronoun}", noun.Named("NAME"));
+                Gender was = pawn.gender;
+                try
+                {
+                    pawn.gender = Gender.Female;
+                    return new[]
+                    {
+                        Asked(Noun.Name("Vex", ColoredText.NameColor, Gender.Female)), Asked(Noun.Name("Rover", null, Gender.Female, animal: true)), Asked(Noun.Label("warg")),
+                        Run("{PAWN_gender}", Noun.Name("Vex", pawn: pawn).Named("PAWN")),
+                        CauseText.Description(new WoundCause { evidence = Evidence.Observed, attacker = "Rat 1", attackerIs = SavedLabel.Of(pawn) }, null),
+                        CauseText.Description(new WoundCause
+                        {
+                            evidence = Evidence.Contextual, context = WoundContext.Operation, operation = "remove part", doctor = "Lancer 1", doctorNamed = false,
+                            doctorIs = SavedLabel.Of(PawnKindDef.Named("Mech_Lancer")),
+                        }, null),
+                    };
+                }
+                finally
+                {
+                    pawn.gender = was;
+                }
+            });
+            string female = Gender.Female.GetLabel();
+            string none = Gender.None.GetLabel();
+            Check(genders.SequenceEqual(new[] { female + ", she, she", "cow, she, she", Gender.Male.GetLabel() + ", he, he", female, female + ": Rat 1", none + ", it: Lancer 1, remove part" })
+                && SavedLabel.Of(PawnKindDef.Named("Muffalo")).Animal && !SavedLabel.Of(pawn).Animal && ErrorCount() == errors,
+                "a gender asked for by itself is that of the one named, as its choices and pronouns have it, and a label's its word's", string.Join(" / ", genders));
         }
 
         /// <summary>
@@ -5912,16 +6352,83 @@ namespace OWTest
             }
         }
 
+        // Labels longer than English's, as a translation's may be, for each part of the page that has a usual width.
+        private static readonly Dictionary<string, string> LongLabels = new Dictionary<string, string>
+        {
+            ["OldWounds.Settings.Age"] = "How old the pawn was at the time",
+            ["OldWounds.Settings.Separator"] = "What goes between the parts:",
+            ["OldWounds.Settings.SinceAndDate"] = "How long ago it was, then the date in brackets",
+            ["OldWounds.Settings.Decimal"] = "One unit with a decimal fraction, as the game has it elsewhere, \"{EXAMPLE}\"",
+            ["OldWounds.Settings.SeparatorDefault"] = "As the language has it",
+            ["OldWounds.Settings.Reset"] = "Put every setting back as it came",
+        };
+
+        private Dictionary<string, LoadedLanguage.KeyedReplacement> savedLabels;
+        private ShortSettingsWindow longPage;
+
+        /// <summary>The page in a window of its usual size, with the long labels, which are put back after.</summary>
+        private void OpenLongPage()
+        {
+            Dictionary<string, LoadedLanguage.KeyedReplacement> keyed = LanguageDatabase.activeLanguage.keyedReplacements;
+            savedLabels = LongLabels.Keys.ToDictionary(k => k, k => keyed[k]);
+            foreach (KeyValuePair<string, string> label in LongLabels)
+            {
+                keyed[label.Key] = new LoadedLanguage.KeyedReplacement { key = label.Key, value = label.Value };
+            }
+            longPage = new ShortSettingsWindow { size = new Vector2(900f, 700f) };
+            Find.WindowStack.Add(longPage);
+        }
+
+        private void LongPageChecks()
+        {
+            try
+            {
+                Dictionary<string, Rect> controls = SettingsWindow.LastControls;
+                Vector2 size = SettingsWindow.LastSize;
+                Text.Font = GameFont.Small;
+                // The room each label has in its control: beside the checkbox, or in the button.
+                (string control, string key, float beside)[] labels =
+                {
+                    ("show.Age", "OldWounds.Settings.Age", 24f), ("separatorDefault", "OldWounds.Settings.SeparatorDefault", 0f), ("reset", "OldWounds.Settings.Reset", 0f),
+                    ("style", "OldWounds.Settings.SinceAndDate", 0f),
+                };
+                List<string> cut = labels.Where(l => !controls.TryGetValue(l.control, out Rect r) || r.width - l.beside < Text.CalcSize(l.key.Translate()).x)
+                    .Select(l => l.control + " " + (controls.TryGetValue(l.control, out Rect r) ? r.width : 0f) + " for " + Text.CalcSize(l.key.Translate()).x).ToList();
+                string longest = "OldWounds.Settings.Decimal".Translate(TimeLine.Period(SettingsWindow.SampleTicksAgo, SincePrecision.Decimal).Named("EXAMPLE"));
+                if (controls["precision"].width < Text.CalcSize(longest).x)
+                {
+                    cut.Add("precision " + controls["precision"].width + " for " + Text.CalcSize(longest).x);
+                }
+                float left = controls["style"].xMin;
+                Check(cut.Count == 0 && controls["show.Age"].width > LabelColumn && new[] { "show.Time", "show.Place", "highlightNames", "highlightTime" }.All(c => controls[c].width == controls["show.Age"].width)
+                    && controls["precision"].xMin == left && controls["separator"].xMin == left && left >= controls["show.Age"].xMax
+                    && controls.Values.All(r => r.xMin >= 0f && r.xMax <= size.x),
+                    "with a translation's longer labels, the labels' column and the buttons widen to fit them, still in line and inside the page",
+                    string.Join("; ", cut) + " / " + string.Join(", ", controls));
+            }
+            finally
+            {
+                longPage.Close(doCloseSound: false);
+                Dictionary<string, LoadedLanguage.KeyedReplacement> keyed = LanguageDatabase.activeLanguage.keyedReplacements;
+                foreach (KeyValuePair<string, LoadedLanguage.KeyedReplacement> label in savedLabels)
+                {
+                    keyed[label.Key] = label.Value;
+                }
+            }
+        }
+
         // The labels' column, as the page lays it out, which the switches keep where their labels fit.
         private const float LabelColumn = 200f;
 
-        /// <summary>A window too short for the settings page; it measures the long switch label as drawn.</summary>
+        /// <summary>The settings page in a window too short for it, or of another size; it measures the long switch label as drawn.</summary>
         private sealed class ShortSettingsWindow : Window
         {
             internal float labelWidth = -1f;
             internal float labelRoom = -1f;
 
-            public override Vector2 InitialSize => new Vector2(520f, 340f);
+            internal Vector2 size = new Vector2(520f, 340f);
+
+            public override Vector2 InitialSize => size;
 
             public override void DoWindowContents(Rect inRect)
             {
@@ -6714,7 +7221,7 @@ namespace OWTest
             }
             WoundCause c = Cause(hediff);
             return hediff.def.defName + " on " + (hediff.Part?.Label ?? "body") + ": " + (c == null ? "no cause"
-                : c.Evidence + "/" + c.Context + " attacker=" + c.Attacker + " details=" + c.attackerDetails + " weapon=" + c.WeaponDef + " quality=" + c.quality
+                : c.Evidence + "/" + c.Context + " attacker=" + c.Attacker + " is=" + c.attackerIs + " faction=" + c.attackerFaction + " weapon=" + c.WeaponDef + " quality=" + c.quality
                 + " doctor=" + c.Doctor + " failed=" + c.Failed + " op=" + c.Operation + " tick=" + c.Tick + " place=" + c.Place + " merges=" + c.Merges);
         }
 
@@ -6738,7 +7245,7 @@ namespace OWTest
         private static string Fields(WoundCause c) => c == null ? "none" : string.Join("|", new object[]
         {
             c.evidence, c.context, c.tick, c.absTick, c.hasLongitude, c.longitude.ToString("R"), c.age, c.place, c.tile, c.attacker, c.attackerNamed,
-            c.attackerDetails, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.bodyWeaponHediff, c.bodyWeaponGroup, c.damageDef, c.damageLabel, c.operation, c.doctor, c.doctorNamed, c.failed,
+            c.attackerIs, c.attackerFaction, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.bodyWeaponHediff, c.bodyWeaponGroup, c.damageDef, c.damageLabel, c.operation, c.doctor, c.doctorNamed, c.doctorIs, c.failed,
             c.terrainDef, c.terrainLabel, c.merges, c.sharedMerges == null ? "-" : string.Join(",", c.sharedMerges),
         }) + (c.last != null ? "|last:" + Fields(c.last) : "");
 

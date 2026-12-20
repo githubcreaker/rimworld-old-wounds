@@ -30,6 +30,7 @@
 [Uu]nmodded
 [Vv]acskin
 [Ww]args?
+(d')?Alix
 Andreas
 Ari('s)?
 Bea('s)?
@@ -52,6 +53,7 @@ MSBuild
 mech('s|s)?
 Medi
 Mia('s)?
+muffalo
 Nia
 Noa('s)?
 Oda('s)?

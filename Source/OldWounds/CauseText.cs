@@ -24,7 +24,7 @@ namespace OldWounds
         /// Each block is kept with everything it was built from, and built again once any of that changes: the game's
         /// tick, which moves how long ago; the game's own cause line, which goes once the battle log drops the fight;
         /// the cause and its merges; the language; the quality labels, which a mod can recolor; the patient's name,
-        /// which a wound from before the pawn was first seen gives; whether the wound's label names each cause's weapon,
+        /// which a wound from before the pawn was first seen gives, and gender, which a translation can ask; whether the wound's label names each cause's weapon,
         /// which another mod can change by changing the wound's source; and the settings. So a tooltip is built once while
         /// the game is paused, and once a frame while it runs. The wound is held weakly, so that a kept block never
         /// keeps a game that has ended.
@@ -34,6 +34,7 @@ namespace OldWounds
             internal int id;
             internal readonly System.WeakReference hediff = new System.WeakReference(null);
             internal Name patientName;
+            internal Gender patientGender;
             internal int tick;
             internal bool gameShowsCause;
             internal bool gameSaysSince;
@@ -84,12 +85,14 @@ namespace OldWounds
             WoundCause last = cause?.last;
             LoadedLanguage language = LanguageDatabase.activeLanguage;
             Name patientName = hediff.pawn?.Name;
+            Gender patientGender = hediff.pawn?.gender ?? Gender.None;
             int id = RuntimeHelpers.GetHashCode(hediff);
             foreach (Kept k in kept)
             {
                 if (k.id == id && k.tick == tick && k.settings == stamp && stamp >= 0 && k.cause == cause && k.merges == merges && k.last == last
                     && k.gameShowsCause == gameShowsCause && k.gameSaysSince == gameSaysSince && (object)k.sentence == sentence && k.language == language && k.quality == quality
-                    && k.lastQuality == lastQuality && k.labelNames == labelNames && k.lastLabelNames == lastLabelNames && k.separator == settings.separator && k.patientName == patientName && k.hediff.Target == hediff)
+                    && k.lastQuality == lastQuality && k.labelNames == labelNames && k.lastLabelNames == lastLabelNames && k.separator == settings.separator && k.patientName == patientName && k.patientGender == patientGender
+                    && k.hediff.Target == hediff)
                 {
                     return k.block;
                 }
@@ -102,6 +105,7 @@ namespace OldWounds
                 slot.id = id;
                 slot.hediff.Target = hediff;
                 slot.patientName = patientName;
+                slot.patientGender = patientGender;
                 slot.tick = tick;
                 slot.gameShowsCause = gameShowsCause;
                 slot.gameSaysSince = gameSaysSince;
@@ -251,56 +255,264 @@ namespace OldWounds
         /// A text with its arguments put in as they are. The game's own formatting would start each sentence with a
         /// capital, and takes whatever follows a colon as one: "Further damage: Extreme heat", or "operation by Mara:
         /// Remove part" inside "Made worse since: ...". The cause lines read as the cause line does, "Cause: extreme heat".
-        /// The language's own finishing touches still apply, as the game's formatting applies them.
+        /// The language's own finishing touches still apply, as the game's formatting applies them, and before any color
+        /// goes on: French's "de Alix" becomes "d'Alix" whether or not Alix is highlighted (<see cref="RichText"/>).
         /// </summary>
         /// <remarks>
         /// In one pass over the text, as the game's own formatting goes: an argument put in is never read again, so a name
-        /// the player chose, as a doctor called "{OPERATION}", shows as it is. A {TOKEN} with no argument stays. Anything
-        /// more, as "{COUNT_numCase ? раз : раза : раз}", "{CAUSE_indefinite}", a token inside another's arguments or a
-        /// function such as {lookup: ...}, goes to the game's own resolution of one token, which reads it as the game
-        /// reads its own texts, but on its own: nothing capitalized, and nothing it puts in read again.
+        /// the player chose, as a doctor called "{OPERATION}", shows as it is. A {TOKEN} with no argument stays. What a
+        /// translation asks of a <see cref="Noun"/> that depends on whether it is a name, or on whose, is answered here:
+        /// "{NAME_indefinite}", "{PAWN_gender ? … : …}". Functions, as {lookup: ...}, go to the language's own, one argument
+        /// at a time. Anything more, as "{COUNT_numCase ? раз : раза : раз}" or "{CAUSE_indefinite}", goes to the game's own
+        /// resolution of one token, which reads it as the game reads its own texts, but on its own: nothing capitalized,
+        /// and nothing it puts in read again. A token inside another's options is put in only once one of them is chosen,
+        /// so a colon or a semicolon in an argument, as in "operation by Mara: remove part", never ends an option.
         /// </remarks>
         internal static string Fill(string key, params NamedArgument[] args)
         {
-            string template = key.Translate().RawText;
-            StringBuilder text = new StringBuilder(template.Length + 32);
-            List<string> labels = null;
-            List<object> objects = null;
+            return RichText.Through(PutIn(key.Translate().RawText, args), Find.ActiveLanguageWorker.PostProcessed);
+        }
+
+        /// <summary>Appends a text, or the part of one inside a token, with each token in it resolved.</summary>
+        private static void PutIn(string template, NamedArgument[] args, StringBuilder text)
+        {
             int from = 0;
-            while (from < template.Length)
+            while (NextToken(template, from, out int open, out int close))
             {
-                int open = template.IndexOf('{', from);
-                int close = open < 0 ? -1 : Closing(template, open);
-                if (close < 0)
-                {
-                    text.Append(template, from, template.Length - from);
-                    break;
-                }
                 text.Append(template, from, open - from);
-                string token = template.Substring(open + 1, close - open - 1);
-                int i = System.Array.FindIndex(args, a => a.label == token);
-                if (i >= 0)
-                {
-                    text.Append(args[i].arg?.ToString() ?? "");
-                }
-                else if (resolveToken != null && ForTheGame(token, args))
-                {
-                    labels = labels ?? args.Select(a => a.label).ToList();
-                    objects = objects ?? args.Select(a => a.arg).ToList();
-                    // How much of the text the game read as the token, as it would read it in its own texts.
-                    int read = resolveToken(template, open, text, labels, objects, true);
-                    if (read > 0)
-                    {
-                        close = open + read;
-                    }
-                }
-                else
-                {
-                    text.Append(template, open, close - open + 1);
-                }
+                text.Append(Resolved(template, open, close, args) ?? template.Substring(open, close - open + 1));
                 from = close + 1;
             }
-            return Find.ActiveLanguageWorker.PostProcessed(text.ToString());
+            text.Append(template, from, template.Length - from);
+        }
+
+        private static string PutIn(string template, NamedArgument[] args)
+        {
+            StringBuilder text = new StringBuilder();
+            PutIn(template, args, text);
+            return text.ToString();
+        }
+
+        /// <summary>What the token from <paramref name="open"/> to <paramref name="close"/> reads as, or null for one that stays as it is.</summary>
+        private static string Resolved(string template, int open, int close, NamedArgument[] args)
+        {
+            string token = template.Substring(open + 1, close - open - 1);
+            int i = System.Array.FindIndex(args, a => a.label == token);
+            if (i >= 0)
+            {
+                return args[i].arg?.ToString() ?? "";
+            }
+            if (token.StartsWith("{", System.StringComparison.Ordinal))
+            {
+                // The game's way to write a brace: "{{" for one, up to the first that closes.
+                return token;
+            }
+            if (IsFunction(token))
+            {
+                return Function(token, args, template);
+            }
+            // An argument's label is what comes before the first "_" or "?", as the game takes it.
+            int end = token.IndexOfAny(SymbolMarks);
+            i = end < 0 ? -1 : System.Array.FindIndex(args, a => a.label == token.Substring(0, end));
+            if (i < 0)
+            {
+                return null;
+            }
+            int question = token.IndexOf('?');
+            string options = question < 0 ? null : token.Substring(question + 1);
+            string symbol = token[end] == '?' ? "" : question < 0 ? token.Substring(end + 1) : token.Substring(end + 1, question - end - 1).TrimEnd(' ');
+            object arg = args[i].arg;
+            if (arg is Noun noun && OfNoun(noun, symbol, options, args, template) is string own)
+            {
+                return own;
+            }
+            if (symbol == "replace" && options != null && (arg is string || arg is Noun word && word.pawn == null))
+            {
+                // Its options hold the text to look for and to put in, so what is inside them goes in first.
+                List<string> all = new List<string> { RichText.Plain(arg.ToString()) };
+                all.AddRange(Parts(options, ':', args).ConvertAll(RichText.Plain));
+                return RichText.OnResult(Find.ActiveLanguageWorker.ResolveReplace(all) ?? "", arg.ToString(), wordForm: true);
+            }
+            return resolveToken != null ? ByTheGame(template, open, close, args, i, symbol, options) : null;
+        }
+
+        /// <summary>
+        /// What asks a <see cref="Noun"/> for its article, or for what follows from whether the one it names is male or
+        /// female, or null for any other: the game would take the noun's text for a word, so that "{NAME_definite}" would
+        /// give "the Vex", and "{NAME_gender ? … : …}" always the first.
+        /// </summary>
+        private static string OfNoun(Noun noun, string symbol, string options, NamedArgument[] args, string template)
+        {
+            if (symbol == "gender")
+            {
+                if (!noun.gender.HasValue)
+                {
+                    return null;
+                }
+                // With no options, the game's word for it, "female".
+                List<string> held = new List<string>();
+                string choice = options == null ? "" : Hold(options, held);
+                return PutHeld(GrammarResolverSimple.ResolveGenderSymbol(noun.gender.Value, noun.animal, choice, template), held, args);
+            }
+            if (options != null)
+            {
+                return null;
+            }
+            switch (symbol)
+            {
+                case "definite":
+                    return noun.WithArticle(definite: true);
+                case "indefinite":
+                    return noun.WithArticle(definite: false);
+                case "pronoun":
+                    return noun.gender?.GetPronoun();
+                case "possessive":
+                    return noun.gender?.GetPossessive();
+                case "objective":
+                    return noun.gender?.GetObjective();
+                default:
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// What the game makes of the token from <paramref name="open"/> to <paramref name="close"/>, which asks
+        /// <paramref name="symbol"/> of an argument. The game gets each argument without its tags, as a word in one is no
+        /// word its lists have, and they go back on after; and a pawn that is still there as the pawn, so that a
+        /// translation can ask all it can in the game's own texts.
+        /// </summary>
+        private static string ByTheGame(string template, int open, int close, NamedArgument[] args, int asked, string symbol, string options)
+        {
+            List<string> labels = new List<string>(args.Length);
+            List<object> objects = new List<object>(args.Length);
+            foreach (NamedArgument arg in args)
+            {
+                labels.Add(arg.label);
+                objects.Add(arg.arg is Noun noun ? noun.pawn ?? (object)noun.text : arg.arg is string plain ? RichText.Plain(plain) : arg.arg);
+            }
+            List<string> held = new List<string>();
+            if (options != null)
+            {
+                // The whole text goes along, as the game names it in an error.
+                template = template.Substring(0, close - options.Length) + Hold(options, held) + template.Substring(close);
+            }
+            StringBuilder result = new StringBuilder();
+            resolveToken(template, open, result, labels, objects, true);
+            string made = result.ToString();
+            // A pawn's name comes with the game's own tag for one.
+            if (made.IndexOf("(*", System.StringComparison.Ordinal) >= 0)
+            {
+                made = Sentence(made);
+            }
+            return options != null ? PutHeld(made, held, args) : RichText.OnResult(made, args[asked].arg?.ToString(), wordForm: symbol == "plural");
+        }
+
+        /// <summary>
+        /// A function, as {lookup: ...} or {replace: ...}, by the language, as the game has it. Its arguments are told apart
+        /// before anything is put in them, and go in without their tags, which go back on the result.
+        /// </summary>
+        private static string Function(string token, NamedArgument[] args, string template)
+        {
+            int colon = token.IndexOf(':');
+            string name = token.Substring(0, colon);
+            List<string> shown = Parts(token.Substring(colon + 1), ';', args);
+            List<string> plain = shown.ConvertAll(RichText.Plain);
+            // A language can change the list it is given.
+            string made = Find.ActiveLanguageWorker.ResolveFunction(name, new List<string>(plain), template) ?? "";
+            return RichText.OnResult(name == "lookup" ? NotLowered(made, plain) : made, shown[0], wordForm: true);
+        }
+
+        /// <summary>
+        /// What a lookup gave, with the part of the word its table has no entry for as it was. Russian's gives that part
+        /// back in lower case: the whole word, or what follows the words found, as a name in brackets. What was found stays
+        /// as the table has it, capitals or none.
+        /// </summary>
+        private static string NotLowered(string made, List<string> lookup)
+        {
+            Dictionary<string, string[]> table = lookup.Count < 2 ? null : LanguageDatabase.activeLanguage.WordInfo.GetLookupTable(lookup[1]);
+            if (table == null)
+            {
+                return made;
+            }
+            int index = lookup.Count > 2 && int.TryParse(lookup[2], out int asked) ? asked : 1;
+            string word = lookup[0].Trim();
+            int found = 0;
+            for (int end = word.Length; end > 0; end = word.LastIndexOf(' ', end - 1))
+            {
+                if (table.TryGetValue(word.Substring(0, end).ToLower(), out string[] forms))
+                {
+                    found = index >= 0 && index < forms.Length ? end : 0;
+                    break;
+                }
+            }
+            string rest = word.Substring(found);
+            return made.EndsWith(rest.ToLower(), System.StringComparison.Ordinal) ? made.Substring(0, made.Length - rest.Length) + rest : made;
+        }
+
+        /// <summary>The parts of a token's arguments, told apart by the template's own marks, then each with its tokens resolved.</summary>
+        private static List<string> Parts(string text, char mark, NamedArgument[] args)
+        {
+            List<string> parts = new List<string>();
+            int depth = 0;
+            int from = 0;
+            for (int i = 0; i <= text.Length; i++)
+            {
+                if (i == text.Length || text[i] == mark && depth == 0)
+                {
+                    parts.Add(PutIn(text.Substring(from, i - from).Trim(' '), args));
+                    from = i + 1;
+                }
+                else if (text[i] == '{')
+                {
+                    depth++;
+                }
+                else if (text[i] == '}')
+                {
+                    depth--;
+                }
+            }
+            return parts;
+        }
+
+        // Around the number of a token held back: two of the code points Unicode keeps for a program's own use, which no
+        // text has.
+        private const char HeldStart = '\uFDD0';
+        private const char HeldEnd = '\uFDD1';
+
+        /// <summary>A token's options with the tokens in them held back, for the game to choose among the options as the translation wrote them.</summary>
+        private static string Hold(string options, List<string> held)
+        {
+            StringBuilder text = new StringBuilder();
+            int from = 0;
+            while (NextToken(options, from, out int open, out int close))
+            {
+                text.Append(options, from, open - from).Append(HeldStart).Append(held.Count).Append(HeldEnd);
+                held.Add(options.Substring(open, close - open + 1));
+                from = close + 1;
+            }
+            return text.Append(options, from, options.Length - from).ToString();
+        }
+
+        /// <summary>The option chosen, with the tokens held back from it resolved and put in.</summary>
+        private static string PutHeld(string chosen, List<string> held, NamedArgument[] args)
+        {
+            for (int i = 0; i < held.Count; i++)
+            {
+                string mark = HeldStart + i.ToString() + HeldEnd;
+                if (chosen.Contains(mark))
+                {
+                    chosen = chosen.Replace(mark, PutIn(held[i], args));
+                }
+            }
+            return chosen;
+        }
+
+        /// <summary>The next token from here on: where its braces are. False for none, or for one that never closes.</summary>
+        private static bool NextToken(string text, int from, out int open, out int close)
+        {
+            open = text.IndexOf('{', from);
+            close = open < 0 ? -1 : Closing(text, open);
+            return close >= 0;
         }
 
         /// <summary>The brace that closes the token opening at <paramref name="open"/>, tokens inside it included; -1 for none.</summary>
@@ -326,17 +538,9 @@ namespace OldWounds
             return -1;
         }
 
-        /// <summary>
-        /// Whether a token is for the game's own resolution, read as the game reads it: a function, as {lookup: ...}; or
-        /// an argument this text has with a sub-symbol or arguments of its own, as {COUNT_multiple ? ...}, its label what
-        /// comes before the first <c>_</c> or <c>?</c>, as the game takes it.
-        /// </summary>
-        private static bool ForTheGame(string token, NamedArgument[] args)
+        /// <summary>Whether a token is a function, as the game tells one: a word, then a colon.</summary>
+        private static bool IsFunction(string token)
         {
-            if (token.StartsWith("{", System.StringComparison.Ordinal))
-            {
-                return true;
-            }
             bool word = false;
             foreach (char c in token)
             {
@@ -350,8 +554,7 @@ namespace OldWounds
                 }
                 word |= c != ' ';
             }
-            int end = token.IndexOfAny(SymbolMarks);
-            return end >= 0 && System.Array.Exists(args, a => a.label == token.Substring(0, end));
+            return false;
         }
 
         private static readonly char[] SymbolMarks = { '_', '?' };
@@ -380,45 +583,46 @@ namespace OldWounds
             }
         }
 
-        /// <summary>A pawn's name in the game's color for names, if the settings say so.</summary>
-        private static string Name(string name) =>
-            TimeLine.Settings.highlightNames && !name.NullOrEmpty() ? name.Colorize(ColoredText.NameColor) : name;
+        /// <summary>The game's color for names, if the settings say so.</summary>
+        private static Color? NameColor => TimeLine.Settings.highlightNames ? ColoredText.NameColor : (Color?)null;
 
         /// <summary>What caused it, as it reads after "Cause: ".</summary>
         internal static string Description(WoundCause cause, Hediff hediff)
         {
+            // A wound from before the pawn was first seen, or a part lost as they were downed, names the pawn as it is now:
+            // the player can rename it, and a translation can ask anything else about it. So it isn't kept with the cause,
+            // only with the tooltip (Kept).
+            if (cause.evidence == Evidence.PreExisting)
+            {
+                return Fill("OldWounds.PreExisting", Patient(hediff?.pawn).Named("PAWN"));
+            }
+            if (cause.evidence == Evidence.Contextual && cause.context == WoundContext.Downed)
+            {
+                return Fill("OldWounds.LostWhenDowned", (hediff?.Part?.Label ?? "?").Named("PART"), Patient(hediff?.pawn).Named("PAWN"));
+            }
             bool names = TimeLine.Settings.highlightNames;
             // The game's label for the weapon's quality, which a mod such as Quality Colors colors, and can recolor while
             // the game runs.
             string quality = QualityLabel(cause.quality);
-            // A wound from before the pawn was first seen, or a part lost as they were downed, names the pawn as it is now
-            // called, as the player can rename it.
-            Pawn pawn = cause.evidence == Evidence.PreExisting || cause.context == WoundContext.Downed ? hediff?.pawn : null;
-            string patient = pawn?.LabelShort;
             // Whether the wound's own label names the weapon, which decides whether the line does: another mod can change
             // the wound's source after it was first shown.
             bool labelNames = LabelNames(hediff, cause);
             if (cause.cachedLanguage == LanguageDatabase.activeLanguage && cause.cachedDescription != null && cause.cachedNames == names
-                && cause.cachedQuality == quality && cause.cachedPatient == patient && cause.cachedLabelNames == labelNames)
+                && cause.cachedQuality == quality && cause.cachedLabelNames == labelNames)
             {
                 return cause.cachedDescription;
             }
             string text;
             switch (cause.evidence)
             {
-                case Evidence.PreExisting:
-                    text = Fill("OldWounds.PreExisting", Patient(pawn, patient).Named("PAWN"));
-                    break;
                 case Evidence.Contextual:
-                    text = ContextText(cause, hediff, Patient(pawn, patient));
+                    text = ContextText(cause);
                     break;
                 case Evidence.BeforeMod:
                     text = "OldWounds.Unrecorded".Translate().RawText;
                     break;
                 case Evidence.Observed:
-                    // An attacker alone, with no template around it to do so, gets the language's own fixes too, as the
-                    // English "a" before a vowel: "an elephant".
-                    text = Find.ActiveLanguageWorker.PostProcessed(AttackText(cause, hediff));
+                    text = AttackText(cause, hediff);
                     break;
                 default:
                     string damage = Label<DamageDef>(cause.damageDef, cause.damageLabel);
@@ -429,28 +633,41 @@ namespace OldWounds
             cause.cachedDescription = text;
             cause.cachedNames = names;
             cause.cachedQuality = quality;
-            cause.cachedPatient = patient;
             cause.cachedLabelNames = labelNames;
             return text;
         }
 
-        /// <summary>The patient's name as a cause names them: in the color for names if it is a name, not "Colonist 3".</summary>
-        private static string Patient(Pawn pawn, string label) =>
-            pawn == null ? "?" : pawn.Name != null && !pawn.Name.Numerical ? Name(label) : label;
+        /// <summary>The patient as a cause names them: in the color for names if it is a name, not "Colonist 3".</summary>
+        private static Noun Patient(Pawn pawn) =>
+            pawn == null ? Noun.Name("?")
+            : pawn.Name == null ? Noun.Label(pawn.LabelShort, pawn)
+            : Noun.Name(pawn.LabelShort, pawn.Name.Numerical ? null : NameColor, pawn: pawn);
 
-        private static string ContextText(WoundCause cause, Hediff hediff, string patient)
+        /// <summary>
+        /// An attacker or a doctor as a cause names them: by the name or number saved, only a name in the color for names;
+        /// or, with neither, as what they were, "warg", to which the text adds an article. Null for no one.
+        /// </summary>
+        private static Noun Who(string name, bool named, SavedLabel what)
+        {
+            if (!name.NullOrEmpty())
+            {
+                return Noun.Name(name, named ? NameColor : null, what?.Gender, animal: what?.Animal ?? false);
+            }
+            string label = what?.Now;
+            return label.NullOrEmpty() ? null : Noun.Label(label);
+        }
+
+        private static string ContextText(WoundCause cause)
         {
             switch (cause.context)
             {
                 case WoundContext.Operation:
                     string operation = cause.operation ?? "?";
-                    if (cause.doctor.NullOrEmpty())
+                    Noun doctor = Who(cause.doctor, cause.doctorNamed, cause.doctorIs);
+                    if (doctor == null)
                     {
                         return Fill(cause.failed ? "OldWounds.FailedOperation" : "OldWounds.Operation", operation.Named("OPERATION"));
                     }
-                    // Only a name, as for an attacker: a doctor without one, as a mech no one has named, reads as what it
-                    // was, "a paramedic".
-                    string doctor = cause.doctorNamed ? Name(cause.doctor) : cause.doctor;
                     return Fill(cause.failed ? "OldWounds.FailedOperationBy" : "OldWounds.OperationBy", doctor.Named("DOCTOR"), operation.Named("OPERATION"));
                 case WoundContext.Cold:
                     return "OldWounds.ExtremeCold".Translate().RawText;
@@ -473,10 +690,7 @@ namespace OldWounds
                     string animal = Label<ThingDef>(cause.weaponDef, cause.weaponLabel);
                     return animal.NullOrEmpty()
                         ? "OldWounds.QuillsAny".Translate().RawText
-                        : Fill("OldWounds.Quills", Find.ActiveLanguageWorker.WithIndefiniteArticle(animal).Named("ANIMAL"));
-                case WoundContext.Downed:
-                    string part = hediff?.Part?.Label ?? "?";
-                    return Fill("OldWounds.LostWhenDowned", part.Named("PART"), patient.Named("PAWN"));
+                        : Fill("OldWounds.Quills", Noun.Label(animal).Named("ANIMAL"));
                 default:
                     return "OldWounds.Unrecorded".Translate().RawText;
             }
@@ -484,7 +698,7 @@ namespace OldWounds
 
         /// <summary>Whether the cause names anything that attacked: an attacker, seen or not, or a weapon.</summary>
         private static bool Attacked(WoundCause cause) =>
-            cause.unseen || !cause.attacker.NullOrEmpty() || cause.weaponDef != null || cause.bodyWeapon != null;
+            cause.unseen || !cause.Attacker.NullOrEmpty() || cause.weaponDef != null || cause.bodyWeapon != null;
 
         private static string AttackText(WoundCause cause, Hediff hediff)
         {
@@ -492,13 +706,8 @@ namespace OldWounds
             {
                 return "OldWounds.UnseenAttacker".Translate().RawText;
             }
-            // Only a name: an attacker without one reads as what it was, "a warg".
-            string attacker = cause.attackerNamed ? Name(cause.attacker) : cause.attacker;
-            if (!attacker.NullOrEmpty() && !cause.attackerDetails.NullOrEmpty())
-            {
-                attacker = Fill("OldWounds.AttackerDetails", attacker.Named("NAME"), cause.attackerDetails.Named("DETAILS"));
-            }
-            if (attacker.NullOrEmpty())
+            string attacker = AttackerText(cause);
+            if (attacker == null)
             {
                 return WeaponText(cause) ?? "OldWounds.Unrecorded".Translate().RawText;
             }
@@ -506,6 +715,26 @@ namespace OldWounds
             // label doesn't: on a missing part, or for a later injury merged into the wound with another weapon.
             string weapon = LabelNames(hediff, cause) ? null : WeaponText(cause);
             return weapon.NullOrEmpty() ? attacker : Fill("OldWounds.AttackerWithWeapon", attacker.Named("ATTACKER"), weapon.Named("WEAPON"));
+        }
+
+        /// <summary>
+        /// Who attacked, with what it was, where it has a name, and its faction: "Vex (pirate gunner, Red Fang Band)", "a
+        /// warg". A number says what it was already, "Warg 3 (New Hope)". Null for no attacker.
+        /// </summary>
+        private static string AttackerText(WoundCause cause)
+        {
+            Noun attacker = Who(cause.attacker, cause.attackerNamed, cause.attackerIs);
+            if (attacker == null)
+            {
+                return null;
+            }
+            string kind = cause.attackerNamed ? cause.attackerIs?.Now : null;
+            string faction = cause.attackerFaction;
+            string details = kind.NullOrEmpty() ? faction : faction.NullOrEmpty() ? kind
+                : Fill("OldWounds.KindAndFaction", kind.Named("KIND"), faction.Named("FACTION"));
+            return details.NullOrEmpty()
+                ? Fill("OldWounds.Attacker", attacker.Named("NAME"))
+                : Fill("OldWounds.AttackerDetails", attacker.Named("NAME"), details.Named("DETAILS"));
         }
 
         /// <summary>
@@ -559,11 +788,7 @@ namespace OldWounds
                     return null;
                 }
                 string quality = QualityLabel(cause.quality);
-                if (!quality.NullOrEmpty())
-                {
-                    label += " (" + quality + ")";
-                }
-                return label;
+                return quality.NullOrEmpty() ? label : Fill("OldWounds.WeaponQuality", label.Named("WEAPON"), quality.Named("QUALITY"));
             }
             if (cause.bodyWeaponHediff != null)
             {

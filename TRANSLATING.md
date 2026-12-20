@@ -1,0 +1,58 @@
+# Translating Old Wounds
+
+Every text of Old Wounds' own is in one file, [`Old Wounds/Languages/English/Keyed/OldWounds.xml`](Old%20Wounds/Languages/English/Keyed/OldWounds.xml): the cause lines, the time line and the settings page. A comment above each text says where it shows and what its placeholders hold. Names of weapons, animals, body parts, damage and dates come from the game or the mod that adds them, in that one's own translation.
+
+## Making the file
+
+1. In `Old Wounds/Languages`, make a folder with the name the game gives the language in its own `Data/Core/Languages` (most are `.tar` files there), without the part in brackets: `French` for `French (Français)`, `PortugueseBrazilian` for `PortugueseBrazilian (Português Brasileiro)`. The full name works too.
+2. Copy the English file into a `Keyed` folder there, under the same name: `Old Wounds/Languages/French/Keyed/OldWounds.xml`.
+3. Translate what is between the tags, and keep the tags and the file's encoding, UTF-8, as they are. Leave out a text you haven't translated, its tags too: it shows in English, and with the game's developer mode on, with accents on its letters, so that you can find it.
+
+In XML, write `&amp;` for `&` and `&lt;` for `<`. The game reads a text of plain spaces alone as empty, so `OldWounds.Separator` needs another character too; the spaces around that one stay.
+
+## Placeholders
+
+A word in braces, such as `{DOCTOR}`, is filled in by the mod. Keep each one the English text has, with its name as it is. You can:
+
+- **Put them in any order,** and use one more than once: `{OPERATION}: {DOCTOR}`.
+- **Ask for another form** than English does: `{TERRAIN_definite}` or `{TERRAIN_indefinite}` for the language's article, where English has `{TERRAIN}`, or `{DOCTOR}` with no article where English has `{DOCTOR_indefinite}`.
+- **Choose words by one:** `{COUNT_multiple ? times : time}`, or by the language's own plural forms, `{COUNT_numCase ? … : … : …}`, which also writes the number. Another placeholder can go inside the choices. A colon in the choices' own words would end a choice, as in the game's texts, but one in what a placeholder holds doesn't.
+- **Use the language's functions:** `{lookup: {WEAPON}; Case; 1}` takes another form of a word from the game's word lists for the language, and `{replace: {WEAPON}; "old"-"new"}` changes part of one.
+
+The colors for names and times are put on after all of that, so leave them out of the text.
+
+### What each one holds
+
+| Placeholder | What it holds | What it can be asked |
+| --- | --- | --- |
+| `{PAWN}` | The wounded pawn: a name, or what it is, "muffalo". | Everything the game's texts can ask of a pawn: `{PAWN_definite}`, `{PAWN_gender ? … : …}`, `{PAWN_humanlike ? … : …}`, `{PAWN_kind}` and so on. |
+| `{NAME}`, `{DOCTOR}`, `{ANIMAL}` | A name, "Mara"; a name with a number, "Warg 3"; or what it was, "warg", with no article. The pawn may be long gone. `{ANIMAL}` is always what it was. | `_definite`, `_indefinite`, `_gender`, `_pronoun`, `_possessive` and `_objective`, which go by the one named, and for what it was by the word. |
+| `{KIND}`, `{FACTION}`, `{WEAPON}` in `OldWounds.WeaponQuality`, `{QUALITY}`, `{TERRAIN}`, `{DAMAGE}`, `{PART}` | One word or name, as the game has it, with no article. | What the game's texts can ask of a word: the six above, by the word's gender, and `_plural`. |
+| `{CAUSE}`, `{ATTACKER}`, `{DETAILS}`, `{WEAPON}` in `OldWounds.AttackerWithWeapon` | Mostly a whole phrase made from the other texts, with its own articles, commas and brackets: "Vex (pirate gunner, Red Fang Band), with revolver (good)". | Nothing that depends on one word: change the text that makes the phrase instead. `{WEAPON}` can still go through `{lookup: …}` where the language's lookup finds a word with more after it, as Russian's does. |
+| `{OPERATION}` | The operation as the bill named it, often with a part in brackets: "remove part (left arm)". | As a whole phrase. |
+| `{DATE}`, `{SINCE}`, `{PERIOD}`, `{EXAMPLE}`, `{AGE}`, `{PLACE}`, `{MOD}` | A date, a time, an age or a name, ready to show. | As a whole phrase. |
+| `{COUNT}` | A whole number, 2 or more. | `_multiple` and `_numCase`. |
+
+Which text makes which phrase is in the comments: `{ATTACKER}`, for one, is `OldWounds.Attacker` or `OldWounds.AttackerDetails`, and `{DETAILS}` in the latter is `OldWounds.KindAndFaction`, or the kind or the faction alone where only one is known.
+
+## Checking it
+
+With Git and Python 3.11 or newer, from the repository's root, without the game:
+
+```bash
+python3 -I Tests/run.py xml
+```
+
+It finds XML the game can't read, a key English doesn't have, and a placeholder that is missing or has another name. It doesn't know every form the game does: `{PAWN_bogus}` passes, and the game then shows nothing for it and logs an error. So look at the texts in the game too, with developer mode on: the settings page has an example of most of the time line and of a cause, and the health tab has the rest.
+
+## Sending it in
+
+Open a pull request on [GitHub](https://github.com/githubcreaker/rimworld-old-wounds/pulls), or attach the file to an [issue](https://github.com/githubcreaker/rimworld-old-wounds/issues). Translations must be written by someone fluent in the target language. Please do not submit machine-generated translations.
+
+A pull request also adds the file to `files` under `[mod]` in [`Tests/Release/release.toml`](Tests/Release/release.toml), as the release check stops at a file that isn't listed there, so that nothing ships unseen:
+
+```toml
+    "Languages/French/Keyed/OldWounds.xml",
+```
+
+When a later version changes an English text, its translation stays as it was until someone changes it, and a new text shows in English.

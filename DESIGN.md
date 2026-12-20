@@ -168,15 +168,24 @@ and a list view to read the result.
 - Where: a place label, plus the tile and its layer when valid. Never the map
   the player happens to be viewing. For a pawn the game places nowhere, the
   world object a finder says it is at, as an outpost (4.4).
-- Who: an instigator snapshot (name, kind, faction at the time), and
-  whether what it records is a name ("Vex") or not. A pawn with no name is
-  what it was ("a warg"). The game numbers a colony's animals and mechs
-  ("Polar bear 12"), which is no name, but tells one of many apart, so it is
-  kept as the battle log has it, with the faction and without the kind,
-  which it says. The instigator may be a pawn, an animal, a turret or a trap,
-  with or without a faction. An attacker hidden from the player is "an
-  unseen attacker", with no identity (section 4.6). A doctor is recorded
-  the same way, name or not: with Biotech a mech can operate, and one no
+- Who: an instigator snapshot (name, kind, faction at the time, each in a
+  field of its own), and whether what it records is a name ("Vex") or not.
+  One with no name is what it was ("warg"), saved with no article: the
+  translation adds one, or none (4.5). The game numbers a colony's animals
+  and mechs ("Polar bear 12"), which is no name, but tells one of many
+  apart, so it is kept as the battle log has it, and shown with the faction
+  and without the kind, which it says. What it was is saved as its label
+  with the defs the game makes that label from: a pawn's kind, gender and,
+  for an animal or a mech, life stage; or a thing's def and what it was made
+  of. So after a change of the game's language it reads in the new one, as a
+  weapon does. The defs are saved only where they give the very label it
+  had; one they don't give, as a damaged turret's, which holds its state, or
+  one another mod words, stays as the text it was. The gender also answers a
+  translation that asks it of a name, so it is saved with either, and a
+  mech's, none, is told apart from one not known, as a trap's. The
+  instigator may be a pawn, an animal, a turret or a trap, with or without
+  a faction. An attacker hidden from the player is "an unseen attacker",
+  with no identity (section 4.6). A doctor is recorded the same way, name or not: with Biotech a mech can operate, and one no
   one has named reads as its number ("Paramedic 1").
 - With what: weapon def name, with its quality only when known: from the
   `DamageInfo` unless it says Normal, which it says when nothing set it (a
@@ -433,19 +442,59 @@ tests until the list is reviewed.
    capitalize what follows a colon ("Further damage: Extreme heat"). A
    placeholder with more, as a translation may need, such as
    `{COUNT_numCase ? … }` for a language's plural forms or
-   `{CAUSE_indefinite}`, or one inside another's arguments, as the game's own
-   translations nest them, or a function such as `{lookup: …}`, is resolved
-   by the game's own reading of that one placeholder, still with nothing
-   capitalized, and the language's finishing touches apply to the whole line.
-   A placeholder naming no argument of its text stays as written. The
-   display also reads vanilla's fields at draw time, so values set after the
+   `{CAUSE_indefinite}`, is resolved by the game's own reading of that one
+   placeholder, and a function such as `{lookup: …}` by the language's, still
+   with nothing capitalized, and the language's finishing touches apply to
+   the whole line. A placeholder naming no argument of its text stays as
+   written.
+
+   Placeholders can be inside another's options or a function's arguments, as
+   the game's own translations nest them. The game fills those in first and
+   then splits the options at each colon, and a function's arguments at each
+   semicolon, so a colon in "operation by Mara: remove part" would end an
+   option, and the text would come out empty. Here the options are told apart
+   as the translation wrote them: a mark of the mod's own stands for each
+   placeholder in them while the game chooses, and only the one chosen is
+   filled in. A function's arguments are split before anything goes in them.
+
+   An attacker, a doctor, a porcupine and the patient are put in as nouns,
+   plain text that knows whether it is a name. `{NAME}` is the text alone,
+   and `{NAME_indefinite}` and `{NAME_definite}` add the language's article
+   to a label ("a warg") and treat a name or a number as the game treats a
+   name. So the text decides the article, and a language with none, or one
+   that needs a case, isn't given the English way. `{NAME_gender}`, with
+   choices or alone, and the pronouns go by the gender of the one named, or
+   for a label by the word's, from the language's own lists. The patient is still in the game,
+   so `{PAWN_…}` takes all that a pawn does in the game's own texts.
+
+   Colors go on last. A language's finishing touches and its lookup tables
+   read the letters next to each other and whole words, and a color's tag
+   around a name would hide both: French would keep "de Alix" for a
+   highlighted Alix and write "d'Alix" for a plain one. So a text is
+   finished without its tags, which then go back around the same words, the
+   same of their occurrences where there are several. Where they can't, as
+   where the language changed the name itself, the text is finished with its
+   tags in it. A function gives another form of a text: the tags go back by
+   what stayed the same at its start and its end, on the whole of a name in
+   another form, and on a weapon's quality after another form of the weapon.
+
+   A form keeps the capitals a table or a translation gives it. Only a word a
+   lookup has no entry for is put back as it was, as Russian's lookup gives it
+   in lower case: the table itself says whether it has one.
+
+   Two texts are put together from more than one label: a weapon and its
+   quality, and an attacker's kind and faction. Each has a key of its own,
+   so that a translation can order and punctuate them. Only the colon after
+   the game's own "Cause" is in the code, as it is in `Hediff.GetTooltip`.
+
+   The display also reads vanilla's fields at draw time, so values set after the
    addition (a metalhorror's emergence fills the source fields after the
    damage returns) still show. It never parses translated text and never
    changes `GetCombatLogInfo`, which also drives log navigation. Immutable
    fragments are cached per cause. The whole block is kept too, for the last
    16 wounds shown (the health tab shows a tooltip for each wound in a row),
    until the tick, the game's cause line, the cause or its merges, the
-   language, a quality label, the patient's name, whether the wound's label
+   language, a quality label, the patient's name or gender, whether the wound's label
    names each cause's weapon (another mod can change the wound's source) or
    the settings change: the
    game asks for a tooltip's text several times a frame, so the elapsed time
@@ -482,8 +531,9 @@ tests until the list is reviewed.
    the age (section 4.3) and plain names, and the text is built from them
    when drawn (the cause's text is cached per language, name setting,
    quality label, which a mod can color and recolor, as Quality Colors
-   does, patient's name and whether the wound's label names the weapon), so a change applies to every wound at once, old ones included, and
-   nothing about it is saved with a game. They're kept in RimWorld's Config
+   does, and whether the wound's label names the weapon; one that names the
+   patient isn't cached with the cause), so a change applies to every wound
+   at once, old ones included, and nothing about it is saved with a game. They're kept in RimWorld's Config
    folder. The separator is saved in brackets, since the game reads XML
    without its whitespace, which would empty a separator of spaces.
 
@@ -499,8 +549,11 @@ tests until the list is reviewed.
    Where the page doesn't fit its window, as at a large UI scale or in a
    translation that takes more lines, it scrolls, in one column: the
    game's listing would otherwise go on in a second column, to the right,
-   where the window cuts it off. A switch's label longer than the labels'
-   column, as a translation's may be, takes more of its row, which has
+   where the window cuts it off. The labels' column is 200 wide, or as wide
+   as its longest label, as a translation's may be, as long as that leaves
+   260 for the controls beside it; each button has its usual width, or what
+   the longest label it can show takes, up to the edge of the page. A
+   switch's label longer than the column takes more of its row, which has
    nothing else on it, and stays on one line.
 
 With Compact Hediffs or Nice Health Tab, which draw the health tab their
@@ -1070,3 +1123,16 @@ reproduced these in the game. Each was checked against the build since.
 | Extra damage that another mod's hit does to the same pawn, naming no one of its own, read "Cause: not recorded", as Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid (found testing with it) | **Fixed** (4.4, action contexts): damage that names no one, dealt inside a hit on the same pawn that names who or what dealt it, is that hit's, with its own kind of damage. Tested with Alpha Animals' claws on a megaspider and a lancer, and in every configuration with claws of the tests' own, whose second hit is Zed's; inside claws that name no one, it is still not recorded. |
 | An injury that no one dealt and the game doesn't count as bad, as the one Vanilla Psycasts Expanded puts on a part growing back, read "Cause: not recorded" (found testing with it) | **Fixed** (4.4, "What gets a cause"): an injury, missing part or quill whose def isn't bad is no wound and gets nothing, as other conditions. Tested with regrowth in Vanilla Psycasts Expanded, and in every configuration with an injury of the tests' own, added with Zed's damage. |
 | An attacker with no name and no faction, alone in the mod's own cause line, kept the article the game gives it before a vowel, "Cause: a elephant", where any template around it would have fixed it, as the game's English does (found testing with Alpha Animals) | **Fixed** (4.5): that text goes through the language's own fixes too, "Cause: an elephant". Tested in every configuration with a wild elephant's claws. |
+| The article was put on an attacker, a doctor or a porcupine without a name before the translation saw it, and on the first two as the wound was recorded: a translation couldn't leave it out or use another, `{NAME_definite}` gave "the a warg", and "a warg" stayed in the language it was recorded in (a review of the texts for translators) | **Fixed** (4.3, 4.5): the label is saved with no article and with the defs it comes from, and the text asks for the article. Done before the first release, so no released save has the old form; causes development builds saved still read as they did. Tested with a wild animal, a young one and a wooden trap relabeled as in another language, a turret whose def is gone, and the old form read from XML. |
+| A translation couldn't word "from before {PAWN} was first seen" or "destroyed when {PAWN} was downed" by the pawn's gender: the pawn was passed as text (the same review) | **Fixed** (4.5): `{PAWN}` is still the name as it is shown, and any `{PAWN_…}` the game's texts can ask of a pawn is asked of the pawn. An attacker's and a doctor's gender is saved for the same. English now has "the muffalo" where an animal with no name is the patient. Tested with a pawn of each gender, changed in the same tick. |
+| A highlighted name or time carried its color's tag through the language's own rules, so French's elisions, article rules that look at the first letter and `{lookup: …}` failed on it (the same review) | **Fixed** (4.5): colors go on after those rules. Tested with the game's French rules on a highlighted name, one inside a cause and a highlighted time, and with a lookup table of the tests' own. |
+| The brackets around a weapon's quality and the comma between an attacker's kind and faction were in the code (the same review) | **Fixed** (4.5): `OldWounds.WeaponQuality` and `OldWounds.KindAndFaction`. Tested with both reworded. |
+| The settings page's labels and buttons had fixed widths, which a translation's longer labels overran (the same review) | **Fixed** (4.5, settings): they widen to fit, up to the page's edge. English's page is as it was. Tested with longer labels put in for a check. |
+| The notes for translators gave `{NAME_definite}` as an example, which put an article before a name, and didn't say what each argument can hold (the same review) | **Fixed:** the language file says what each can be, what a translation can ask of it, and that a separator can't be plain spaces alone, which the game drops as it reads the file. |
+| A colon in what a placeholder holds ended the option it was nested in: `{COUNT_multiple ? {COUNT} times by {CAUSE} : once}` came out empty for "operation by Mara: remove part", as did a semicolon in a function's argument (a review of the translation changes) | **Fixed** (4.5): options and arguments are told apart before anything goes in them. Tested with an operation, a name with a colon, a semicolon and braces, in a count's, a gender's, a person's and Russian's number choices, and in `lookup` and `replace`. |
+| A form that differs from the word only in its capitals, as a table's "Thing" for "thing", was taken for a lookup that found nothing and put back (the same review) | **Fixed** (4.5): only what a lookup has no entry for in its table is put back, the part after the words found included. Tested with the game's English and Russian rules, highlighted and not, and with an index the table's entry doesn't have. |
+| `{NAME_gender}` with no choices gave the word's gender, "male" for a woman named Vex, where `{NAME_gender ? … : …}` and the pronouns gave hers (the same review) | **Fixed** (4.5): it gives hers, with the game's own word for an animal's. Tested with a named woman, a numbered mech, an animal, a doctor and a pawn still there, and a label, which goes by its word. |
+| A highlight was put on only the first of two nested placeholders, and a weapon's quality lost its color when a lookup gave the weapon another form (the same review) | **Fixed** (4.5): each placeholder goes in with its own, and a form's tags go by what stayed the same around it. Tested with a name twice, with a name and a cause together, with a colored quality through Russian's lookup, and with Quality Colors. |
+| [MODDERS.md](MODDERS.md) still said `Attacker` is "a warg", in the language of the time (the same review) | **Fixed:** it says what `Attacker` and `Doctor` give, and what they fall back to. [TRANSLATING.md](TRANSLATING.md) is new, for translators. |
+| A numbered mech whose label another mod words, saved as text with no kind, read as male, "he": no gender was taken for one not known (a review of those fixes) | **Fixed** (4.3): the gender is saved as it was, none included, and is unknown only for what isn't a pawn. An animal so worded is still an animal. Tested with a mech and an animal whose labels a patch of the tests' own words, and a trap, as recorded and after a save and a load. |
+| `DoctorNamed` was true for a cause with no doctor, as its default for causes saved before it was is true (the same review) | **Fixed:** it is false where there is no doctor, and [MODDERS.md](MODDERS.md) says to check `Doctor` first. Tested. |

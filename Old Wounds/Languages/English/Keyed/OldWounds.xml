@@ -2,23 +2,49 @@
 <LanguageData>
 
 	<!-- What caused a wound, after the game's own "Cause: " in the wound's tooltip on the health tab.
-	     Placeholders take the game's own grammar, as in its other texts: {COUNT_numCase ? ... } for a language's plural
-	     forms, {NAME_definite}, {CAUSE_indefinite}, a placeholder inside another's arguments, functions such as
-	     {lookup: ...} and the rest. What follows a colon is not capitalized. -->
+	     What follows a colon is not capitalized.
 
-	<!-- An attacker: a pawn, a turret or a trap. {NAME} is a name or a label, such as "Vex" or "a thrumbo", and {DETAILS}
-	     what it was and its faction then, such as "pirate gunner, Red Fang Band". -->
-	<OldWounds.AttackerDetails>{NAME} ({DETAILS})</OldWounds.AttackerDetails>
-	<!-- {ATTACKER} as above; {WEAPON} a weapon, with its quality where it has one: "revolver (good)", or what an animal or
-	     an unarmed person hit with, such as "teeth" or "fist". -->
+	     For translators: TRANSLATING.md in the mod's repository on GitHub says how to make, check and send in a
+	     translation. Placeholders take the game's own grammar, as in its other texts, so a translation can ask for
+	     another form than English does, such as {TERRAIN_definite} where English has {TERRAIN}:
+	     - {NAME}, {DOCTOR}, {ANIMAL} and {PAWN} are a name ("Mara"), a name with a number ("Paramedic 1") or, for one
+	       without either, what it is ("paramedic"), with no article. {NAME_indefinite} and {NAME_definite} add the
+	       language's article to the last, "a paramedic", and leave the first two as they are, unless the language puts an
+	       article before names too. Use {NAME} alone where the language wants none.
+	     - {NAME_gender ? he : she}, {NAME_gender} alone ("female"), {NAME_pronoun}, {NAME_possessive} and
+	       {NAME_objective} go by whether the one named is male or female, and for a label by the gender of the word, from
+	       the language's WordInfo. {PAWN} is still in the game, so it takes everything a pawn does in the game's texts,
+	       such as {PAWN_humanlike ? ... : ...}.
+	     - {COUNT_numCase ? ... : ... : ...} gives the number and the word, "3 раза"; {COUNT_multiple ? times : time} gives
+	       the word alone.
+	     - Functions such as {lookup: {NAME}; Case; 1} and {replace: ...} work, as does a placeholder inside another's
+	       options, whatever it holds: a colon in {CAUSE} doesn't end an option. Colors are put on last, so a highlighted
+	       name is plain text to all of these, and to the language's own fixes, such as the French "de Alix" to
+	       "d'Alix". -->
+
+	<!-- An attacker: a pawn, a turret or a trap, such as "Vex" or "a thrumbo". -->
+	<OldWounds.Attacker>{NAME_indefinite}</OldWounds.Attacker>
+	<!-- The same, where more is known of it: {DETAILS} is what it was and its faction then, as OldWounds.KindAndFaction
+	     below, or only one of them. -->
+	<OldWounds.AttackerDetails>{NAME_indefinite} ({DETAILS})</OldWounds.AttackerDetails>
+	<!-- {KIND} is what the attacker was, such as "pirate gunner", and {FACTION} the name of its faction, such as "Red Fang
+	     Band". -->
+	<OldWounds.KindAndFaction>{KIND}, {FACTION}</OldWounds.KindAndFaction>
+	<!-- {ATTACKER} is one of the two texts for an attacker above, whole: "Vex (pirate gunner, Red Fang Band)", so its article
+	     goes there, not here. {WEAPON} is a weapon, with its quality where it has one, as OldWounds.WeaponQuality below; or
+	     what an animal or an unarmed person hit with, which may be plural, such as "teeth" or "fist"; or an implant, such as
+	     "power claw". -->
 	<OldWounds.AttackerWithWeapon>{ATTACKER}, with {WEAPON}</OldWounds.AttackerWithWeapon>
+	<!-- {WEAPON} is the weapon alone, such as "revolver", and {QUALITY} its quality as the game calls it, such as "good". -->
+	<OldWounds.WeaponQuality>{WEAPON} ({QUALITY})</OldWounds.WeaponQuality>
 	<!-- An attacker the player couldn't see when it struck, as an invisible creature: nothing more is said of it. -->
 	<OldWounds.UnseenAttacker>an unseen attacker</OldWounds.UnseenAttacker>
 
-	<!-- {OPERATION} is the operation as the bill named it, such as "remove part (left arm)", and {DOCTOR} who did it. -->
-	<OldWounds.OperationBy>operation by {DOCTOR}: {OPERATION}</OldWounds.OperationBy>
+	<!-- {OPERATION} is the operation as the bill named it, such as "remove part (left arm)", and {DOCTOR} who did it:
+	     a person's name, such as "Mara", or a mech with a number, "Paramedic 1", or without one, "a paramedic". -->
+	<OldWounds.OperationBy>operation by {DOCTOR_indefinite}: {OPERATION}</OldWounds.OperationBy>
 	<OldWounds.Operation>operation: {OPERATION}</OldWounds.Operation>
-	<OldWounds.FailedOperationBy>failed operation by {DOCTOR}: {OPERATION}</OldWounds.FailedOperationBy>
+	<OldWounds.FailedOperationBy>failed operation by {DOCTOR_indefinite}: {OPERATION}</OldWounds.FailedOperationBy>
 	<OldWounds.FailedOperation>failed operation: {OPERATION}</OldWounds.FailedOperation>
 
 	<OldWounds.ExtremeCold>extreme cold</OldWounds.ExtremeCold>
@@ -28,8 +54,8 @@
 	<OldWounds.BurningGround>burning ground</OldWounds.BurningGround>
 	<OldWounds.Vacuum>exposure to vacuum</OldWounds.Vacuum>
 	<!-- A quill a porcupine's defense left in a pawn it took damage from (Odyssey), who may not have been near it, as with a
-	     fire they started. ANIMAL is its kind, with an article: "a porcupine". -->
-	<OldWounds.Quills>injured by {ANIMAL}'s defensive quills</OldWounds.Quills>
+	     fire they started. {ANIMAL} is its kind, "porcupine". -->
+	<OldWounds.Quills>injured by {ANIMAL_indefinite}'s defensive quills</OldWounds.Quills>
 	<!-- The same, where the animal's kind isn't known. -->
 	<OldWounds.QuillsAny>injured by an animal's defensive quills</OldWounds.QuillsAny>
 	<!-- The same, from an animal the player couldn't see then, as an attacker under OldWounds.UnseenAttacker. -->
@@ -41,20 +67,23 @@
 	<OldWounds.EmergedDuring>a metalhorror emerged during {OPERATION}</OldWounds.EmergedDuring>
 
 	<!-- A part the game destroyed as the pawn was downed, as it destroys the brain of a pawn that can't die otherwise.
-	     {PART} is the part, such as "brain", and {PAWN} the pawn. The line after it says what downed them: {CAUSE} as an
-	     attacker above, such as "Vex (pirate gunner, Red Fang Band), with revolver (good)". -->
-	<OldWounds.LostWhenDowned>{PART} destroyed when {PAWN} was downed</OldWounds.LostWhenDowned>
+	     {PART} is the part, such as "brain", and {PAWN} the pawn, mostly a person: "Mara", or "the muffalo". The line after
+	     it says what downed them: {CAUSE} as an attacker above, such as "Vex (pirate gunner, Red Fang Band), with revolver
+	     (good)". -->
+	<OldWounds.LostWhenDowned>{PART} destroyed when {PAWN_definite} was downed</OldWounds.LostWhenDowned>
 	<OldWounds.DownedBy>Downed by: {CAUSE}</OldWounds.DownedBy>
 
-	<!-- A wound the pawn already had when the game made them, as a raider's old scar. -->
-	<OldWounds.PreExisting>unknown, from before {PAWN} was first seen</OldWounds.PreExisting>
+	<!-- A wound the pawn already had when the game made them, as a raider's old scar. {PAWN} is the pawn: "Mara", or "the
+	     muffalo". -->
+	<OldWounds.PreExisting>unknown, from before {PAWN_definite} was first seen</OldWounds.PreExisting>
 	<!-- No cause was recorded; {DAMAGE} is the kind of damage, such as "burn", where it is known. -->
 	<OldWounds.Unrecorded>not recorded</OldWounds.Unrecorded>
 	<OldWounds.UnrecordedDamage>not recorded ({DAMAGE})</OldWounds.UnrecordedDamage>
 
 	<!-- When and where, as the settings page arranges it. {DATE} is as the game writes a date, {SINCE} how long ago, as
 	     OldWounds.Ago or OldWounds.JustNow below. The parts are joined with OldWounds.Separator, unless the player sets
-	     their own, and the line's first letter is made a capital. -->
+	     their own, and the line's first letter is made a capital. The separator can't be plain spaces alone: the game drops
+	     them when it reads this file. Spaces around a character, as here, stay. -->
 	<OldWounds.DateAndSince>{DATE} ({SINCE})</OldWounds.DateAndSince>
 	<OldWounds.SinceAndDate>{SINCE} ({DATE})</OldWounds.SinceAndDate>
 	<!-- {PERIOD} as the game writes a period, such as "1 year, 2 quadrums", or "1 year". -->
@@ -89,8 +118,8 @@
 
 	<!-- The settings page, in Options > Mod options. -->
 	<!-- At the top of the settings page, in a red box, where Tixiv's "Who shot my leg off?" or its 1.7 port is loaded.
-	     {MOD} is that mod's name as the mod list shows it. Keep it to two lines in English's width: the page should fit
-	     its window without scrolling. -->
+	     {MOD} is that mod's name as the mod list shows it. Best kept short, about two lines as in English, so that the page
+	     fits its window; where it doesn't fit, the page scrolls. -->
 	<OldWounds.Settings.WhoShot>{MOD} is also loaded. On wounds the battle log wrote a cause for, it shows that cause with how long ago, and Old Wounds leaves out its own cause and time since there, so the time since settings below don't apply to them.</OldWounds.Settings.WhoShot>
 	<OldWounds.Settings.Intro>Each wound's tooltip says, under its cause, when and where it happened. Choose what that line shows and in what order, and what to highlight. A change applies at once to every wound, including those already recorded.</OldWounds.Settings.Intro>
 	<OldWounds.Settings.Time>When</OldWounds.Settings.Time>

@@ -332,6 +332,7 @@ namespace OldWounds
                         if (frame.doctor != null)
                         {
                             cause.doctor = Who(frame.doctor, out cause.doctorNamed);
+                            cause.doctorIs = SavedLabel.Of(frame.doctor);
                         }
                         cause.failed = frame.failed;
                         break;
@@ -521,40 +522,25 @@ namespace OldWounds
 
         /// <summary>
         /// A pawn as a cause names it: by its name; by the number the game gives a colony's animals and mechs, "Polar bear
-        /// 12" or "Paramedic 1", as its battle log does, which tells one of many apart, though it is no name; or, with
-        /// neither, as what it is, "a warg". Only a name that isn't a number is <paramref name="named"/>, shown in the
-        /// color for names.
+        /// 12" or "Paramedic 1", as its battle log does, which tells one of many apart, though it is no name; or null, for
+        /// one with neither, which reads as what it is (<see cref="SavedLabel"/>). Only a name that isn't a number is
+        /// <paramref name="named"/>, shown in the color for names.
         /// </summary>
         private static string Who(Pawn pawn, out bool named)
         {
             named = pawn.Name != null && !pawn.Name.Numerical;
-            return pawn.Name != null ? pawn.LabelShortCap
-                : Find.ActiveLanguageWorker.WithIndefiniteArticle(pawn.KindLabel.NullOrEmpty() ? pawn.LabelNoCount : pawn.KindLabel);
+            return pawn.Name != null ? pawn.LabelShortCap : null;
         }
 
         private static void Describe(WoundCause cause, Thing instigator)
         {
-            List<string> details = new List<string>(2);
             if (instigator is Pawn pawn)
             {
                 cause.attacker = Who(pawn, out cause.attackerNamed);
-                if (cause.attackerNamed && !pawn.KindLabel.NullOrEmpty())
-                {
-                    details.Add(pawn.KindLabel);
-                }
             }
-            else
-            {
-                cause.attacker = Find.ActiveLanguageWorker.WithIndefiniteArticle(instigator.LabelNoCount);
-            }
-            if (instigator.Faction != null && !instigator.Faction.Name.NullOrEmpty())
-            {
-                details.Add(instigator.Faction.Name);
-            }
-            if (details.Count > 0)
-            {
-                cause.attackerDetails = string.Join(", ", details);
-            }
+            cause.attackerIs = SavedLabel.Of(instigator);
+            string faction = instigator.Faction?.Name;
+            cause.attackerFaction = faction.NullOrEmpty() ? null : faction;
         }
 
         /// <summary>In dev mode, names the code that added a wound with no cause, once for each place.</summary>
