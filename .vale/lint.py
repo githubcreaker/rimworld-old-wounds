@@ -7,7 +7,8 @@ Usage, from the repository root (Python 3, no packages):
 
 From a subfolder, give the script's path instead (python3 ../../.vale/lint.py); file names are relative to the
 current folder. With no files it checks every Markdown, XML and C# file in the repository, committed or not, except
-those git ignores, and scans every text file for curly quotes. It prints one alert per line,
+those git ignores, and scans every text file for curly quotes. The rules are for English, so it never checks a
+language file in another language (Languages/German, say), named or not. It prints one alert per line,
 file:line:column: level: rule: message, with paths relative to the current folder, and exits 1 when any alert is
 an error (spelling, a term's case or a curly quote), 2 when a file is missing or Vale fails.
 
@@ -55,6 +56,9 @@ ENTITY_TEXT = {"lt": "<", "gt": ">", "amp": "&", "quot": '"', "apos": "'"}
 # Curly quotes, written as escapes so that this file has none, and the rule that reports them.
 CURLY_QUOTE = re.compile("[\u2018\u2019\u201c\u201d]")
 QUOTE_CHECK = "OldWounds.StraightQuotes"
+
+# The path of a language file in a language other than English.
+TRANSLATION = re.compile(r"(?:^|/)Languages/(?!English/)[^/]+/")
 
 
 def padded(text, length):
@@ -229,8 +233,8 @@ def run_vale(paths):
 def repository_files(root=ROOT, patterns=("*.md", "*.xml", "*.cs")):
     """Every file in the repository at root that matches the patterns (by default Markdown, XML and C#; none means
     every file), relative to it: tracked ones and new ones not yet added, so that a new file is checked before it is
-    committed. Leaves out what git ignores (build output such as obj/) and tracked files deleted from the working
-    tree."""
+    committed. Leaves out what git ignores (build output such as obj/), tracked files deleted from the working tree
+    and translations into other languages."""
     listed = subprocess.run(
         [
             "git",
@@ -247,7 +251,13 @@ def repository_files(root=ROOT, patterns=("*.md", "*.xml", "*.cs")):
         check=True,
         cwd=root,
     ).stdout.split("\0")
-    return sorted({f for f in listed if f and os.path.isfile(os.path.join(root, f))})
+    return sorted(
+        {
+            f
+            for f in listed
+            if f and not TRANSLATION.search(f) and os.path.isfile(os.path.join(root, f))
+        }
+    )
 
 
 def quote_alerts(paths):
@@ -279,6 +289,12 @@ def main(args):
         sys.stderr.write("".join(f"{a}: no such file\n" for a in missing))
         return 2
     files = [os.path.relpath(os.path.realpath(a), ROOT) for a in args]
+    translations = {f: a for a, f in zip(args, files) if TRANSLATION.search(f)}
+    for a in translations.values():
+        sys.stderr.write(f"{a}: not checked, as the rules are for English\n")
+    files = [f for f in files if f not in translations]
+    if translations and not files:
+        return 0  # Going on with no files would check the whole repository.
     caller = os.path.realpath(os.getcwd())
     os.chdir(ROOT)
     scanned = files or repository_files(patterns=())
