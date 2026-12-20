@@ -12,7 +12,7 @@ namespace OldWounds
     /// The mod's Harmony patches: prefixes, postfixes and finalizers only, no transpilers (DESIGN.md, section 4.8).
     /// Each catches its own exceptions and logs each kind once, so a fault in the mod never stops the game's own code.
     /// </summary>
-    internal static class Patches
+    internal static partial class Patches
     {
         /// <summary>The patch classes below, each marked <c>[HarmonyPatch]</c>.</summary>
         internal static IEnumerable<Type> Classes =>
@@ -51,11 +51,28 @@ namespace OldWounds
         [HarmonyPatch(typeof(HediffSet), nameof(HediffSet.AddDirect))]
         private static class HediffSet_AddDirect
         {
-            private static void Postfix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo)
+            private static void Prefix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo, out HediffDef __state)
+            {
+                __state = null;
+                try
+                {
+                    if (!dinfo.HasValue && hediff is Hediff_MissingPart missing && missing.lastInjury == null
+                        && missing.def == HediffDefOf.MissingBodyPart && missing.Part != null)
+                    {
+                        __state = Capture.PossibleDisease(__instance, missing.Part);
+                    }
+                }
+                catch (Exception e)
+                {
+                    WoundCauses.ReportOnce("disease", e);
+                }
+            }
+
+            private static void Postfix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo, HediffDef __state)
             {
                 try
                 {
-                    Capture.AfterAdd(__instance, hediff, dinfo);
+                    Capture.AfterAdd(__instance, hediff, dinfo, __state);
                 }
                 catch (Exception e)
                 {

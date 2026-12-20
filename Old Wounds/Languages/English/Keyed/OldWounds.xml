@@ -52,6 +52,22 @@
 	<OldWounds.FailedOperationBy>failed operation by {DOCTOR_indefinite}: {OPERATION}</OldWounds.FailedOperationBy>
 	<OldWounds.FailedOperation>failed operation: {OPERATION}</OldWounds.FailedOperation>
 
+	<!-- {PERFORMER} is the pawn performing the ritual, like {DOCTOR} above. The shorter lines apply
+	     when the performer is unknown or hidden. {RITUAL} is the game's label, such as "chronophagy". -->
+	<OldWounds.Blinding>ritual blinding</OldWounds.Blinding>
+	<OldWounds.BlindingBy>ritual blinding by {PERFORMER_indefinite}</OldWounds.BlindingBy>
+	<OldWounds.Scarification>ritual scarification</OldWounds.Scarification>
+	<OldWounds.ScarificationBy>ritual scarification by {PERFORMER_indefinite}</OldWounds.ScarificationBy>
+	<OldWounds.PsychicRitual>psychic ritual</OldWounds.PsychicRitual>
+	<OldWounds.PsychicRitualNamed>psychic ritual: {RITUAL}</OldWounds.PsychicRitualNamed>
+
+	<!-- Refugees have no known injury time. A quest can also hurt an existing pawn at a known time. -->
+	<OldWounds.FoundWounded>found wounded</OldWounds.FoundWounded>
+	<OldWounds.QuestWounded>found wounded during a quest</OldWounds.QuestWounded>
+	<OldWounds.Quest>injured during a quest</OldWounds.Quest>
+	<!-- {DISEASE} is a visible condition, such as carcinoma. Keep the uncertainty in the translation. -->
+	<OldWounds.ProbableDisease>probably caused by {DISEASE}</OldWounds.ProbableDisease>
+
 	<OldWounds.ExtremeCold>extreme cold</OldWounds.ExtremeCold>
 	<OldWounds.ExtremeHeat>extreme heat</OldWounds.ExtremeHeat>
 	<!-- {TERRAIN} is the ground the pawn stood on, such as "lava". -->
@@ -127,8 +143,8 @@
 	<!-- At the top of the settings page, in a red box, where Tixiv's "Who shot my leg off?" or its 1.7 port is loaded.
 	     {MOD} is that mod's name as the mod list shows it. Best kept short, about two lines as in English, so that the page
 	     fits its window; where it doesn't fit, the page scrolls. -->
-	<OldWounds.Settings.WhoShot>{MOD} is also loaded. On wounds the battle log wrote a cause for, it shows that cause with how long ago, and Old Wounds leaves out its own cause and time since there, so the time since settings below don't apply to them.</OldWounds.Settings.WhoShot>
-	<OldWounds.Settings.Intro>Each wound's tooltip says, under its cause, when and where it happened. Choose what that line shows and in what order, and what to highlight. A change applies at once to every wound, including those already recorded.</OldWounds.Settings.Intro>
+	<OldWounds.Settings.WhoShot>{MOD} is also loaded. When it shows a cause and how long ago the injury happened, Old Wounds skips the duplicate text. The time settings below apply only to times Old Wounds adds.</OldWounds.Settings.WhoShot>
+	<OldWounds.Settings.Intro>Choose what to show under a wound's cause. You can change the order of the details and highlight names and elapsed time. Changes apply immediately to existing wounds too.</OldWounds.Settings.Intro>
 	<OldWounds.Settings.Time>When</OldWounds.Settings.Time>
 	<OldWounds.Settings.Age>Age then</OldWounds.Settings.Age>
 	<OldWounds.Settings.Place>Where</OldWounds.Settings.Place>

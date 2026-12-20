@@ -1,20 +1,24 @@
 # Changelog
 
-What each version of Old Wounds changes for players. The newest version comes first, and its heading is the version in `About/About.xml`; [Tests/Release/README.md](Tests/Release/README.md) says how a release is checked against it.
+Changes for players, newest first. The latest release matches the version in `About/About.xml`. The [release guide](Tests/Release/README.md) explains how to check it.
 
 ## 0.1.0
 
-The first release, for RimWorld 1.7. Requires Harmony.
+First release for RimWorld 1.7. Requires Harmony. No DLC required.
 
-- Each wound, scar and missing body part shows how it came about in its tooltip on the health tab: who or what caused it, with which weapon and its quality, when, where and at what age. Combat, operations (and whether they failed), extreme cold and heat, burning ground and vacuum are recorded, as are a metalhorror's emergence (Anomaly) and a porcupine's quills (Odyssey).
-- A wound that later injuries merged into, as burns on one part merge, shows its first cause and how many times it was made worse since, with the latest.
-- Hidden things stay hidden: a condition the game hides gets no cause, and an attacker the player couldn't see is "an unseen attacker".
-- Translations can change the title in Mod options and the label and punctuation on the mod's cause line. Translators can choose the word order, articles and forms of names in a wound's cause.
-- After a language change, operations recorded by this version show the translated procedure and body part when possible. Older records and custom bills keep the original wording.
-- In Options > Mod options > Old Wounds, choose how the line saying when and where reads, and which names and times it highlights.
+- Hover over a wound, scar or missing body part on the Health tab to see what happened. The tooltip can show the cause, the weapon and its quality, the date and place of the injury and the pawn's age at the time.
+- Combat injuries keep their battle log descriptions even after the fight leaves the log. Old Wounds also records operations and their outcomes, injuries from extreme cold, extreme heat, burning ground and vacuum, metalhorror emergence (Anomaly) and porcupine quills (Odyssey).
+- When injuries merge, the tooltip keeps the first cause, counts later hits and shows the most recent one. Several pieces of the same blast hitting the wound at once count as one hit. Each porcupine quill counts separately.
+- Wounds a pawn started with and injuries a refugee brings to a rescue site or crashed pod have no known date. Quest injuries distinguish guests found wounded from pawns downed during the quest.
+- Ritual blinding and scarification (Ideology) name the performer when known. Psychic injuries from chronophagy, philophagy and psychophagy (Anomaly) name the ritual.
+- A disease that could have destroyed a missing part appears as a probable cause. Known causes such as operations and gunshots take priority.
+- Old Wounds adds no cause or date for wounds hidden when they first appeared. Its own text calls a hidden attacker "an unseen attacker". The game's battle log sentences appear unchanged and may say more.
+- In Options > Mod options > Old Wounds, choose how to show the date, time since the injury, age and place. You can highlight names and elapsed time.
+- Translators can change the title in Mod options, the wording and punctuation of the cause line, and the word order, articles and forms of names.
+- After a language change, operations recorded by this version show the translated procedure and body part when possible. Older records and custom bills keep their original wording.
 
-**Existing saves.** Old Wounds can be added to a game in progress. Wounds from before then show what the game still keeps, such as the battle log's sentence and how long the pawn has had the wound; Old Wounds can't recover a cause the game never recorded. Damage merged into such a wound from then on is recorded.
+**Existing saves.** You can add Old Wounds to a game in progress. For existing wounds, it can show the game's battle log sentence and how long the wound has been on record. It records further damage from then on. It can't recover a cause the game never saved.
 
-**Removing it.** A save loads without Old Wounds with no error, but saving it then drops every cause Old Wounds recorded, and adding the mod back doesn't bring them back.
+**Removing the mod.** You can load a save without Old Wounds. Saving again without it removes the records it added. Reinstalling the mod can't restore them to that save.
 
-**Works alongside** Tixiv's "Who shot my leg off?" and its 1.7 port. Where that mod shows the battle log's cause with how long ago, Old Wounds leaves out its own cause and time since, and adds when and where. With either loaded, Old Wounds' settings page says so at the top, and the log says so as the game starts.
+**Compatibility.** Old Wounds works alongside Tixiv's "Who shot my leg off?" or its 1.7 port. Subscribe to only one of those two versions. When the other mod shows a battle log sentence with the time since the injury, Old Wounds skips the duplicate text and can still add the date, age, place and later damage. A notice in Mod options and the startup log tells you when either version is active.

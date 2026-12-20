@@ -1,58 +1,67 @@
 # Old Wounds
 
-A RimWorld 1.7 mod that shows how each wound, scar and missing body part came about, in its tooltip on the health tab: who or what caused it, with which weapon, when, where and at what age.
+Hover over a wound, scar or missing body part on RimWorld's Health tab to see what happened. Old Wounds can tell you who caused the injury, what weapon they used, when and where it happened and how old the pawn was.
 
-The game forgets most of this. It names an injury's cause only while the fight is still in the battle log, which drops old fights, and operations, frostbite and heat burns get no cause at all. Old Wounds records the cause as the injury happens and keeps it with the injury in the save. [DESIGN.md](DESIGN.md) explains why the game has these gaps and how the mod closes them.
+Requires RimWorld 1.7 and [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077). No DLC required.
 
-Requires [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077).
-
-Inspired by Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121), and written from scratch: see [Credits](#credits).
+Inspired by Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) and written from scratch. See [Credits](#credits).
 
 ## What it shows
 
-Under the game's own text in a wound's tooltip, in the game's gray for a cause:
+In the [Workshop preview](Old%20Wounds/About/Preview.png), hovering over a missing leg shows this under the game's description.
 
 ```text
-Cause: Vex (pirate gunner, Red Fang Band), with assault rifle (good)
-12th of Septober, 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope
+Cause: Vex (mercenary gunner, Red Fang Band), with assault rifle (good)
+6th of Aprimay, 5500 (1 year, 2 quadrums ago) · age 34 · at New Hope
 ```
 
-That cause line is the mod's own record. Most combat wounds also get a sentence from the game: shots, melee hits, beams, fire, traps and explosions each write one to the battle log. While the log has the fight, the game shows that sentence as its own cause line, and the mod adds the date, age and place under it. Once the log has dropped the fight, the mod shows the game's sentence as the cause. The mod's own cause line is for wounds the game wrote no sentence for, and for each later injury merged into a wound.
+RimWorld describes many combat injuries in the battle log. The tooltip keeps that sentence even after the fight leaves the log. When the game supplies no sentence, Old Wounds uses its own record, as in the preview.
 
-- **Combat:** the attacker, what it was and its faction then, and the weapon with its quality where it's known, or what an animal or an unarmed attacker hit with. An injury's own label already names its weapon, as "Gunshot (assault rifle)", so its cause line doesn't repeat it, unless a later injury merged into it hit with something else. Extra damage that a hit does of its own, as Alpha Animals' rending claws do to insects and mechanoids, is the attacker's too.
-- **Operations:** the operation, the doctor, and whether it failed.
-- **Exposure:** extreme cold, extreme heat, burning ground (and which), or vacuum.
-- **Burns and other wounds that merge:** the first cause, and how many times later injuries made the wound worse, with the latest.
-- **A metalhorror's emergence** (Anomaly): "a metalhorror emerged", or "a metalhorror emerged during surgical inspection" when an inspection made it emerge. The inspection's own incision is still the operation's, and nothing tells of the infection.
-- **A porcupine's quills** (Odyssey): a quill is a wound too, as it doesn't heal on its own and usually takes surgery to remove. One from a bite or scratch is the porcupine's. One a porcupine's defense leaves in whoever damaged it, even with a fire they started, reads "injured by a porcupine's defensive quills", or "an unseen animal's" if the player couldn't see it. More quills on the same part are counted: "Another quill since", "2 more quills since".
-- **A brain destroyed as its owner was downed:** a raider who can't die otherwise, as a deathless one, loses the brain when the game rolls their death. The cause reads "brain destroyed when Joe was downed", then "Downed by:" and whoever downed them.
-- **Wounds a pawn arrived with:** "unknown, from before Vex was first seen", with no date.
-- **Anything else:** "not recorded", still with the date and place. In dev mode, the log names the code that added the wound, once for each place.
+- **Combat.** The cause can include the attacker's name, role or species, faction at the time, weapon and its quality. For an animal or an unarmed attacker, it can say what they hit with. If the wound's label already names the weapon, as in "Gunshot (assault rifle)", Old Wounds leaves it out of its own cause line. It also credits the attacker for extra damage from the hit, such as damage from the rending claws in Alpha Animals.
+- **Operations.** The tooltip names the procedure and the doctor and says if the operation failed.
+- **Disease.** If a visible disease could have destroyed a missing part, the tooltip marks the cause as uncertain, as in "probably caused by carcinoma". A shot or an operation that removed the part keeps its own cause.
+- **Rituals.** Blinding and scarification (Ideology) name the performer when known. Psychic injuries from chronophagy, philophagy and psychophagy (Anomaly) name the ritual.
+- **Exposure.** Old Wounds can identify extreme cold, extreme heat, burning ground and vacuum. For burning ground it can also name the terrain.
+- **Repeated injuries.** When RimWorld merges injuries on one body part, the tooltip keeps the first cause, counts later hits and shows the most recent one. Several pieces of the same blast hitting that wound at once count as one hit.
+- **Porcupine quills (Odyssey).** Quills stay in the wound until removed, usually by surgery. The tooltip distinguishes a porcupine's attack from its defensive quills. Even starting a fire that hurts a porcupine can trigger its defense. Each additional quill on the same part counts, even when several arrive together.
+- **Metalhorrors (Anomaly).** Wounds from an emergence say "a metalhorror emerged" or "a metalhorror emerged during surgical inspection". The incision still names the doctor. The emergence gives no details about the infection.
+- **Deathless pawns (Biotech).** If the game destroys a pawn's brain when downing them, the tooltip says "brain destroyed when Joe was downed". A separate "Downed by:" line gives the cause of the downing. A direct hit that destroys the brain keeps its usual description.
 
-A cause lasts as long as its wound. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it. A pawn duplicated by Anomaly's obelisk keeps each wound's cause and date on the copy too. A pawn that Character Editor clones, or loads from a preset saved in another game, keeps none, as the preset holds no record of them: its wounds read as ones it arrived with. Hidden things stay hidden: a condition the game hides gets no cause, and in the mod's own cause line an attacker the player couldn't see when it struck is "an unseen attacker", with nothing more about it. The game's own battle log sentence is shown as the game wrote it, as the battle log shows it, and may say more.
+A cause stays in your save for as long as the wound lasts. When the wound heals, the scar is cured or the missing part is replaced, its record goes away. Anomaly's obelisk copies a pawn's wound records along with the wounds.
 
-Wounds from before the mod was added show what the game still keeps: the battle log's sentence, where the wound has one, and how long the game has had the wound ("On record for 1 year"). A later injury merged into one of them, as burns on one part merge, is recorded under that, with its date: "Further damage: extreme heat", or "Further damage recorded 3 times, the last: extreme heat". For a wound of a kind that can be hidden, as one another mod adds hidden, Old Wounds shows neither the sentence nor how long the game has had it, as it may have been hidden then; damage merged into it since still shows. While the battle log still has the fight, the game's own cause line shows the sentence, as for any wound.
+### Unknown causes and dates
 
-Some conditions that aren't wounds get a battle log sentence from the game too: a psychic shock from a psychic shock lance, and sand, dirt, mud, gravel or water kicked into the eyes in a melee fight. They get the same as a wound from before the mod: the game's sentence, still shown once the fight leaves the battle log, and how long the pawn has had them. Old Wounds records nothing for them, so they add nothing to the save. A condition the game gives no sentence gets nothing, such as toxic buildup from a venomous bite. Nor does a part growing back, as with regrow limbs in Vanilla Psycasts Expanded: no one dealt it, and the game doesn't count it as bad, so it isn't a wound. Nor does a condition of a kind that can be hidden, as another mod's hidden infection: it may have been hidden when the sentence was written. The game's own cause line still shows it while the battle log has the fight.
+- **Old injuries.** Wounds the game gives a pawn while creating them read "unknown, from before Vex was first seen", with no date. The same applies to wounds restored from a Character Editor preset, including when cloning a pawn.
+- **Refugees and quests.** Injuries a refugee brings to a rescue site or a crashed pod say "found wounded", with no date. A quest guest prepared before arrival can say "found wounded during a quest". When a quest downs someone already on the map, their wounds say "injured during a quest" and include the date and place.
+- **Other unknown causes.** If Old Wounds sees a new wound but can't identify its cause, the tooltip says "not recorded". It can still give the damage type and shows the time, age and place when known.
+- **Hidden information.** Old Wounds adds no cause or date for a wound hidden when it first appeared, even if you discover it later. Its own text calls a hidden attacker "an unseen attacker" and hides the identity of an animal that left defensive quills. RimWorld's battle log sentences appear unchanged and may say more.
+
+Some other conditions, such as psychic shock from a lance or dirt kicked into the eyes, also have a battle log sentence. Old Wounds can show that sentence and how long the condition has been on record without saving anything extra. It skips conditions the game can hide and those with no sentence, such as toxic buildup from a bite. A limb growing back in Vanilla Psycasts Expanded also gets no wound record.
 
 ## Settings
 
-In Options > Mod options > Old Wounds, choose how the line under the cause reads, and what the cause highlights:
+In Options > Mod options > Old Wounds, the preview updates as you change the settings. Changes apply immediately to existing wounds too. RimWorld stores these settings separately from your saves.
 
-- **Which parts it shows, and in what order:** when, the pawn's age then, and where. Each has a switch, and arrows move it up or down.
-- **How it gives the time:** the date with the time since, as above; the time since with the date in brackets; the date only; or the time since only. A wound less than an hour old was hurt "just now". A wound a pawn gets while the game puts it on no tile of the planet has no date, as the date depends on where on the planet it happened: the time since still shows, but the date only gives no time. A pawn at an outpost of Vanilla Outposts Expanded, or of another mod built on Vanilla Expanded Framework, is at the outpost: a wound there has its name and date.
-- **How precisely it gives the time since:** two units, as "1 year, 2 quadrums"; the largest only, as "1 year"; or a decimal, as "1.6 years", as the game writes times elsewhere. The decimal has no quadrums: under a year it counts days, as "30 days" or "3.2 days".
-- **What goes between the parts:** " · " in English, or anything you type, up to 12 characters.
-- **Highlight names:** the names in a cause, such as the attacker's or the doctor's, in the game's color for names, as in its own cause line. An attacker or doctor without a name, such as "a warg", or with only the number the game gives a colony's animals and mechs, such as "Polar bear 12", isn't highlighted. The game's own cause line, shown while the battle log has the fight, keeps the game's colors either way.
-- **Highlight the time since:** how long ago, "just now" included, in the game's color for times. The date isn't highlighted, as the game doesn't highlight dates.
-
-A preview shows the line on example wounds as you change it, under an example cause. The settings change only how the tooltip reads: each wound keeps its date and times as numbers and its names as plain text, so a change applies at once to every wound, including those recorded before it. They're kept in RimWorld's own settings folder, not in saves. The line of a wound from before the mod was added says how long the game has had it, if the settings show the time since.
+- **When, Age then and Where** can each be turned on or off. Use the arrows to change their order.
+- **When** can show the date, the time since the injury or both in either order. Injuries less than an hour old say "just now". If the game gives the pawn no world tile, Old Wounds can't calculate the local date. You can still see the time since the injury unless you chose "Date only". At an outpost in Vanilla Outposts Expanded or another mod using the same outpost system, the tooltip can show the outpost's name and the local date.
+- **Time since** can use two units ("1 year, 2 quadrums"), the largest unit ("1 year") or a decimal. The decimal option uses days for periods shorter than a year, such as "3.2 days".
+- **Between parts** sets the separator. The English default is " · ". You can enter up to 12 characters, including spaces.
+- **Highlight names** uses the game's name color in Old Wounds' own text. It skips unnamed attackers such as "a warg" and numbered names such as "Polar bear 12". RimWorld controls the colors in its own cause line.
+- **Highlight the time since** colors the elapsed time, including "just now". The date keeps its usual color.
 
 ## Adding and removing it
 
-It's safe to add to a game in progress: wounds from then on get their causes. It's safe to remove too: the game ignores the causes in a save without the mod, with no error, and its next save drops them. The in-game tests check both.
+You can add Old Wounds to a game in progress. For existing wounds, it can show the game's battle log sentence. If your settings show the time since the injury, you can also see how long the game has had the wound on record, such as "On record for 1 year". Old Wounds can't recover a cause the game never saved. It skips both details for types of wounds the game can hide.
 
-It works alongside Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) and its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621), which show the game's cause line on every wound the battle log wrote a cause for, with how long ago. On those wounds Old Wounds leaves out its own cause and time since, so its settings for the time since don't change them, and adds when and where. That mod also shows the game's sentence on conditions Old Wounds leaves blank because they can be hidden from the player. With either loaded, Old Wounds' settings page says so in a red box at the top, and the log says so as the game starts. Subscribe to only one of the two: they share a package ID, so with both subscribed the game logs an error as it starts, even with neither active, and lists only one of them.
+If new damage merges into an existing wound, Old Wounds records it from then on. For example, a burn might gain the line "Further damage: extreme heat" with the date of the new burn.
+
+You can load a save without Old Wounds. **Saving again without it removes the wound records Old Wounds added.** Reinstalling the mod can't restore them to that save. RimWorld keeps its own battle log text.
+
+### Using Who shot my leg off?
+
+Old Wounds works alongside Tixiv's [original](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) or its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621). Subscribe to only one of those two versions. They share a package ID, so subscribing to both causes a startup error even if neither is active.
+
+When the other mod shows a battle log sentence with the time since the injury, Old Wounds skips the duplicate text. It can still add the date, age, place and later damage. Its time settings apply only to the times it adds. The other mod may also show a sentence for a condition Old Wounds skips because it can be hidden. A notice in Mod options and the startup log tells you when either version is active.
 
 ## Translating
 
@@ -62,7 +71,7 @@ One English file covers wound tooltips, the settings page and its title. Transla
 
 Another mod can read the cause Old Wounds recorded for a wound, and tell it where a pawn is when the game can't say, as at a world object that keeps its pawns in a list of its own. [MODDERS.md](MODDERS.md) describes both, with an example of each, and how to support Old Wounds without requiring it.
 
-With developer mode on, Old Wounds puts a summary in the log as the game finishes starting: its version, the methods it patched, the other mods it uses, and the mods whose finders of a pawn's place are registered.
+With developer mode on, Old Wounds logs its version, the methods it patched, the other mods it uses and any mods that help locate pawns. For a wound with no known cause, it also logs the code that added it once per source.
 
 ## Building
 
@@ -178,10 +187,8 @@ Vale's settings are in `.vale.ini`, as in [`rimworld-same-room-lovin`](https://g
 
 ## Credits
 
-Old Wounds was inspired by Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121). As its Workshop description explains, the game already saves each wound's battle log sentence and when the game added the wound, but stops showing the sentence once the fight leaves the battle log; that mod keeps the game's "Cause:" line showing, and says how long ago the game added the wound. It gives that time only with the game's sentence, on a row of the health tab that holds a single wound, and where the game recorded when it added the wound.
+Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) inspired Old Wounds. Both mods can keep a battle log sentence visible after a fight leaves the log and show how long ago the game added the wound.
 
-Old Wounds is a separate mod, written from scratch, and contains none of that mod's code.
-
-The two mods do exactly two things the same way, because any mod that shows a wound's cause and age has to: they read the battle log's sentence that the game stores on each wound (`combatLogText`) and the time at which the game added the wound (`tickAdded`). Everything else is Old Wounds' own: recording each cause as the wound happens, keeping it in the save, and the tooltip. Both keep the game's sentence showing on conditions that aren't wounds, though Old Wounds leaves out a condition of a kind that can be hidden, which that mod still shows. Old Wounds records a cause of its own only for wounds. [DESIGN.md](DESIGN.md#7-relation-to-who-shot-my-leg-off) compares the two.
+Old Wounds was written from scratch and contains none of that mod's code. It saves its own record of each wound as it happens. [DESIGN.md](DESIGN.md#7-relation-to-who-shot-my-leg-off) compares the two mods and explains how Old Wounds records a cause.
 
 Uses [Harmony](https://github.com/pardeike/Harmony) by Andreas Pardeike.

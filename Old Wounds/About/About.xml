@@ -21,19 +21,21 @@
 	<loadAfter>
 		<li>brrainz.harmony</li>
 	</loadAfter>
-	<description>Shows how each wound, scar and missing body part came about, in its tooltip on the health tab: who or what caused it, with which weapon, when, where and at what age.
+	<description>Hover over a wound, scar or missing body part on the Health tab to see what happened. Old Wounds can tell you who caused the injury, what weapon they used, when and where it happened and how old the pawn was.
 
-The game forgets most of this. It names an injury's cause only while the fight is still in the battle log, which drops old fights, and operations, frostbite and heat burns get no cause at all. Old Wounds records the cause when the injury happens, for combat, operations (and whether they failed), and exposure to cold, heat, burning ground and vacuum, and keeps it with the injury in your save.
+Combat injuries keep their battle log descriptions even after the fight leaves the log. Old Wounds also records operations, including who performed them and whether they failed, and injuries from extreme cold, extreme heat, burning ground and vacuum.
 
-A cause lasts as long as its injury. When a wound heals, a scar is cured or a lost part is replaced, its cause goes with it.
+If several burns merge into one wound, you can still see the first cause, how often the burn got worse and what caused the latest damage. When a wound heals, a scar is cured or a missing part is replaced, its record goes away.
 
-Hidden things stay hidden: a condition the game hides gets no cause, and in the mod's own cause line an attacker the player couldn't see is "an unseen attacker". The game's own battle log sentence is shown as the game wrote it.
+Old Wounds adds no cause or date for wounds hidden when they first appeared. Its own text calls a hidden attacker "an unseen attacker". The game's battle log sentences appear unchanged and may say more.
 
-Wounds from before you added the mod show what the game still knows, such as the battle log's sentence, and the damage they take from then on.
+You can add Old Wounds to an existing save. Older wounds can show details the game still knows. Old Wounds records further damage from then on. Saving without the mod removes the records it added.
 
-In the mod's settings you choose how the line saying when and where reads: the date, the time since, or both, with the time since in two units, the largest or as a decimal; the age and the place; their order; and what goes between them. Names and the time since are in the game's own colors for them, which you can turn off for the mod's own lines. A change applies at once to every wound.
+Rescued refugees can show "found wounded" without a date. Old Wounds also identifies quest injuries, ritual blinding and scarification (Ideology), and psychic injuries from chronophagy, philophagy and psychophagy (Anomaly). If a disease could have destroyed a body part, the tooltip marks it as a probable cause.
 
-Inspired by Tixiv's "Who shot my leg off?". Old Wounds is written from scratch and contains none of that mod's code. The two do only two things the same way, as any mod that shows a wound's cause and age must: they read the battle log's sentence and the time the game added the wound, which the game itself keeps on each wound. The rest is Old Wounds' own. The two work together: where that mod shows the battle log's cause with how long ago, Old Wounds leaves out its own cause and time since and adds when and where, and its settings page says so.
+In Options > Mod options > Old Wounds, choose the date, the time since the injury or both. You can also show age and place, change the order and separator, and highlight names and elapsed time. Changes apply immediately to existing wounds too.
 
-Requires Harmony.</description>
+Inspired by Tixiv's "Who shot my leg off?" and written from scratch with none of that mod's code. Old Wounds works alongside the original or its 1.7 port. When the other mod shows a battle log sentence with the time since the injury, Old Wounds skips the duplicate text and can still add the date, age, place and later damage.
+
+Requires RimWorld 1.7 and Harmony. No DLC required.</description>
 </ModMetaData>

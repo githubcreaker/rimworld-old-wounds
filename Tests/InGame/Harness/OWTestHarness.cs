@@ -48,6 +48,12 @@ namespace OWTest
             (typeof(HediffGiver_Terrain), "OnIntervalPassed"), (typeof(HediffGiver_VacuumBurn), "OnIntervalPassed"),
             (typeof(Hediff_MetalhorrorImplant), "Emerge"), (typeof(Pawn_HealthTracker), "CheckForStateChange"),
             (typeof(CompPorcupine), "PostPostApplyDamage"), (typeof(Hediff), "CopyFrom"), (typeof(Thing), "TakeDamage"),
+            (typeof(JobDriver_Blind), "Blind"), (typeof(JobDriver_Scarify), "Scarify"), (typeof(JobDriver_Scarify), "MakeNewToils"),
+            (typeof(PsychicRitualToil_Chronophagy), "AgePawn"), (typeof(PsychicRitualToil_Philophagy), "ApplyOutcome"),
+            (typeof(PsychicRitualToil_Psychophagy), "ApplyOutcome"), (typeof(DownedRefugeeQuestUtility), "GenerateRefugee"),
+            (typeof(GenStep_DownedRefugee), "ScatterAt"), (typeof(ThingSetMaker_RefugeePod), "Generate"),
+            (typeof(QuestPart_DamageUntilDowned), "Notify_QuestSignalReceived"),
+            (typeof(HealthUtility), "DamageUntilDowned"), (typeof(HealthUtility), "DamageLegsUntilIncapableOfMoving"),
         };
 
         private readonly bool active;
@@ -383,7 +389,10 @@ namespace OWTest
                 preview == null ? "none" : preview.width + " x " + preview.height);
             foreach ((Type type, string method) in Patched)
             {
-                HarmonyLib.Patches info = Harmony.GetPatchInfo(AccessTools.Method(type, method));
+                var target = type == typeof(ThingSetMaker_RefugeePod)
+                    ? AccessTools.DeclaredMethod(type, method, new[] { typeof(ThingSetMakerParams), typeof(List<Thing>) })
+                    : AccessTools.Method(type, method);
+                HarmonyLib.Patches info = Harmony.GetPatchInfo(target);
                 Check(info != null && info.Owners.Contains("githubcreaker.OldWounds"), "Old Wounds patches " + type.Name + "." + method);
             }
             // In English itself, whatever language the game is in.
@@ -807,6 +816,8 @@ namespace OWTest
 
             // Another mod's weapons, fired as the game fires them: last, as the game runs while their shots fly.
             ModWeaponChecks(map);
+
+            AttributionChecks(map, mara, zed);
 
             // The colony is saved, with what load must find again.
             SaveColony(map);
@@ -5640,8 +5651,8 @@ namespace OWTest
         }
 
         /// <summary>
-        /// Ideology. Blinding and scarification have no frame of their own yet (phase 2): what they record says so and
-        /// names no one. A biosculpter's regeneration cycle cures a scar, and its cause goes with it.
+        /// Ideology. Blinding and scarification can identify a performer. A biosculpter's regeneration
+        /// cycle cures a scar, and its cause goes with it.
         /// </summary>
         private void IdeologyChecks(Map map, string doctorName, Pawn doctor, Pawn zed)
         {
@@ -5650,9 +5661,10 @@ namespace OWTest
             JobDriver_Blind.Blind(kit, doctor);
             Hediff eye = kit.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && OldWounds.Capture.Eligible(h) && h.Part?.def == BodyPartDefOf.Eye);
             string tip = eye != null ? Tip(eye, kit) : "";
-            Check(Cause(eye) is WoundCause bc && bc.Evidence == Evidence.Unrecorded && bc.Attacker == null && bc.Doctor == null
-                && tip.Contains("Cause: not recorded (" + DamageDefOf.SurgicalCut.label + ")") && !tip.Contains(doctorName) && HasTimeSince(tip),
-                "an eye " + doctorName + " blinds says it wasn't recorded, with the damage and date, and names no one",
+            Check(Cause(eye) is WoundCause bc && bc.Evidence == Evidence.Contextual && bc.Context == WoundContext.Blinding
+                && bc.Performer == doctorName && bc.Attacker == null && bc.Doctor == null
+                && tip.Contains("Cause: ritual blinding by " + doctorName) && HasTimeSince(tip),
+                "the blinded eye names the ritual and " + doctorName + " as performer, with the date",
                 eye != null ? Describe(eye) + "\n" + tip : "no eye wound");
             Sample("an eye lost to a blinding", tip);
 
@@ -5660,8 +5672,10 @@ namespace OWTest
             JobDriver_Scarify.Scarify(kit, kit.RaceProps.body.corePart);
             Hediff scarification = kit.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && h.def == HediffDefOf.Scarification);
             tip = scarification != null ? Tip(scarification, kit) : "";
-            Check(Cause(scarification) is WoundCause sc && sc.Evidence == Evidence.Unrecorded && tip.Contains("Cause: not recorded") && HasTimeSince(tip),
-                "a scarification says it wasn't recorded, with the date", scarification != null ? Describe(scarification) + "\n" + tip : "no scarification");
+            Check(Cause(scarification) is WoundCause sc && sc.Evidence == Evidence.Contextual && sc.Context == WoundContext.Scarification
+                && sc.Performer == null && tip.Contains("Cause: ritual scarification\n") && HasTimeSince(tip),
+                "direct scarification names the ritual with its date and no invented performer", Describe(scarification) + "\n" + tip);
+            ScarificationJobCheck(map, doctor);
 
             Pawn lux = MakeColonist("Lux", map);
             Hediff_Injury scar = Scar(lux, zed, "Arm");
@@ -7649,7 +7663,8 @@ namespace OWTest
         {
             c.evidence, c.context, c.tick, c.absTick, c.hasLongitude, c.longitude.ToString("R"), c.age, c.place, c.tile, c.attacker, c.attackerNamed,
             c.attackerIs, c.attackerFaction, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.bodyWeaponHediff, c.bodyWeaponGroup, c.damageDef, c.damageLabel, c.operation, c.doctor, c.doctorNamed, c.doctorIs, c.failed,
-            c.terrainDef, c.terrainLabel, c.merges, c.sharedMerges == null ? "-" : string.Join(",", c.sharedMerges),
+            c.terrainDef, c.terrainLabel, c.contextDef, c.contextLabel, c.performer, c.performerNamed, c.performerIs,
+            c.merges, c.sharedMerges == null ? "-" : string.Join(",", c.sharedMerges),
         }) + (c.last != null ? "|last:" + Fields(c.last) : "");
 
         // Counting repeats, as the game's log folds a message the same as the one before it into that one.

@@ -115,10 +115,10 @@ Keep it with the condition, and show it better than a gray sentence.
 
 2. **Evidence before inference.** Every cause says how it is known:
    *observed* (from `DamageInfo` or a vanilla log sentence), *contextual*
-   (from a matched action such as an operation, and in phase 2 a ritual),
-   *pre-existing* (present when the pawn was generated, date unknown) or
-   *unrecorded*. Phase 2 adds *inferred* (a heuristic, such as disease part
-   loss). The display never presents an inference as fact.
+   (from a matched action such as an operation or ritual), *pre-existing*
+   (already present when generated or found, date unknown), *inferred*
+   (a disease that could have destroyed a part) or *unrecorded*. The display
+   never presents an inference as fact.
 
 3. **Never reveal what the game hides.** See section 4.6.
 
@@ -193,7 +193,8 @@ and a list view to read the result.
   hands, if it is that weapon; otherwise none. The damage's comes first, as a
   mod may change the attacker's weapon between the shot and the hit; tool or
   body part used; damage def.
-- A note: the operation, emergence or exposure (rituals are phase 2).
+- The action, including a ritual's performer when known. Disease and psychic
+  ritual records keep the def name and a fallback label for language changes.
 - For merged injuries: the first cause, the most recent one and a count.
 
 The `operation` field still holds the original bill label. For a bill the
@@ -374,9 +375,11 @@ over the surgical inspection that made it emerge.
 | Generated pawn | `PawnGenerator.IsBeingGenerated(pawn)`; also `AgeInjuryUtility`'s peg leg | pre-existing, date unknown |
 | Pawn loaded from a Character Editor preset | A mark on the pawn while the preset gives it its wounds again, which happens when the editor clones a pawn, imports one saved in another game or changes a pawn's race. The preset keeps each wound's kind, part and severity, none of Old Wounds' records, and gives them back with no damage. Damage dealt meanwhile, as by another mod, is recorded as any other, and so is a wound added in the editor one at a time. Patched only where Character Editor is loaded, on its method of that exact signature, `static void (Pawn, string)`; where it is but without it, as after an update that changed it, a warning says once that a preset's wounds will read "not recorded". | pre-existing, date unknown |
 | Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. A frame applies only to damage with no attacker and no weapon, neither a thing nor a hediff such as an implanted claw, as each giver deals, and to the parts it destroys, which carry that damage: a hit another mod deals there names its attacker, and a wound added with no damage isn't the exposure's. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
-| Rituals (phase 2) | `JobDriver_Blind.Blind` and `JobDriver_Scarify.Scarify`, which run inside a toil: the doer comes from the executing job driver. If the job can't be matched, the performer is unknown. | contextual |
-| Found wounded (phase 2) | Only the named refugee, pod and quest callers (`DownedRefugeeQuestUtility`, `GenStep_DownedRefugee`, `ThingSetMaker_RefugeePod`, `QuestPart_DamageUntilDowned`...), never generic `DamageUntilDowned` | contextual |
-| Disease part loss (phase 2) | A `MissingBodyPart` added with no `DamageInfo` and no other frame, on a part that holds a hediff whose current stage has `destroyPart` | inferred |
+| Ritual blinding and scarification | `JobDriver_Blind.Blind` identifies the performer of an anonymous surgical cut to an eye. `JobDriver_Scarify.Scarify` applies only to a scarification added without damage to the specified part. Its performer comes from the executing scarification toil if its target matches. Hidden or unknown performers are omitted. | contextual |
+| Psychic rituals | `AgePawn` for chronophagy and `ApplyOutcome` for philophagy and psychophagy identify anonymous psychic damage to the target's brain. | contextual |
+| Found wounded | `DownedRefugeeQuestUtility`, `GenStep_DownedRefugee` and `ThingSetMaker_RefugeePod` prepare a refugee. Only the anonymous, targeted damage from their downing or leg injury helpers counts. The time and place of injury are unknown. | pre-existing |
+| Quest injuries | A matching signal to `QuestPart_DamageUntilDowned` identifies its targets for the downing helper. A non-player pawn off the map with no known place or tile gets "found wounded during a quest" without a date. Other targets get "injured during a quest" with the recorded time. | pre-existing or contextual |
+| Disease part loss | Before `AddDirect` removes conditions on a missing part, check for one visible condition on that part whose current stage has `destroyPart`. Only infer a cause with no damage, last injury or matching action. Show the uncertainty explicitly. | inferred |
 | Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. Only damage that names no one, neither an attacker nor a weapon, and a wound added with no damage, are the emergence's: damage naming either isn't, nor the operation's around it unless it names that doctor. Nothing of the implant or its source (section 4.6) | contextual |
 | Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it that is a source of consciousness, as the game picks the brain (`BodyPartTagDefOf.ConsciousnessSource`, whatever a race calls the part): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's, and so does any other part another mod removes during the check | contextual; the attacker observed |
 | Porcupine defense (Odyssey) | A frame on `CompPorcupine.PostPostApplyDamage`, which puts a quill in the torso of the flesh pawn the damage came from, with no `DamageInfo` and no sentence, unless that was a ranged weapon. The pawn may not have been near it: damage with no weapon counts, as from a fire they started, and a blunt hit that stuns is a second hit, so a second quill. The frame opens only where the game adds the quill, by the game's own test, and applies only to that quill: the `PorcupineQuill` def on that pawn's core part with no `DamageInfo`. One another mod adds there with damage of its own is that damage's; one elsewhere, on a ranged hit, or of a def of its own, even with the quill's class, is not recorded. "injured by a porcupine's defensive quills", the animal's kind kept as a def with its label, or "an unseen animal's" when the player couldn't see it (4.6, item 3). A quill from a bite or scratch is the porcupine's, observed | contextual |
@@ -448,8 +451,11 @@ tests until the list is reviewed.
    Harmony runs postfixes when a prefix skips the original, so the
    postfix takes `__runOriginal`. A mod that removes text in a postfix of
    its own is not detected.
-   Pre-existing and unrecorded causes say so: "unknown, from before Mara was
-   first seen" (the pawn's name as it is now), "not recorded". A brain lost as
+   A wound from pawn generation reads "unknown, from before Mara was first
+   seen" using the pawn's current name. Rescue and quest arrivals can read
+   "found wounded" or "found wounded during a quest". None has an injury
+   date. A probable disease reads "probably caused by carcinoma". Other
+   unknown causes say "not recorded", with the damage type if known. A brain lost as
    its owner was downed says what downed them on a line of its own: "Downed
    by: Vex (pirate gunner, Red Fang Band), with revolver (good)". The lines
    put names and labels in as they are, where the game's formatting would
@@ -865,9 +871,10 @@ vanilla's fields at draw time:
 1. **First release:** capture on `AddDirect` with merges, storage on the
    hediff, the hidden-information rules, the tooltip and the fallback for
    existing saves. Contexts: damage with an instigator, operations with
-   outcomes, generated pawns and exposure.
-2. **More attribution:** rituals, refugees and quests, disease inference,
-   Anomaly entities. Duplicated pawns are built (4.3).
+   outcomes, generated pawns, exposure, refugee and quest injuries, disease
+   inference, Ideology rituals and three Anomaly psychic rituals.
+2. **More attribution.** Other Anomaly entities remain candidates.
+   Duplicated pawns are built (4.3).
 3. **Extras:** settings (the time line's are built: section 4.5),
    translations, coexistence with "Who shot my leg off?" (built: 4.8).
 
@@ -886,10 +893,11 @@ emergence, during an inspection and not; a deathless raider's brain; and
 merges into a wound from before the mod. Then 2, with a healer mech serum, a
 biosculpter's regeneration cycle and the scarless gene; cold and heat, from the
 race's own givers; the other metalhorror cases; and each expansion's sources
-below, vacuum in a space map in orbit among them. Blinding and scarification
-are tested as they are until rituals get a frame (phase 2): "not recorded",
-naming no one. A gene that prevents scars has nothing to test, as no scar
-forms.
+below, vacuum in a space map in orbit among them. The main scenario also
+checks ritual performers, refugees and crashed pods, quest injuries before
+arrival and on the map, a kidney lost to carcinoma, surgery or a shot, and
+the three psychic rituals. A gene that prevents scars has nothing to test,
+as no scar forms.
 
 In every configuration:
 

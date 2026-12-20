@@ -55,8 +55,9 @@ A `WoundCause` is read only. Its `Evidence` says how the cause is known, and whi
 | `Evidence` | Meaning | Values |
 | --- | --- | --- |
 | `Observed` | From the damage: who dealt it, and with what. Damage that names no one, which a mod deals the pawn while the game applies a hit to them that names its attacker, as extra damage from a damage worker, is that hit's. | `Tick`, `Place`, `Attacker`, `AttackerNamed`, `Unseen`, `WeaponDef` |
-| `Contextual` | From what the pawn was going through: `Context` says what. | `Tick`, `Place`, `Context`; for an operation, `Operation`, `Doctor`, `DoctorNamed` and `Failed`; for a brain destroyed as a pawn was downed, who downed them, as for `Observed`; for a porcupine's defensive quill, the porcupine's race in `WeaponDef` |
-| `PreExisting` | The pawn had it when the game made them, or when another mod gave it back from a copy that holds no record, as Character Editor's presets do. | none: when and where are unknown |
+| `Contextual` | An action matched the wound. | `Tick`, `Place` and `Context`. Operations add `Operation`, `Doctor`, `DoctorNamed` and `Failed`. Rituals can add `Performer` or `ContextDef`. A brain destroyed during downing can have the same attacker fields as `Observed`. Defensive quills can have the porcupine's race in `WeaponDef`. |
+| `PreExisting` | Present when the pawn was generated, restored from a preset or found wounded. | `Context` can be `FoundWounded` or `Quest`. The time and place are unknown. |
+| `Inferred` | A visible condition could have destroyed the part. Keep the uncertainty when displaying it. | `Tick`, `Place`, `Context` set to `Disease`, `ContextDef` |
 | `Unrecorded` | Added with nothing that says why. | `Tick`, `Place` |
 | `Hidden` | The condition was hidden from the player when it was added. | none |
 | `BeforeMod` | A wound from before Old Wounds was added, with injuries merged into it since. | `Merges`, `Last` |
@@ -68,7 +69,8 @@ The properties:
 - `Attacker`: a pawn's name, as "Vex"; the number the game gives a colony's animals and mechs, as "Warg 3"; or, for one with neither, what it was, as "warg", with no article. A name or a number is as it was then. What it was is in the game's language now, from the def it was saved with; where that def is gone, as after a mod is removed, or another mod had worded the label, it is as it read then. Null where no attacker is known. `AttackerNamed` is true only for a pawn's name. In a game saved with a development build from before 0.1.0, what an attacker was can still have its article, "a warg", in the language of the time.
 - `Unseen`: the player couldn't see the attacker when it struck. Old Wounds then keeps nothing about it, not even the weapon: `Attacker` and `WeaponDef` are null.
 - `WeaponDef`: the weapon's `defName`. The def may no longer be loaded, as after a mod is removed.
-- `Context`: an operation, cold, heat, burning ground, vacuum, a metalhorror's emergence (Anomaly), a brain destroyed as the pawn was downed, or a porcupine's defense (Odyssey); `None` otherwise.
+- `Context` identifies the action or circumstances, including an operation, exposure, emergence, downing, defensive quills, blinding, scarification, psychic ritual, rescue, quest or probable disease. Its default is `None`.
+- `ContextDef` gives the def name of a psychic ritual or a suspected disease when known. `Performer` gives the name, number or kind of the pawn who performed a blinding or scarification. It is null if unknown or hidden.
 - `Operation`, `Doctor`, `DoctorNamed`, `Failed`: the operation, who did it and whether it failed. `Operation` returns the bill's label in the current language when the saved recipe and body part still match. Custom bills, missing defs and older saves keep the original label. `Doctor` is as `Attacker`: "Mara", "Paramedic 1" or "paramedic", or null where there was none or it isn't known, so check it for null first. `DoctorNamed` says whether it is a pawn's name, and is false where `Doctor` is null. For an emergence, `Operation` is the one it happened during, and there is no doctor.
 - `Merges` and `Last`: later injuries the game merged into this wound, as burns on one part merge, and the cause of the latest. The wound's own cause stays the first. Check `Last` for null.
 

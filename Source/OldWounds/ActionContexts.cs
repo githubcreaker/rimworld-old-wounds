@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using RimWorld;
 using Verse;
 
@@ -25,6 +26,9 @@ namespace OldWounds
             public bool failed;
             /// <summary>What the context comes from, where it names a thing: the animal whose quills they are.</summary>
             public Thing source;
+            public BodyPartRecord part;
+            public PsychicRitualDef ritual;
+            public List<Pawn> questTargets;
             /// <summary>
             /// A hit being applied to the patient, with no context of its own: the damage it deals names who or what dealt
             /// it, which damage that names no one, dealt inside it, takes (<see cref="TryFind"/>).
@@ -47,6 +51,34 @@ namespace OldWounds
         /// </summary>
         internal static int PushHit(Pawn patient, DamageInfo dinfo) =>
             Capture.NamesAttacker(dinfo) ? Push(new Frame { patient = patient, hit = true, damage = dinfo }) : 0;
+
+        internal static int PushRitual(WoundContext context, Pawn patient, BodyPartRecord part, Pawn performer = null, PsychicRitualDef ritual = null) =>
+            Push(new Frame { context = context, patient = patient, part = part, source = performer, ritual = ritual });
+
+        // A refugee generator doesn't know its pawn yet. This outer frame has no patient and cannot claim wounds.
+        // Only the two injury helpers below it can enter a frame for a particular pawn.
+        internal static int BeginRescue() => Push(new Frame { context = WoundContext.FoundWounded });
+
+        internal static int BeginQuest(List<Pawn> targets) => Push(new Frame { context = WoundContext.Quest, questTargets = targets });
+
+        internal static int PushInjuries(Pawn pawn)
+        {
+            if (depth == 0 || pawn == null)
+            {
+                return 0;
+            }
+            Frame caller = stack[depth - 1];
+            if (caller.patient != null)
+            {
+                return 0;
+            }
+            if (caller.context == WoundContext.FoundWounded && !pawn.Spawned)
+            {
+                return Push(WoundContext.FoundWounded, pawn);
+            }
+            return caller.context == WoundContext.Quest && caller.questTargets?.Contains(pawn) == true
+                ? Push(WoundContext.Quest, pawn) : 0;
+        }
 
         private static int Push(Frame frame)
         {
@@ -124,7 +156,8 @@ namespace OldWounds
                         dinfo = Within(stack[i].damage, dinfo.Value);
                     }
                 }
-                else if (!found && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
+                else if (!found && MatchesAction(in stack[i], hediff, dinfo)
+                    && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
                     && (stack[i].context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo))
                     && (!IsExposure(stack[i].context) || IsAnonymous(dinfo))
                     && (!IsProcedure(stack[i].context) || IsProcedureDamage(dinfo, stack[i].context, stack[i].doctor)))
@@ -134,6 +167,26 @@ namespace OldWounds
                 }
             }
             return found;
+        }
+
+        private static bool MatchesAction(in Frame frame, Hediff hediff, DamageInfo? dinfo)
+        {
+            switch (frame.context)
+            {
+                case WoundContext.Blinding:
+                    return IsAnonymous(dinfo) && dinfo.Value.Def == DamageDefOf.SurgicalCut
+                        && hediff?.Part?.def == BodyPartDefOf.Eye && dinfo.Value.HitPart == hediff.Part;
+                case WoundContext.Scarification:
+                    return !dinfo.HasValue && hediff?.def == HediffDefOf.Scarification && hediff.Part == frame.part;
+                case WoundContext.PsychicRitual:
+                    return IsAnonymous(dinfo) && dinfo.Value.Def == DamageDefOf.Psychic && frame.part != null
+                        && hediff?.Part == frame.part && dinfo.Value.HitPart == frame.part;
+                case WoundContext.FoundWounded:
+                case WoundContext.Quest:
+                    return IsAnonymous(dinfo) && !dinfo.Value.AllowDamagePropagation && dinfo.Value.HitPart != null;
+                default:
+                    return true;
+            }
         }
 
         /// <summary>

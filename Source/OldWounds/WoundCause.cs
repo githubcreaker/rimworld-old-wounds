@@ -10,7 +10,7 @@ namespace OldWounds
         Observed,
         /// <summary>From an action the wound happened during, such as an operation or exposure to cold.</summary>
         Contextual,
-        /// <summary>The pawn already had it when the game made them: where and when it happened is unknown.</summary>
+        /// <summary>The pawn already had it when made or found. Where and when it happened is unknown.</summary>
         PreExisting,
         /// <summary>The wound was added with nothing that says why.</summary>
         Unrecorded,
@@ -24,6 +24,8 @@ namespace OldWounds
         /// game's own fields, as for a wound with no cause. Only later injuries merged into it are recorded.
         /// </summary>
         BeforeMod,
+        /// <summary>A visible condition could destroy this part at the time it was lost. The cause is uncertain.</summary>
+        Inferred,
     }
 
     /// <summary>The action a wound happened during, where it wasn't plain damage.</summary>
@@ -48,6 +50,12 @@ namespace OldWounds
         /// hidden from the player then: <see cref="unseen"/>, with no race.
         /// </summary>
         PorcupineDefense,
+        Blinding,
+        Scarification,
+        FoundWounded,
+        Quest,
+        Disease,
+        PsychicRitual,
     }
 
     /// <summary>
@@ -62,6 +70,11 @@ namespace OldWounds
 
         internal Evidence evidence = Evidence.Unrecorded;
         internal WoundContext context = WoundContext.None;
+        internal string contextDef;
+        internal string contextLabel;
+        internal string performer;
+        internal bool performerNamed;
+        internal SavedLabel performerIs;
 
         // When: the game tick, the absolute tick and the longitude of the place, for the date there, and the pawn's
         // biological age. tick is -1 where unknown.
@@ -146,6 +159,12 @@ namespace OldWounds
 
         public WoundContext Context => context;
 
+        /// <summary>The disease or psychic ritual's <c>defName</c>, where known.</summary>
+        public string ContextDef => contextDef;
+
+        /// <summary>Who performed a blinding or scarification, if known and visible.</summary>
+        public string Performer => performer ?? performerIs?.Now;
+
         /// <summary>The game tick the wound happened at, or -1 where that isn't known.</summary>
         public int Tick => tick;
 
@@ -218,7 +237,8 @@ namespace OldWounds
             && bodyWeaponHediff == other.bodyWeaponHediff && bodyWeaponGroup == other.bodyWeaponGroup
             && operation == other.operation && doctor == other.doctor && doctorNamed == other.doctorNamed
             && SavedLabel.Same(doctorIs, other.doctorIs) && failed == other.failed
-            && terrainDef == other.terrainDef;
+            && terrainDef == other.terrainDef && contextDef == other.contextDef
+            && performer == other.performer && performerNamed == other.performerNamed && SavedLabel.Same(performerIs, other.performerIs);
 
         /// <summary>The events this cause recorded: its own, if it knows it, and its merges.</summary>
         internal int RecordedEvents => (OwnRecorded ? 1 : 0) + merges;
@@ -347,6 +367,11 @@ namespace OldWounds
             // every save since the first relies on that. Changing it needs a new version.
             Scribe_Values.Look(ref evidence, "evidence");
             Scribe_Values.Look(ref context, "context");
+            Scribe_Values.Look(ref contextDef, "contextDef");
+            Scribe_Values.Look(ref contextLabel, "contextLabel");
+            Scribe_Values.Look(ref performer, "performer");
+            Scribe_Values.Look(ref performerNamed, "performerNamed");
+            SavedLabel.Look(ref performerIs, "performerIs");
             Scribe_Values.Look(ref tick, "tick", -1);
             Scribe_Values.Look(ref absTick, "absTick", -1);
             Scribe_Values.Look(ref hasLongitude, "hasLongitude");

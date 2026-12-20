@@ -92,8 +92,28 @@ namespace OldWounds
             return hidden;
         }
 
+        // MissingPart.PostAdd removes the condition. Take only an unambiguous, visible candidate on this
+        // exact part before then. A current stage can explain a loss but cannot prove what removed the part.
+        internal static HediffDef PossibleDisease(HediffSet set, BodyPartRecord part)
+        {
+            HediffDef candidate = null;
+            foreach (Hediff h in set.hediffs)
+            {
+                if (h.Part != part || h.CurStage?.destroyPart != true || !h.Visible)
+                {
+                    continue;
+                }
+                if (candidate != null)
+                {
+                    return null;
+                }
+                candidate = h.def;
+            }
+            return candidate;
+        }
+
         /// <summary>After <see cref="HediffSet.AddDirect"/>: records the cause of the hediff it added.</summary>
-        internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo)
+        internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo, HediffDef disease = null)
         {
             if (hediff == null || !Eligible(hediff))
             {
@@ -253,7 +273,7 @@ namespace OldWounds
                 }
                 return;
             }
-            WoundCause cause = Record(pawn, hediff, dinfo, report: true);
+            WoundCause cause = Record(pawn, hediff, dinfo, report: true, disease: disease);
             cause.eventId = hediff.loadID;
             WoundCauses.Set(hediff, cause);
         }
@@ -302,7 +322,7 @@ namespace OldWounds
         private static bool Rebuilding(Pawn pawn) => rebuilding != null && rebuilding.Count > 0 && rebuilding.Contains(pawn);
 
         /// <summary>The cause of a wound being added now.</summary>
-        internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report)
+        internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report, HediffDef disease = null)
         {
             WoundCause cause = new WoundCause();
             // Made with the pawn, or added again to it, with no damage, from a copy that holds no record: an old wound,
@@ -312,7 +332,21 @@ namespace OldWounds
                 cause.evidence = Evidence.PreExisting;
                 return cause;
             }
+            bool inAction = ActionContexts.TryFind(pawn, hediff, ref dinfo, out ActionContexts.Frame frame);
+            if (inAction && frame.context == WoundContext.FoundWounded)
+            {
+                cause.evidence = Evidence.PreExisting;
+                cause.context = WoundContext.FoundWounded;
+                return cause;
+            }
             StampTimeAndPlace(cause, pawn);
+            // A quest can prepare a guest before arrival or hurt a pawn already in play. With no
+            // location for a guest yet to arrive, the quest setup time isn't a reliable injury date.
+            if (inAction && frame.context == WoundContext.Quest && !pawn.Spawned && pawn.Faction != Faction.OfPlayer
+                && cause.place == null && cause.tile == null)
+            {
+                return new WoundCause { evidence = Evidence.PreExisting, context = WoundContext.Quest };
+            }
             if (dinfo.HasValue)
             {
                 cause.damageDef = dinfo.Value.Def?.defName;
@@ -320,12 +354,25 @@ namespace OldWounds
             }
             // The innermost action under way on this pawn wins over the damage it dealt, which names no attacker. Damage
             // that names no one, dealt inside a hit on the pawn that names its attacker, comes back as that hit's.
-            if (ActionContexts.TryFind(pawn, hediff, ref dinfo, out ActionContexts.Frame frame))
+            if (inAction)
             {
                 cause.evidence = Evidence.Contextual;
                 cause.context = frame.context;
                 switch (frame.context)
                 {
+                    case WoundContext.Blinding:
+                    case WoundContext.Scarification:
+                        if (frame.source is Pawn performer && !performer.IsHiddenFromPlayer())
+                        {
+                            cause.sourceId = performer.thingIDNumber;
+                            cause.performer = Who(performer, out cause.performerNamed);
+                            cause.performerIs = SavedLabel.Of(performer);
+                        }
+                        break;
+                    case WoundContext.PsychicRitual:
+                        cause.contextDef = frame.ritual?.defName;
+                        cause.contextLabel = frame.ritual?.label;
+                        break;
                     case WoundContext.Operation:
                         cause.sourceId = frame.doctor?.thingIDNumber ?? -1;
                         cause.operation = frame.operation;
@@ -375,6 +422,14 @@ namespace OldWounds
             if (dinfo.HasValue && Attribute(cause, dinfo.Value))
             {
                 cause.evidence = Evidence.Observed;
+                return cause;
+            }
+            if (!dinfo.HasValue && disease != null && hediff is Hediff_MissingPart lost && lost.lastInjury == null)
+            {
+                cause.evidence = Evidence.Inferred;
+                cause.context = WoundContext.Disease;
+                cause.contextDef = disease.defName;
+                cause.contextLabel = disease.label;
                 return cause;
             }
             cause.evidence = Evidence.Unrecorded;

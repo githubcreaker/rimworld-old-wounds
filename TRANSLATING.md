@@ -34,8 +34,8 @@ The colors for names and times are put on after all of that, so leave them out o
 | Placeholder | What it holds | What it can be asked |
 | --- | --- | --- |
 | `{PAWN}` | The wounded pawn: a name, or what it is, "muffalo". | Everything the game's texts can ask of a pawn: `{PAWN_definite}`, `{PAWN_gender ? … : …}`, `{PAWN_humanlike ? … : …}`, `{PAWN_kind}` and so on. |
-| `{NAME}`, `{DOCTOR}`, `{ANIMAL}` | A name, "Mara"; a name with a number, "Warg 3"; or what it was, "warg", with no article. The pawn may be long gone. `{ANIMAL}` is always what it was. | `_definite`, `_indefinite`, `_gender`, `_pronoun`, `_possessive` and `_objective`, which go by the one named, and for what it was by the word. |
-| `{KIND}`, `{FACTION}`, `{WEAPON}` in `OldWounds.WeaponQuality`, `{QUALITY}`, `{TERRAIN}`, `{DAMAGE}`, `{PART}` | One word or name, as the game has it, with no article. | What the game's texts can ask of a word: the six above, by the word's gender, and `_plural`. |
+| `{NAME}`, `{DOCTOR}`, `{PERFORMER}`, `{ANIMAL}` | A name, "Mara"; a name with a number, "Warg 3"; or what it was, "warg", with no article. The pawn may be long gone. `{ANIMAL}` is always what it was. | `_definite`, `_indefinite`, `_gender`, `_pronoun`, `_possessive` and `_objective`, which go by the one named, and for what it was by the word. |
+| `{KIND}`, `{FACTION}`, `{WEAPON}` in `OldWounds.WeaponQuality`, `{QUALITY}`, `{TERRAIN}`, `{DAMAGE}`, `{PART}`, `{DISEASE}`, `{RITUAL}` | One word or name, as the game has it, with no article. | What the game's texts can ask of a word: the six above, by the word's gender, and `_plural`. |
 | `{CAUSE}`, `{ATTACKER}`, `{DETAILS}`, `{WEAPON}` in `OldWounds.AttackerWithWeapon` | Mostly a whole phrase made from the other texts, with its own articles, commas and brackets: "Vex (pirate gunner, Red Fang Band), with revolver (good)". | Nothing that depends on one word: change the text that makes the phrase instead. `{WEAPON}` can still go through `{lookup: …}` where the language's lookup finds a word with more after it, as Russian's does. |
 | `{OPERATION}` | The operation as the bill named it, often with a part in brackets: "remove part (left arm)". | As a whole phrase. |
 | `{DATE}`, `{SINCE}`, `{PERIOD}`, `{EXAMPLE}`, `{AGE}`, `{PLACE}`, `{MOD}` | A date, a time, an age or a name, ready to show. | As a whole phrase. |
@@ -45,7 +45,9 @@ Which text makes which phrase is in the comments: `{ATTACKER}`, for one, is `Old
 
 ## What changes with the language
 
-The settings and wound tooltips follow the game's language. Old Wounds looks up labels such as weapons and pawn kinds again when you change languages. RimWorld supplies the dates, units of time and its own cause lines.
+The settings and wound tooltips follow the game's language. Old Wounds looks up labels for weapons, pawn kinds, diseases and psychic rituals again when you change languages. RimWorld supplies the dates, units of time and its own cause lines.
+
+Keep the uncertainty in `OldWounds.ProbableDisease`. The disease could have destroyed the part, but Old Wounds cannot confirm that it did. In `OldWounds.FoundWounded` and `OldWounds.QuestWounded`, the injury happened at an unknown time before the pawn was found.
 
 A save keeps names and places as recorded. A battle log sentence, a tool label or a label from a missing mod may still be in the language used at the time. For operations, Old Wounds uses the current language when it can reconstruct the original bill from the recipe and body part. Older saves and custom bills keep the original wording when that information is unavailable.
 

@@ -15,7 +15,9 @@
 [Mm]egaspiders?
 [Mm]etalhorrors?
 [Nn]ulled
+[Pp]hilophagy
 [Pp]sycast(s|er|ers)?
+[Pp]sychophagy
 [Pp]syfocus
 [Pp]sylinks?
 [Pp]reset('s)?

@@ -602,6 +602,14 @@ namespace OldWounds
             // only with the tooltip (Kept).
             if (cause.evidence == Evidence.PreExisting)
             {
+                if (cause.context == WoundContext.FoundWounded)
+                {
+                    return "OldWounds.FoundWounded".Translate().RawText;
+                }
+                if (cause.context == WoundContext.Quest)
+                {
+                    return "OldWounds.QuestWounded".Translate().RawText;
+                }
                 return Fill("OldWounds.PreExisting", Patient(hediff?.pawn).Named("PAWN"));
             }
             if (cause.evidence == Evidence.Contextual && cause.context == WoundContext.Downed)
@@ -625,6 +633,11 @@ namespace OldWounds
             {
                 case Evidence.Contextual:
                     text = ContextText(cause);
+                    break;
+                case Evidence.Inferred:
+                    string disease = Label<HediffDef>(cause.contextDef, cause.contextLabel);
+                    text = disease.NullOrEmpty() ? "OldWounds.Unrecorded".Translate().RawText
+                        : Fill("OldWounds.ProbableDisease", disease.Named("DISEASE"));
                     break;
                 case Evidence.BeforeMod:
                     text = "OldWounds.Unrecorded".Translate().RawText;
@@ -669,6 +682,19 @@ namespace OldWounds
         {
             switch (cause.context)
             {
+                case WoundContext.Quest:
+                    return "OldWounds.Quest".Translate().RawText;
+                case WoundContext.Blinding:
+                case WoundContext.Scarification:
+                    Noun performer = Who(cause.performer, cause.performerNamed, cause.performerIs);
+                    bool blind = cause.context == WoundContext.Blinding;
+                    return performer == null
+                        ? (blind ? "OldWounds.Blinding" : "OldWounds.Scarification").Translate().RawText
+                        : Fill(blind ? "OldWounds.BlindingBy" : "OldWounds.ScarificationBy", performer.Named("PERFORMER"));
+                case WoundContext.PsychicRitual:
+                    string ritual = Label<PsychicRitualDef>(cause.contextDef, cause.contextLabel);
+                    return ritual.NullOrEmpty() ? "OldWounds.PsychicRitual".Translate().RawText
+                        : Fill("OldWounds.PsychicRitualNamed", ritual.Named("RITUAL"));
                 case WoundContext.Operation:
                     string operation = cause.Operation ?? "?";
                     Noun doctor = Who(cause.doctor, cause.doctorNamed, cause.doctorIs);
