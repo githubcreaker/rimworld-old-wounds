@@ -56,7 +56,7 @@ It works alongside Tixiv's [Who shot my leg off?](https://steamcommunity.com/sha
 
 ## Translating
 
-One English file covers wound tooltips, the settings page and its title. Translations can use the game's own grammar. [TRANSLATING.md](TRANSLATING.md) says which file to copy, what each placeholder holds, how to check the result and how to send it in.
+One English file covers wound tooltips, the settings page and its title. Translators can use the game's grammar and choose the wording and punctuation of the mod's cause line. After a language change, new operation records show the translated procedure and body part when available. Older saves and custom bills keep their original wording. [TRANSLATING.md](TRANSLATING.md) says which file to copy, what each placeholder holds, how to check the result and how to send it in.
 
 ## For mod authors
 

@@ -182,7 +182,7 @@ namespace OldWounds
 
         /// <summary>
         /// An operation: from the start of the bill's completion to its end, wounds the patient gets are the
-        /// operation's. The bill is deleted at the end, so its label is taken now.
+        /// operation's. Record the bill before the operation changes the patient and deletes the bill.
         /// </summary>
         [HarmonyPatch(typeof(Bill_Medical), nameof(Bill_Medical.Notify_IterationCompleted))]
         private static class Bill_Medical_Notify_IterationCompleted
@@ -195,7 +195,7 @@ namespace OldWounds
                     Pawn patient = __instance.GiverPawn;
                     if (patient != null)
                     {
-                        __state = ActionContexts.Push(WoundContext.Operation, patient, billDoer, __instance.Label);
+                        __state = ActionContexts.Push(WoundContext.Operation, patient, billDoer, SavedOperation.Of(__instance));
                     }
                 }
                 catch (Exception e)

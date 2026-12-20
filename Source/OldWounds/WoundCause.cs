@@ -113,7 +113,7 @@ namespace OldWounds
         // happened during. The doctor's fields are as the attacker's: a name, "Mara", or a number, "Paramedic 1", or null;
         // whether it is a name; and what they were, "paramedic". `doctorNamed` is true when not saved: before it was, every
         // doctor was taken for a name.
-        internal string operation;
+        internal SavedOperation operation;
         internal string doctor;
         internal bool doctorNamed = true;
         internal SavedLabel doctorIs;
@@ -159,7 +159,8 @@ namespace OldWounds
 
         public string WeaponDef => weaponDef;
 
-        public string Operation => operation;
+        /// <summary>The operation in the current language when possible, otherwise the bill's original wording.</summary>
+        public string Operation => operation?.Now;
 
         /// <summary>The doctor's name or number, or what they were where they had neither; null for none.</summary>
         public string Doctor => doctor ?? doctorIs?.Now;
@@ -373,7 +374,7 @@ namespace OldWounds
             Scribe_Values.Look(ref bodyWeaponGroup, "bodyWeaponGroup");
             Scribe_Values.Look(ref damageDef, "damageDef");
             Scribe_Values.Look(ref damageLabel, "damageLabel");
-            Scribe_Values.Look(ref operation, "operation");
+            SavedOperation.Look(ref operation);
             Scribe_Values.Look(ref doctor, "doctor");
             Scribe_Values.Look(ref doctorNamed, "doctorNamed", true);
             SavedLabel.Look(ref doctorIs, "doctorIs");

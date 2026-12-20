@@ -21,7 +21,7 @@ namespace OldWounds
             public WoundContext context;
             public Pawn patient;
             public Pawn doctor;
-            public string operation;
+            public SavedOperation operation;
             public bool failed;
             /// <summary>What the context comes from, where it names a thing: the animal whose quills they are.</summary>
             public Thing source;
@@ -38,7 +38,7 @@ namespace OldWounds
         [ThreadStatic] private static int depth;
 
         /// <summary>Pushes a frame and returns its token, which the finalizer gives back to <see cref="PopTo"/>.</summary>
-        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, string operation = null, Thing source = null) =>
+        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, SavedOperation operation = null, Thing source = null) =>
             Push(new Frame { context = context, patient = patient, doctor = doctor, operation = operation, source = source });
 
         /// <summary>
@@ -166,8 +166,8 @@ namespace OldWounds
         private static bool IsBrainLost(Hediff hediff) =>
             hediff is Hediff_MissingPart && hediff.Part?.def.tags?.Contains(BodyPartTagDefOf.ConsciousnessSource) == true;
 
-        /// <summary>The label of the innermost operation under way on this patient, or null for none.</summary>
-        internal static string Operation(Pawn patient)
+        /// <summary>The innermost operation under way on this patient, or null for none.</summary>
+        internal static SavedOperation Operation(Pawn patient)
         {
             for (int i = depth - 1; i >= 0; i--)
             {

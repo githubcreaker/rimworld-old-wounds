@@ -166,6 +166,14 @@ namespace OldWounds
         private static string Strip(string text) => text?.StripTags().Trim();
 
         /// <summary>
+        /// Only our own line. A language without a translation for it keeps the game's label. The sentence or
+        /// description already has its final wording and colors, so insert it without processing it a second time.
+        /// </summary>
+        internal static string CauseLine(string text) => "OldWounds.CauseLine".CanTranslate()
+            ? PutIn("OldWounds.CauseLine".Translate().RawText, new[] { text.Named("CAUSE") })
+            : "Cause".Translate().RawText + ": " + text;
+
+        /// <summary>
         /// The lines. <paramref name="gameSaysSince"/>: the game's cause line says how long ago, as another mod has it, so
         /// the wound's own time line gives no time since, and a wound from before the mod no time on record.
         /// </summary>
@@ -182,7 +190,7 @@ namespace OldWounds
             {
                 string text = !concealed && !string.IsNullOrWhiteSpace(sentence) ? Sentence(sentence)
                     : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
-                lines.Add("Cause".Translate().RawText + ": " + text);
+                lines.Add(CauseLine(text));
             }
             // A part lost as the pawn was downed: what downed them.
             if (recorded && cause.evidence == Evidence.Contextual && cause.context == WoundContext.Downed && Attacked(cause))
@@ -662,7 +670,7 @@ namespace OldWounds
             switch (cause.context)
             {
                 case WoundContext.Operation:
-                    string operation = cause.operation ?? "?";
+                    string operation = cause.Operation ?? "?";
                     Noun doctor = Who(cause.doctor, cause.doctorNamed, cause.doctorIs);
                     if (doctor == null)
                     {
@@ -679,9 +687,10 @@ namespace OldWounds
                 case WoundContext.Vacuum:
                     return "OldWounds.Vacuum".Translate().RawText;
                 case WoundContext.Emergence:
-                    return cause.operation.NullOrEmpty()
+                    string during = cause.Operation;
+                    return during.NullOrEmpty()
                         ? "OldWounds.Emerged".Translate().RawText
-                        : Fill("OldWounds.EmergedDuring", cause.operation.Named("OPERATION"));
+                        : Fill("OldWounds.EmergedDuring", during.Named("OPERATION"));
                 case WoundContext.PorcupineDefense:
                     if (cause.unseen)
                     {

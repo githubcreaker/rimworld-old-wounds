@@ -69,7 +69,7 @@ The properties:
 - `Unseen`: the player couldn't see the attacker when it struck. Old Wounds then keeps nothing about it, not even the weapon: `Attacker` and `WeaponDef` are null.
 - `WeaponDef`: the weapon's `defName`. The def may no longer be loaded, as after a mod is removed.
 - `Context`: an operation, cold, heat, burning ground, vacuum, a metalhorror's emergence (Anomaly), a brain destroyed as the pawn was downed, or a porcupine's defense (Odyssey); `None` otherwise.
-- `Operation`, `Doctor`, `DoctorNamed`, `Failed`: an operation as its bill named it, who did it, and whether it failed. `Doctor` is as `Attacker`: "Mara", "Paramedic 1" or "paramedic", or null where there was none or it isn't known, so check it for null first. `DoctorNamed` says whether it is a pawn's name, and is false where `Doctor` is null. For an emergence, `Operation` is the one it happened during, and there is no doctor.
+- `Operation`, `Doctor`, `DoctorNamed`, `Failed`: the operation, who did it and whether it failed. `Operation` returns the bill's label in the current language when the saved recipe and body part still match. Custom bills, missing defs and older saves keep the original label. `Doctor` is as `Attacker`: "Mara", "Paramedic 1" or "paramedic", or null where there was none or it isn't known, so check it for null first. `DoctorNamed` says whether it is a pawn's name, and is false where `Doctor` is null. For an emergence, `Operation` is the one it happened during, and there is no doctor.
 - `Merges` and `Last`: later injuries the game merged into this wound, as burns on one part merge, and the cause of the latest. The wound's own cause stays the first. Check `Last` for null.
 
 Keep to what the player could see:

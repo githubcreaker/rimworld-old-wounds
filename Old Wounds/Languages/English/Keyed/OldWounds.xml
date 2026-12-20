@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <LanguageData>
 
-	<!-- What caused a wound, after the game's own "Cause: " in the wound's tooltip on the health tab.
+	<!-- What caused a wound, in the wound's tooltip on the health tab.
 	     What follows a colon is not capitalized.
 
 	     For translators: TRANSLATING.md in the mod's repository on GitHub says how to make, check and send in a
@@ -21,6 +21,10 @@
 	       options, whatever it holds: a colon in {CAUSE} doesn't end an option. Colors are put on last, so a highlighted
 	       name is plain text to all of these, and to the language's own fixes, such as the French "de Alix" to
 	       "d'Alix". -->
+
+	<!-- Old Wounds' own line in the tooltip and the settings preview. {CAUSE} is the whole cause, sometimes a
+	     sentence from the battle log. Without this translation the game supplies the label. -->
+	<OldWounds.CauseLine>Cause: {CAUSE}</OldWounds.CauseLine>
 
 	<!-- An attacker: a pawn, a turret or a trap, such as "Vex" or "a thrumbo". -->
 	<OldWounds.Attacker>{NAME_indefinite}</OldWounds.Attacker>

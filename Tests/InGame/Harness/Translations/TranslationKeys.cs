@@ -6,7 +6,7 @@ namespace OWTest
     {
         internal static readonly string[] All =
         {
-            "OldWounds.Attacker", "OldWounds.AttackerDetails", "OldWounds.KindAndFaction", "OldWounds.WeaponQuality",
+            "OldWounds.CauseLine", "OldWounds.Attacker", "OldWounds.AttackerDetails", "OldWounds.KindAndFaction", "OldWounds.WeaponQuality",
             "OldWounds.AttackerWithWeapon", "OldWounds.UnseenAttacker", "OldWounds.OperationBy", "OldWounds.Operation",
             "OldWounds.FailedOperationBy", "OldWounds.FailedOperation", "OldWounds.ExtremeCold", "OldWounds.ExtremeHeat",
             "OldWounds.BurningGroundOf", "OldWounds.BurningGround", "OldWounds.Vacuum", "OldWounds.PreExisting", "OldWounds.Unrecorded",

@@ -561,9 +561,13 @@ namespace OWTest
                 && removedCause.Doctor == "Mara" && !removedCause.Failed && !removedCause.Operation.NullOrEmpty(),
                 "removing the bionic arm leaves the shoulder missing, with Mara's operation as its cause", Describe(removed));
             tip = removed != null ? Tip(removed, bob) : "";
-            // The game's Translate capitalizes the operation after the colon.
-            Check(tip.IndexOf("Cause: operation by Mara: " + removedCause?.Operation, StringComparison.OrdinalIgnoreCase) >= 0, "its tooltip names the operation and Mara",
-                tip + " | operation recorded: [" + removedCause?.Operation + "]");
+            Check(removedCause?.operation?.Implant == "BionicArm" && removedCause.Operation == removedCause.operation.Original
+                && tip.Contains("Cause: operation by Mara: " + removedCause.Operation),
+                "the operation still names the implant after Mara removed it", tip + " | " + removedCause?.operation);
+            if (removedCause?.operation != null)
+            {
+                OperationChecks(removed, removedCause.operation);
+            }
 
             // A failed operation (section 6, test 4): every wound it gives is the failed operation's.
             Pawn ann = MakeColonist("Ann", map);
@@ -585,6 +589,7 @@ namespace OWTest
                 "each wound from it records Mara's failed operation", string.Join("; ", fromFailure.Select(Describe)));
             tip = fromFailure.Count > 0 ? Tip(fromFailure[0], ann) : "";
             Check(tip.Contains("Cause: failed operation by Mara: "), "their tooltip says the operation failed", tip);
+            CheckOperationLanguage(fromFailure.Except(underLost).FirstOrDefault(), install, annShoulder);
             if (ann.Dead)
             {
                 // The game's failed operations can kill: a stab to the torso can reach the heart.
@@ -2471,18 +2476,18 @@ namespace OWTest
             {
                 return;
             }
-            int token = ActionContexts.Push(WoundContext.Operation, patient, doctor, "test operation");
+            int token = ActionContexts.Push(WoundContext.Operation, patient, doctor, new SavedOperation("test operation"));
             Harmony harmony = new Harmony("owtest.skip");
             System.Reflection.MethodInfo original = AccessTools.Method(typeof(HediffGiver_Heat), nameof(HediffGiver_Heat.OnIntervalPassed));
             DamageInfo? none = null;
             try
             {
                 giver.OnIntervalPassed(patient, null);
-                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, ref none, out ActionContexts.Frame frame) && frame.operation == "test operation",
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, ref none, out ActionContexts.Frame frame) && frame.operation?.Now == "test operation",
                     "the heat check inside an operation pushes and pops its own frame, and leaves the operation's", "depth " + ActionContexts.Depth);
                 harmony.Patch(original, prefix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(SkipOriginal))) { priority = Priority.First });
                 giver.OnIntervalPassed(patient, null);
-                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, ref none, out frame) && frame.operation == "test operation",
+                Check(ActionContexts.Depth == 1 && ActionContexts.TryFind(patient, null, ref none, out frame) && frame.operation?.Now == "test operation",
                     "with another mod's prefix skipping the heat check, the operation's frame is still there", "depth " + ActionContexts.Depth);
             }
             finally
@@ -2567,7 +2572,7 @@ namespace OWTest
             // A failed operation that crushes one organ twice, as one can: one event. A crush on a part with skin is a
             // cut, which doesn't merge.
             BodyPartRecord kidney = PartNamed(eli, "Kidney");
-            int token = ActionContexts.Push(WoundContext.Operation, eli, doctor, "test operation");
+            int token = ActionContexts.Push(WoundContext.Operation, eli, doctor, new SavedOperation("test operation"));
             ActionContexts.MarkFailed(eli);
             int crushPieces = 0;
             try
@@ -2726,7 +2731,7 @@ namespace OWTest
             }
             Hediff zedsInOperation, plainInOperation, doctorsInOperation, rifleInOperation, clawInOperation, zedsInEmergence, plainInEmergence,
                 rifleInEmergence, clawInEmergence, zedsInBoth, plainInBoth, rifleInBoth, clawInBoth, doctorsInBoth;
-            int token = ActionContexts.Push(WoundContext.Operation, ann, doctor, "test operation");
+            int token = ActionContexts.Push(WoundContext.Operation, ann, doctor, new SavedOperation("test operation"));
             try
             {
                 zedsInOperation = Cut(zed);
@@ -2751,10 +2756,10 @@ namespace OWTest
             {
                 ActionContexts.PopTo(token);
             }
-            token = ActionContexts.Push(WoundContext.Operation, ann, doctor, "test operation");
+            token = ActionContexts.Push(WoundContext.Operation, ann, doctor, new SavedOperation("test operation"));
             try
             {
-                ActionContexts.Push(WoundContext.Emergence, ann, operation: "test operation");
+                ActionContexts.Push(WoundContext.Emergence, ann, operation: new SavedOperation("test operation"));
                 zedsInBoth = Cut(zed);
                 plainInBoth = Cut(null);
                 rifleInBoth = Cut(null, rifle);
@@ -3176,6 +3181,7 @@ namespace OWTest
             Check(tip.Contains("Cause: a metalhorror emerged during " + inspection.label) && !tip.Contains(doctorName) && HasTimeSince(tip),
                 "their tooltip says a metalhorror emerged during the inspection, dated, and doesn't name " + doctorName, tip);
             Sample("a wound from a metalhorror's emergence during an inspection", tip);
+            CheckOperationLanguage(emerged.FirstOrDefault(), inspection, null);
             tip = incision != null ? Tip(incision, gus) : "no incision";
             Check(Cause(incision) is WoundCause ic && ic.Context == WoundContext.Operation && ic.Doctor == doctorName
                 && tip.Contains("Cause: operation by " + doctorName + ": " + inspection.label), "the inspection's own incision is still " + doctorName + "'s operation", tip);
@@ -6041,7 +6047,7 @@ namespace OWTest
         {
             string operation = Strip(CauseText.Description(new WoundCause
             {
-                evidence = Evidence.Contextual, context = WoundContext.Operation, operation = "remove part", doctor = "{OPERATION}", doctorNamed = true,
+                evidence = Evidence.Contextual, context = WoundContext.Operation, operation = new SavedOperation("remove part"), doctor = "{OPERATION}", doctorNamed = true,
             }, null));
             string attack = Strip(CauseText.Description(new WoundCause
             {
@@ -6165,7 +6171,7 @@ namespace OWTest
             // A cause with a colon in it, as an operation has, and a name a player gave a colon, a semicolon and braces.
             string operation = CauseText.Description(new WoundCause
             {
-                evidence = Evidence.Contextual, context = WoundContext.Operation, operation = "remove part", doctor = "Mara", doctorNamed = true,
+                evidence = Evidence.Contextual, context = WoundContext.Operation, operation = new SavedOperation("remove part"), doctor = "Mara", doctorNamed = true,
             }, null);
             NamedArgument cause = operation.Named("CAUSE");
             const string odd = "Vex: the; {NAME}";
@@ -6251,7 +6257,7 @@ namespace OWTest
                         CauseText.Description(new WoundCause { evidence = Evidence.Observed, attacker = "Rat 1", attackerIs = SavedLabel.Of(pawn) }, null),
                         CauseText.Description(new WoundCause
                         {
-                            evidence = Evidence.Contextual, context = WoundContext.Operation, operation = "remove part", doctor = "Lancer 1", doctorNamed = false,
+                            evidence = Evidence.Contextual, context = WoundContext.Operation, operation = new SavedOperation("remove part"), doctor = "Lancer 1", doctorNamed = false,
                             doctorIs = SavedLabel.Of(PawnKindDef.Named("Mech_Lancer")),
                         }, null),
                     };
@@ -7060,8 +7066,10 @@ namespace OWTest
             Pawn bob = TestPawn(map, "Bob");
             Hediff missing = bob != null ? MissingPart(bob, PartNamed(bob, "Arm").parent) : null;
             string tip = missing != null ? Tip(missing, bob) : "";
-            Check(tip.Contains("Ursache: Operation durch Mara: ") && Regex.IsMatch(tip, GermanWhen),
-                "Bob's missing shoulder shows Mara's operation and how long ago in German, and the age and the place in English", tip);
+            string arm = "RemovePart".Translate(DefDatabase<HediffDef>.GetNamed("BionicArm").label).RawText + " (" + missing?.Part.Label + ")";
+            Check(missing != null && Cause(missing)?.Operation == arm && Cause(missing).operation.Original != arm
+                && tip.Contains("Ursache: Operation durch Mara: " + arm) && Regex.IsMatch(tip, GermanWhen),
+                "with no cause line translation, the game's German label precedes Mara's operation, implant and shoulder in German", tip + " / " + arm);
             Pawn cal = TestPawn(map, "Cal");
             Hediff merged = cal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "Burn" && Cause(h)?.Merges == 1);
             tip = merged != null ? Tip(merged, cal) : "";
@@ -7339,6 +7347,74 @@ namespace OWTest
             dinfo.SetAllowDamagePropagation(false);
             dinfo.SetIgnoreArmor(ignoreArmor: true);
             return dinfo;
+        }
+
+        private sealed class CustomBill : Bill_Medical
+        {
+            public override string Label => "custom {OPERATION}";
+        }
+
+        private void OperationChecks(Hediff wound, SavedOperation removal)
+        {
+            const string original = "as recorded";
+            SavedOperation saved = removal with { Original = original };
+            BodyPartRecord other = wound.Part.body.AllParts.First(p => p.def == wound.Part.def && p != wound.Part);
+            Check(saved.Now == removal.Original && (saved with { Recipe = "OWTest_NoRecipe" }).Now == original
+                && (saved with { Body = "OWTest_NoBody" }).Now == original && (saved with { Index = int.MaxValue }).Now == original
+                && (saved with { Index = other.Index }).Now == original && (saved with { Implant = "OWTest_NoImplant" }).Now == original,
+                "a missing recipe, body, part or implant, or the opposite shoulder at the saved index, keeps the original bill", removal.ToString());
+
+            CustomBill bill = new CustomBill { recipe = DefDatabase<RecipeDef>.GetNamed("InstallBionicArm"), Part = wound.Part };
+            Check(SavedOperation.Of(bill) == new SavedOperation(bill.Label), "another mod's custom bill keeps its wording");
+
+            // Ask a real bill for its wording without putting it on the patient's list of pending operations.
+            Bill_Medical harvest = new Bill_Medical(RecipeDefOf.RemoveBodyPart, null);
+            new BillStack(wound.pawn).AddBill(harvest);
+            harvest.Part = PartNamed(wound.pawn, "Kidney");
+            SavedOperation organ = SavedOperation.Of(harvest);
+            string translated = WithTexts(new Dictionary<string, string> { ["HarvestOrgan"] = "translated harvest" }, () => organ.Now);
+            Check(organ.Original == harvest.Label && translated == "translated harvest (" + harvest.Part.Label + ")",
+                "the label of a harvest follows its own translation", organ + " / " + translated);
+            harvest.uniqueRequiredIngredients = new List<Thing> { wound.pawn };
+            Check(SavedOperation.Of(harvest) == new SavedOperation(harvest.Label),
+                "a bill with unique ingredients keeps its wording even when it matches a standard operation");
+
+            // A different tick bypasses the tooltip cached with the original translation.
+            int tick = Find.TickManager.TicksGame;
+            try
+            {
+                Find.TickManager.DebugSetTicksGame(tick + 1);
+                string[] lines = WithTexts(new Dictionary<string, string> { ["OldWounds.CauseLine"] = "[{CAUSE}] / why" }, () => new[]
+                {
+                    Tip(wound, wound.pawn), Strip((string)AccessTools.Method(typeof(SettingsWindow), "SampleCauseLine").Invoke(null, null)),
+                    CauseText.CauseLine("Mara: {CAUSE}"),
+                });
+                Check(lines[0].Contains("[operation by Mara: " + removal.Original + "] / why") && !lines[0].Contains("Cause: ")
+                    && lines[1].StartsWith("[") && lines[1].EndsWith("] / why") && lines[2] == "[Mara: {CAUSE}] / why",
+                    "a translator can put the cause before its label in a tooltip and the preview, braces intact", string.Join(" / ", lines));
+            }
+            finally
+            {
+                Find.TickManager.DebugSetTicksGame(tick);
+            }
+        }
+
+        private void CheckOperationLanguage(Hediff wound, RecipeDef recipe, BodyPartRecord part)
+        {
+            string label = recipe.label;
+            try
+            {
+                recipe.label = "translated procedure";
+                string expected = part == null || recipe.hideBodyPartNames ? recipe.label : recipe.label + " (" + part.Label + ")";
+                WoundCause copy = wound == null ? null : Cause(wound)?.Copy();
+                Check(copy?.Operation == expected && CauseText.Description(copy, wound).Contains(expected)
+                    && copy.operation.Original != expected, "an operation follows a change of recipe label, including on a copied wound",
+                    copy?.context + " / " + copy?.operation + " / " + copy?.Operation);
+            }
+            finally
+            {
+                recipe.label = label;
+            }
         }
 
         /// <summary>Completes an operation as a doctor would, with the outcome given (null: always succeeds).</summary>

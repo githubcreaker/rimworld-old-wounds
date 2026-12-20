@@ -6,7 +6,9 @@ Every text of Old Wounds' own is in one file, [`Old Wounds/Languages/English/Key
 
 1. In `Old Wounds/Languages`, make a folder with the name the game gives the language in its own `Data/Core/Languages` (most are `.tar` files there), without the part in brackets: `French` for `French (Français)`, `PortugueseBrazilian` for `PortugueseBrazilian (Português Brasileiro)`. The full name works too. Keep all files for a language in the same folder.
 2. Copy the English file into a `Keyed` folder there, under the same name: `Old Wounds/Languages/French/Keyed/OldWounds.xml`.
-3. Translate what is between the tags, and keep the tags and the file's encoding, UTF-8, as they are. Leave out a text you haven't translated, its tags too: it shows in English, and with the game's developer mode on, with accents on its letters, so that you can find it.
+3. Translate what is between the tags, and keep the tags and the file's encoding, UTF-8, as they are. Leave out any text you haven't translated, including its tags. Most missing texts appear in English. Developer mode adds accents to help you spot them.
+
+`OldWounds.CauseLine` controls the label, punctuation and order of the mod's cause line in the tooltip and settings preview. Keep `{CAUSE}` for the entire description or battle log sentence. You can put it first or leave out the label. If you omit this key, Old Wounds uses the game's translated label for the cause, followed by a colon and a space. RimWorld's own cause line stays as it is.
 
 In XML, write `&amp;` for `&` and `&lt;` for `<`. The game reads a text of plain spaces alone as empty, so `OldWounds.Separator` needs another character too; the spaces around that one stay.
 
@@ -34,6 +36,14 @@ The colors for names and times are put on after all of that, so leave them out o
 | `{COUNT}` | A whole number, 2 or more. | `_multiple` and `_numCase`. |
 
 Which text makes which phrase is in the comments: `{ATTACKER}`, for one, is `OldWounds.Attacker` or `OldWounds.AttackerDetails`, and `{DETAILS}` in the latter is `OldWounds.KindAndFaction`, or the kind or the faction alone where only one is known.
+
+## What changes with the language
+
+The settings and wound tooltips follow the game's language. Old Wounds looks up labels such as weapons and pawn kinds again when you change languages. RimWorld supplies the dates, units of time and its own cause lines.
+
+A save keeps names and places as recorded. A battle log sentence, a tool label or a label from a missing mod may still be in the language used at the time. For operations, Old Wounds uses the current language when it can reconstruct the original bill from the recipe and body part. Older saves and custom bills keep the original wording when that information is unavailable.
+
+The mod's diagnostic messages in `Player.log` stay in English so players and mod authors can compare reports. The Mods screen reads the name and description from `About/About.xml` and shows a fixed preview image. Language files do not change them.
 
 ## Checking it
 

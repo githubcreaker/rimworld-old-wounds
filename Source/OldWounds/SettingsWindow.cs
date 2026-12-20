@@ -303,7 +303,7 @@ namespace OldWounds
             SampleCause.attackerFaction = "OldWounds.Settings.SampleFaction".Translate().RawText;
             // The game's own label for the rifle, or this, where a mod has removed it.
             SampleCause.weaponLabel = "OldWounds.Settings.SampleWeapon".Translate().RawText;
-            return "Cause".Translate().RawText + ": " + CauseText.Description(SampleCause, null);
+            return CauseText.CauseLine(CauseText.Description(SampleCause, null));
         }
 
         private static void Preview(Listing_Standard listing, string key, string line, string cause = null)

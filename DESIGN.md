@@ -196,6 +196,17 @@ and a list view to read the result.
 - A note: the operation, emergence or exposure (rituals are phase 2).
 - For merged injuries: the first cause, the most recent one and a count.
 
+The `operation` field still holds the original bill label. For a bill the
+game's defs can reproduce exactly, `SavedOperation` also keeps the recipe
+and, where applicable, the body, part index, part def and untranslated
+custom label. The last two guard against a changed body layout, including
+a switch from one shoulder to the other. A removal can depend on an
+implant that will be gone by the time the wound is shown, so its def or
+the wording for the procedure is recorded before surgery. Reading a save
+never runs a recipe on the patient. Older records, custom bills and
+missing defs use the saved label. A failed operation or one during which
+a metalhorror emerged reads the same record.
+
 Def names are saved as strings with fallback labels, so removed content
 still displays. A weapon with neither a loaded def nor a saved label is left
 out, rather than shown as its quality alone. The settings preview's example
@@ -400,7 +411,10 @@ tests until the list is reviewed.
    4.8), it adds only the date, age and place: the sentence already names the
    attacker. If the entry has expired
    but the injury still has vanilla's sentence (`combatLogText`), the mod
-   shows that sentence as the cause. Otherwise it shows the saved cause,
+   shows that sentence as the cause. The mod's own line and the settings
+   preview use `OldWounds.CauseLine` with the whole cause in `{CAUSE}`.
+   Without a translation they use the game's label and a colon.
+   Where there is no sentence the mod shows the saved cause,
    once:
 
    > Cause: Vex (pirate gunner, Red Fang Band), with revolver (good)
