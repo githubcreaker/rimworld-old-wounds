@@ -1,7 +1,7 @@
 """Run Vale over this repository: the Markdown docs, the prose in the XML, and the comments in the C# code.
 Also find curly quotes in any text file.
 
-Usage, from the repository root (Python 3, no packages):
+Usage, from the repository root (Python 3.14 or newer, no packages):
 
     python3 .vale/lint.py [file ...]
 

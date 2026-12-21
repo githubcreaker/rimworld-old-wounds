@@ -6,7 +6,7 @@ World generation can queue an `Ideo` for removal and then give it to a faction. 
 
 ## Running them
 
-Use macOS, RimWorld 1.7.5031 or later from Steam, the .NET 10 SDK or newer, Git and Python 3.11 or newer. Install Harmony from the Steam Workshop or set `HARMONY_DIR` to its folder. Set `RIMWORLD_DIR` if the game is outside its default location. The [launcher](../../README.md#shared-development-tools) verifies the pinned shared tools. Close RimWorld before launching tests.
+Use macOS, RimWorld 1.7.5031 or later from Steam, the .NET 10 SDK or newer, Git and Python 3.14 or newer. Install Harmony from the Steam Workshop or set `HARMONY_DIR` to its folder. Set `RIMWORLD_DIR` if the game is outside its default location. The [launcher](../../README.md#shared-development-tools) verifies the pinned shared tools. Close RimWorld before launching tests.
 
 From the repository root, preview the launches with `python3 -I Tests/run.py game --plan`. Use the next command for all seven configurations.
 

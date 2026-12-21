@@ -99,13 +99,18 @@ It mirrors the `Old Wounds` folder into `Mods/OldWounds` (`-p:RimWorldModFolderN
 
 [`rimworld-common`](https://github.com/githubcreaker/rimworld-common) supplies
 shared checks and a game test runner. Players can use the mod without these
-tools. With Git and Python 3.11 or newer, run these commands from the mod's
+tools. With Git and Python 3.14 or newer, run these commands from the mod's
 repository root without starting RimWorld.
 
 ```bash
 python3 -I Tests/run.py validate
 python3 -I Tests/run.py xml
 ```
+
+[GitHub Actions](.github/workflows/xml.yml) checks the pin, XML, game profile
+and scenario tests on Python 3.14 and the latest stable Python 3 release
+(`3.x`). If `python3 --version` shows an older version, use `python3.14`
+in the commands above.
 
 The first run gets the commit in `Tests/Release/common.sha256`
 from a neighboring `rimworld-common` checkout or GitHub. The launcher checks
@@ -181,7 +186,7 @@ python3 .vale/lint.py
 
 rumdl's settings in `.rumdl.toml` keep its default rules except line length, as each paragraph and list item is kept on one line. `rumdl fmt` fixes what it can.
 
-With no arguments, `.vale/lint.py` checks every Markdown, XML and C# file in the repository, new ones not yet added to git included, except what git ignores; name files to check only those. It prints one line per alert, `file:line:column: level: rule: message`, and exits 1 if any alert is an error. Vale reads only prose, so the script also scans every text file in the repository, or each file named, for curly quotes, and reports them as errors, including those in code, strings, scripts and XML comments. The rules are for English, so language files in other languages, such as `Languages/German`, are never checked, even when named. It needs Python 3 and no packages. The script reads the C# comments itself, because Vale on its own skips the rest of a line after a `<see/>` or `<paramref/>` tag and all of `<param>` and `<returns>`. On Markdown and XML files, plain `vale` (`vale README.md`) works the same. For XML, Vale runs `xsltproc`, which macOS includes.
+With no arguments, `.vale/lint.py` checks every Markdown, XML and C# file in the repository, new ones not yet added to git included, except what git ignores; name files to check only those. It prints one line per alert, `file:line:column: level: rule: message`, and exits 1 if any alert is an error. Vale reads only prose, so the script also scans every text file in the repository, or each file named, for curly quotes, and reports them as errors, including those in code, strings, scripts and XML comments. The rules are for English, so language files in other languages, such as `Languages/German`, are never checked, even when named. It needs Python 3.14 or newer and no extra packages. The script reads the C# comments itself, because Vale on its own skips the rest of a line after a `<see/>` or `<paramref/>` tag and all of `<param>` and `<returns>`. On Markdown and XML files, plain `vale` (`vale README.md`) works the same. For XML, Vale runs `xsltproc`, which macOS includes.
 
 Vale's settings are in `.vale.ini`, as in [`rimworld-same-room-lovin`](https://github.com/githubcreaker/rimworld-same-room-lovin) and [`rimworld-more-or-less-rebuff`](https://github.com/githubcreaker/rimworld-more-or-less-rebuff). They use Vale's built-in rules and two of this repository's own, in `.vale/styles/OldWounds`, which keep quotes straight and spelling American, as in RimWorld and its API. Both report errors. Vale's own spelling check accepts British forms too, so `AmericanSpelling.yml` lists the common ones (`colour`, `grey`, `-ise` and so on). Vale doesn't read string literals in the code, such as the test harness's check names, so check those by eye. Nothing is downloaded, so don't run `vale sync`. Add words Vale doesn't know to `.vale/styles/config/vocabularies/OldWounds/accept.txt`, one per line. Vale then also holds the text to the case written there, so `GitHub` in that list flags `github` in the docs; write a word that can start a sentence as `[Hh]ediffs?`. Mark code names as code instead, with backticks in Markdown and `//` comments and `<c>` in `///` doc comments.
 

@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.10"
+# requires-python = ">=3.14"
 # dependencies = ["pillow"]
 # ///
 """Compose the Workshop preview, About/Preview.png, from the screenshot `python3 -I Tests/run.py game --preview DIR --mouse 620,337` saves.

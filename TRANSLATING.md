@@ -55,7 +55,7 @@ The mod's diagnostic messages in `Player.log` stay in English so players and mod
 
 ## Checking it
 
-With Git and Python 3.11 or newer, from the repository's root, without the game:
+With Git and Python 3.14 or newer, from the repository's root, without the game:
 
 ```bash
 python3 -I Tests/run.py xml

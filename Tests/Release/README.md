@@ -1,6 +1,6 @@
 # Releasing Old Wounds
 
-The [pinned launcher](../run.py) uses the revision and checksums in `common.sha256`. The release tool builds the download from a commit and runs the in-game tests against the extracted files. Publishing is a separate manual step. Use Git and Python 3.11 or newer. See [the in-game tests](../InGame/README.md) for the game and build requirements.
+The [pinned launcher](../run.py) uses the revision and checksums in `common.sha256`. The release tool builds the download from a commit and runs the in-game tests against the extracted files. Publishing is a separate manual step. Use Git and Python 3.14 or newer. See [the in-game tests](../InGame/README.md) for the game and build requirements.
 
 See the shared [release guide](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md) and [XML checks](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/XML.md). This mod keeps its release settings in [release.toml](release.toml) and its scenario settings in [runner.toml](../InGame/runner.toml).
 
