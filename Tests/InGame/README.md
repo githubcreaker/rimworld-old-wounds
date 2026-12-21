@@ -244,6 +244,16 @@ The [injury source checklist](../../INJURY-SOURCES.md) links expected behavior a
 - With Ideology, the checks exercise blinding, direct scarification and the scarification job's final action. With Anomaly, they run the part of each of chronophagy, philophagy and psychophagy that causes psychic injury. A hit from a named attacker and an unrelated psychic injury keep their own causes.
 - With Anomaly, a devourer swallows Elva and releases her when digestion stops early. In a separate check, a named colonist fires the corrosive spray projectile at another pawn's cell. This tests the projectile independently of ghoul generation. Each visible injury or missing part must name the right attacker and show the date.
 
+### Injuries at death and changes to corpses
+
+[DeathChecks.cs](Harness/DeathChecks.cs) runs in `main` and `load`. The harness checks the cause, time, place and any performer on the actual missing part or injury. The saved fields are also part of the usual comparison across reloads.
+
+- In Core, a warg eats part of a corpse one tick after death. This gives the bite a distinct time without putting the clock back before the save. The earlier cut keeps its attacker and time. The harness also invokes the death routine at the unmet stage of a luciferium need and kills a pawn with a death acidifier. The checks cover the missing brain and every listed chemical burn. A separate direct burn in the acidifier context destroys a weakened finger to check the resulting missing part.
+- With Ideology, the last action of the skull extraction job removes a head and names the worker. With Biotech, ejecting an occupant from a ripscanner destroys the brain. The last tick of power kills a war urchin (Biotech) or a hunter drone (Odyssey).
+- With Anomaly, a hidden eater leaves no identity. A harbinger tree's nutrition check leaves a corpse intact until the digestion step. The harness runs the stage of Void Awakening that kills free entities and checks the brain injuries of two devourers, one on the ground and one carried by Mara. A separate check rules out a brain burn on a platform captive. With Ideology too, a hidden worker's identity stays out of the skull record.
+
+The tests also check that unrelated missing parts, hits with an attacker and damage outside these actions do not acquire the new causes. See the [checklist](../../INJURY-SOURCES.md#injuries-at-death-and-changes-to-corpses) for each matching rule and its limits.
+
 ### Saves for Bob's arm and the battle log
 
 After checking the ordinary colony, `load` opens the copy that `main` saved when Bob still had Zed's hand scar. Vex shoots off the arm, Mara installs a bionic arm, then she removes it. After each change, `load` saves the colony and reloads it before going on. It checks Vex's rifle, date and place, the absence of any cause on the bionic arm in the save and in the game, and finally that only Mara's removal remains. The other scenarios keep using the ordinary colony.

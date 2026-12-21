@@ -7,6 +7,7 @@
 [Dd]ecompil(e|ed|es|ing|ation)
 [Dd]ef(s|'s)?
 [Dd]espawn(s|ed)?
+[Dd]evourer(s|'s)?
 [Ee]lectroharvesters?
 [Ff]leshbeast(s|'s)?
 [Ff]rostfish
@@ -35,6 +36,7 @@
 [Ss]carless
 [Ss]creenshots?('s)?
 [Ss]kyfallers?
+[Ss]ubcores?
 [Ss]ublinks?
 [Ss]ubparts?
 [Tt]ranspilers?

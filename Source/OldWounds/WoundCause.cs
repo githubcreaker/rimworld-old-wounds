@@ -61,6 +61,14 @@ namespace OldWounds
         OrganDecay,
         CasketDestroyed,
         Fishing,
+        CorpseEaten,
+        Luciferium,
+        SkullExtraction,
+        Ripscanner,
+        PowerCellDepleted,
+        DeathAcidifier,
+        HarbingerTree,
+        VoidAwakening,
     }
 
     /// <summary>
@@ -167,7 +175,7 @@ namespace OldWounds
         /// <summary>The disease, psychic ritual or fishing outcome's <c>defName</c>, where known.</summary>
         public string ContextDef => contextDef;
 
-        /// <summary>Who performed a blinding, scarification or bioferrite extraction, if known and visible.</summary>
+        /// <summary>Who ate a body part, extracted a skull or bioferrite, blinded or scarified a pawn, if known and visible.</summary>
         public string Performer => performer ?? performerIs?.Now;
 
         /// <summary>The game tick the wound happened at, or -1 where that isn't known.</summary>

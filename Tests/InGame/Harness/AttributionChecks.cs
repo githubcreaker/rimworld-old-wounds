@@ -96,6 +96,14 @@ namespace OWTest
             }
             var holder = captive.GetComp<CompHoldingPlatformTarget>();
             holder.Notify_HeldOnPlatform(platform.innerContainer);
+            int awakening = ActionContexts.BeginVoidAwakening(map);
+            try
+            {
+                var hit = Plain(DamageDefOf.Burn, 3f, null, captive.health.hediffSet.GetBrain());
+                Check(holder.CurrentlyHeldOnPlatform && captive.MapHeld == map && ActionContexts.PushHit(captive, hit) == 0,
+                    "Void Awakening ignores a brain burn on a platform captive on the same map");
+            }
+            finally { ActionContexts.PopTo(awakening); }
             holder.extractBioferrite = true;
             List<Hediff> wounds = captive.health.hediffSet.hediffs;
             var before = wounds.ToList();

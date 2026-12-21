@@ -77,6 +77,19 @@
 	<OldWounds.Fishing>fishing accident</OldWounds.Fishing>
 	<OldWounds.FishingNamed>fishing accident ({OUTCOME})</OldWounds.FishingNamed>
 
+	<!-- {PERFORMER} is the eater or the pawn who took the skull. The eater can be an animal.
+	     Use the shorter forms when the pawn is unknown or hidden. -->
+	<OldWounds.CorpseEaten>body part eaten after death</OldWounds.CorpseEaten>
+	<OldWounds.CorpseEatenBy>body part eaten by {PERFORMER_indefinite} after death</OldWounds.CorpseEatenBy>
+	<OldWounds.Luciferium>unmet luciferium need</OldWounds.Luciferium>
+	<OldWounds.SkullExtraction>skull extraction</OldWounds.SkullExtraction>
+	<OldWounds.SkullExtractionBy>skull extraction by {PERFORMER_indefinite}</OldWounds.SkullExtractionBy>
+	<OldWounds.Ripscanner>subcore ripscanner</OldWounds.Ripscanner>
+	<OldWounds.PowerCellDepleted>power cell depleted</OldWounds.PowerCellDepleted>
+	<OldWounds.DeathAcidifier>death acidifier</OldWounds.DeathAcidifier>
+	<OldWounds.HarbingerTree>digested by a harbinger tree</OldWounds.HarbingerTree>
+	<OldWounds.VoidAwakening>Void Awakening</OldWounds.VoidAwakening>
+
 	<OldWounds.ExtremeCold>extreme cold</OldWounds.ExtremeCold>
 	<OldWounds.ExtremeHeat>extreme heat</OldWounds.ExtremeHeat>
 	<!-- {TERRAIN} is the ground the pawn stood on, such as "lava". -->

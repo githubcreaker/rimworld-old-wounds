@@ -19,6 +19,8 @@ RimWorld describes many combat injuries in the battle log. The tooltip keeps tha
 
 - **Combat.** The cause can include the attacker's name, role or species, faction at the time, weapon and its quality. For an animal or an unarmed attacker, it can say what they hit with. If the wound's label already names the weapon, as in "Gunshot (assault rifle)", Old Wounds leaves it out of its own cause line. It also credits the attacker for extra damage from the hit, such as damage from the rending claws in Alpha Animals.
 - **Operations.** The tooltip names the procedure and the doctor and says if the operation failed.
+- **Injuries at death.** Old Wounds can identify an unmet luciferium need, a death acidifier, a subcore ripscanner (Biotech), a depleted power cell (Biotech or Odyssey) and brain damage from Void Awakening (Anomaly).
+- **Corpses.** A missing part can name the animal or person that ate it, the worker who extracted the skull (Ideology) or a harbinger tree (Anomaly). The date tells you when the part was lost. A hidden eater or worker stays unnamed.
 - **Cryptosleep.** If a casket is destroyed with someone inside, the resulting wounds identify the destruction and keep the date and place.
 - **Fishing (Odyssey).** The tooltip can say "fishing accident (Piranha bite)". If the game's letter is missing or ambiguous, it says "fishing accident".
 - **Disease.** When organ decay destroys an organ, the tooltip says "organ decay" and dates the loss. If a disease is only a possible explanation, the tooltip says so, as in "probably caused by carcinoma". A shot or an operation that removed the part keeps its own cause.

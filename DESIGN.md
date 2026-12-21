@@ -392,6 +392,10 @@ over the surgical inspection that made it emerge.
 | Found wounded | `DownedRefugeeQuestUtility`, `GenStep_DownedRefugee` and `ThingSetMaker_RefugeePod` prepare a refugee. Only the anonymous, targeted damage from their downing or leg injury helpers counts. The time and place of injury are unknown. | pre-existing |
 | Quest injuries | A matching signal to `QuestPart_DamageUntilDowned` identifies its targets for the downing helper. A non-player pawn off the map with no known place or tile gets "found wounded during a quest" without a date. Other targets get "injured during a quest" with the recorded time. | pre-existing or contextual |
 | Disease part loss | Before `AddDirect` removes conditions on a missing part, check for one visible condition on that part whose current stage has `destroyPart`. Only infer a cause with no damage, last injury or matching action. Show the uncertainty explicitly. | inferred |
+| Parts lost after death | `Corpse.IngestedCalculateAmounts` identifies a bite, `JobDriver_ExtractSkull.MakeNewToils` the job's final head removal and `CompHarbingerTreeConsumable.GetNutritionFromCorpse` actual digestion. Each record dates the loss. A visible eater or worker is the performer. | contextual |
+| Unmet luciferium need and death acidifier | `Hediff.DoMTBDeath` identifies the brain before death changes the need. Only the visible luciferium addiction in a stage that destroys the brain qualifies. `HediffComp_DissolveGearOnDeath.Notify_PawnDied` identifies direct chemical burns from the visible death acidifier, including a missing part when the burn destroyed it. | contextual |
+| Ripscanner and power cell | `Building_SubcoreScanner.KillOccupant` identifies the occupant and brain for an anonymous execution cut. `CompMechPowerCell.KillPowerProcessor` identifies a depleted cell and the direct loss of a part tagged `BloodPumpingSource`, including a drone's core. | contextual |
+| Void Awakening | `VoidAwakeningUtility.KillAllFreeEntities` identifies the map. At `Thing.TakeDamage`, check `MapHeld` so carried entities count, exclude platform captives and check the target of the anonymous burn. At wound addition check the same pawn, brain and damage type again. | contextual |
 | Metalhorror emergence | A frame on `Hediff_MetalhorrorImplant.Emerge`, which wounds the host with no attacker, often inside a surgical inspection's frame: "a metalhorror emerged", or "a metalhorror emerged during surgical inspection", with the operation's label. Only damage that names no one, neither an attacker nor a weapon, and a wound added with no damage, are the emergence's: damage naming either isn't, nor the operation's around it unless it names that doctor. Nothing of the implant or its source (section 4.6) | contextual |
 | Part lost when downed | `CheckForStateChange` rolls death for a downed pawn not of the colony. For one that can't die otherwise (a deathless gene, a hediff that prevents death), it adds a missing brain instead, with the `DamageInfo` that downed them. A frame on `CheckForStateChange` applies only to a missing part added inside it that is a source of consciousness, as the game picks the brain (`BodyPartTagDefOf.ConsciousnessSource`, whatever a race calls the part): "brain destroyed when Bob was downed", then "Downed by:" and the attacker. A brain destroyed by a hit stays that hit's, and so does any other part another mod removes during the check | contextual; the attacker observed |
 | Porcupine defense (Odyssey) | A frame on `CompPorcupine.PostPostApplyDamage`, which puts a quill in the torso of the flesh pawn the damage came from, with no `DamageInfo` and no sentence, unless that was a ranged weapon. The pawn may not have been near it: damage with no weapon counts, as from a fire they started, and a blunt hit that stuns is a second hit, so a second quill. The frame opens only where the game adds the quill, by the game's own test, and applies only to that quill: the `PorcupineQuill` def on that pawn's core part with no `DamageInfo`. One another mod adds there with damage of its own is that damage's; one elsewhere, on a ranged hit, or of a def of its own, even with the quill's class, is not recorded. "injured by a porcupine's defensive quills", the animal's kind kept as a def with its label, or "an unseen animal's" when the player couldn't see it (4.6, item 3). A quill from a bite or scratch is the porcupine's, observed | contextual |
@@ -700,7 +704,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 0.1.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 34 method(s):` with their names, `Other mods:
+  line of its own, `Patched 42 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
@@ -920,6 +924,10 @@ reload scenario checks unnatural darkness after the battle leaves the log.
 The main and reload scenarios check injuries from casket destruction and,
 with Odyssey, six fishing accidents. The orbit map also tests ancient pod
 occupants and simulated killings while a new map is being made.
+Both scenarios also inspect [injuries at death and changes to corpses](INJURY-SOURCES.md#injuries-at-death-and-changes-to-corpses).
+The checks include an eater hidden from the player, a meal one tick after
+death, a power cell running out in both a mech and a drone, and a devourer
+carried during Void Awakening.
 A gene that prevents scars has nothing to test,
 as no scar forms.
 

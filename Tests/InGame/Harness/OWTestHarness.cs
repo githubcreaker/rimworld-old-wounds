@@ -11,6 +11,7 @@ using OldWounds;
 using RimWorld;
 using RimWorldTests;
 using RimWorld.Planet;
+using RimWorld.Utility;
 using UnityEngine;
 using Verse;
 using Verse.AI.Group;
@@ -52,6 +53,10 @@ namespace OWTest
             (typeof(JobDriver_Blind), "Blind"), (typeof(JobDriver_Scarify), "Scarify"), (typeof(JobDriver_Scarify), "MakeNewToils"),
             (typeof(JobDriver_ExtractBioferrite), "MakeNewToils"), (typeof(Building_HoldingPlatform), "Tick"),
             (typeof(HediffComp_DestroyOrgan), "DoDecayEffect"),
+            (typeof(Corpse), "IngestedCalculateAmounts"), (typeof(Hediff), "DoMTBDeath"),
+            (typeof(HediffComp_DissolveGearOnDeath), "Notify_PawnDied"), (typeof(JobDriver_ExtractSkull), "MakeNewToils"),
+            (typeof(Building_SubcoreScanner), "KillOccupant"), (typeof(CompMechPowerCell), "KillPowerProcessor"),
+            (typeof(CompHarbingerTreeConsumable), "GetNutritionFromCorpse"), (typeof(VoidAwakeningUtility), "KillAllFreeEntities"),
             (typeof(Building_Casket), "Destroy"), (typeof(JobDriver_Fish), "CompleteFishingToil"),
             (typeof(FishingUtility), "GetNegativeFishingOutcomes"),
             (typeof(PsychicRitualToil_Chronophagy), "AgePawn"), (typeof(PsychicRitualToil_Philophagy), "ApplyOutcome"),
@@ -822,6 +827,9 @@ namespace OWTest
             // Another mod's weapons, fired as the game fires them: last, as the game runs while their shots fly.
             ModWeaponChecks(map);
 
+            // Void Awakening kills every free entity on this map. Run it before
+            // the captive checks release their devourer for the reload comparison.
+            DeathChecks(map, mara, zed);
             AttributionChecks(map, mara, zed);
             CasketChecks(map, zed);
             if (ModsConfig.OdysseyActive)
@@ -7080,6 +7088,7 @@ namespace OWTest
             Check(lost.Count == 0 && gained.Count == 0 && expected.Count > 0, "every test wound has the cause it was saved with (" + expected.Count + " wounds)",
                 "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
             CheckSourceReload(map);
+            CheckDeathRecords(map, true);
             Pawn sal = TestPawn(map, "Sal");
             Hediff back = sal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "BadBack");
             Check(back != null && Cause(back) == null, "Sal's bad back loads without the cause it was saved with, as a condition of its kind gets none",

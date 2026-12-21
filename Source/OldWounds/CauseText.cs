@@ -703,6 +703,22 @@ namespace OldWounds
                     return "OldWounds.OrganDecay".Translate().RawText;
                 case WoundContext.CasketDestroyed:
                     return "OldWounds.CasketDestroyed".Translate().RawText;
+                case WoundContext.CorpseEaten:
+                    return Performed(cause, "OldWounds.CorpseEaten", "OldWounds.CorpseEatenBy");
+                case WoundContext.Luciferium:
+                    return "OldWounds.Luciferium".Translate().RawText;
+                case WoundContext.SkullExtraction:
+                    return Performed(cause, "OldWounds.SkullExtraction", "OldWounds.SkullExtractionBy");
+                case WoundContext.Ripscanner:
+                    return "OldWounds.Ripscanner".Translate().RawText;
+                case WoundContext.PowerCellDepleted:
+                    return "OldWounds.PowerCellDepleted".Translate().RawText;
+                case WoundContext.DeathAcidifier:
+                    return "OldWounds.DeathAcidifier".Translate().RawText;
+                case WoundContext.HarbingerTree:
+                    return "OldWounds.HarbingerTree".Translate().RawText;
+                case WoundContext.VoidAwakening:
+                    return "OldWounds.VoidAwakening".Translate().RawText;
                 case WoundContext.Fishing:
                     string outcome = cause.contextDef.NullOrEmpty() ? null
                         : DefDatabase<NegativeFishingOutcomeDef>.GetNamedSilentFail(cause.contextDef)?.letterLabel;

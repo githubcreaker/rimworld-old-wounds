@@ -53,7 +53,7 @@ namespace OldWounds
             Push(new Frame { context = context, platform = platform, source = performer });
 
         /// <summary>
-        /// Pushes a frame for a named hit or a matching anonymous hit during fishing or a platform action.
+        /// Pushes a frame for a named hit or a matching anonymous hit during a specific action.
         /// </summary>
         internal static int PushHit(Pawn patient, DamageInfo dinfo)
         {
@@ -65,13 +65,27 @@ namespace OldWounds
             {
                 return Push(new Frame { context = WoundContext.Fishing, patient = patient, damage = dinfo });
             }
-            // Both platform actions let the game choose the part. By AddDirect the damage
-            // already names a part, so check here, before applying the hit.
-            if (depth == 0 || dinfo.HitPart != null)
+            if (depth == 0)
             {
                 return 0;
             }
             ref Frame caller = ref stack[depth - 1];
+            if (dinfo.HitPart != null)
+            {
+                // PawnsInFaction includes carried entities. Check their map and
+                // platform before the hit can drop the pawn or remove its brain.
+                if (caller.context == WoundContext.VoidAwakening && caller.patient == null
+                    && dinfo.Def == DamageDefOf.Burn && caller.origin != null && patient.MapHeld == caller.origin
+                    && patient.IsEntity && patient.Faction == Faction.OfEntities
+                    && patient.TryGetComp<CompHoldingPlatformTarget>()?.CurrentlyHeldOnPlatform != true
+                    && dinfo.HitPart == patient.health.hediffSet.GetBrain())
+                {
+                    return Push(WoundContext.VoidAwakening, patient, part: dinfo.HitPart);
+                }
+                return 0;
+            }
+            // Both platform actions let the game choose the part. By AddDirect the damage
+            // already names a part, so check here, before applying the hit.
             if (caller.platform == null || !PlatformDamage(caller.context, dinfo.Def)
                 || caller.platform.HeldPawn != patient
                 || caller.context == WoundContext.Electroharvester && !caller.platform.HasAttachedElectroharvester)
@@ -87,6 +101,8 @@ namespace OldWounds
 
         internal static int PushRitual(WoundContext context, Pawn patient, BodyPartRecord part, Pawn performer = null, PsychicRitualDef ritual = null) =>
             Push(new Frame { context = context, patient = patient, part = part, source = performer, ritual = ritual });
+
+        internal static int BeginVoidAwakening(Map map) => Push(new Frame { context = WoundContext.VoidAwakening, origin = map });
 
         // A refugee generator doesn't know its pawn yet. This outer frame has no patient and cannot claim wounds.
         // Only the two injury helpers below it can enter a frame for a particular pawn.
@@ -214,6 +230,25 @@ namespace OldWounds
         {
             switch (frame.context)
             {
+                case WoundContext.CorpseEaten:
+                    return DirectLoss(hediff, dinfo, HediffDefOf.Bite);
+                case WoundContext.HarbingerTree:
+                    return HediffDefOf.Digested != null && DirectLoss(hediff, dinfo, HediffDefOf.Digested);
+                case WoundContext.SkullExtraction:
+                    return DirectLoss(hediff, dinfo) && hediff.Part.def == BodyPartDefOf.Head;
+                case WoundContext.Luciferium:
+                    return DirectLoss(hediff, dinfo) && frame.patient.Dead && hediff.Part == frame.part;
+                case WoundContext.PowerCellDepleted:
+                    return DirectLoss(hediff, dinfo) && hediff.Part.def.tags.Contains(BodyPartTagDefOf.BloodPumpingSource);
+                case WoundContext.DeathAcidifier:
+                    // A burn that uses up the last of a part's health leaves a missing
+                    // part in its place. AddDirect supplies the burn as its last injury.
+                    return !dinfo.HasValue && hediff?.Part != null
+                        && (hediff is Hediff_Injury ? hediff.def : (hediff as Hediff_MissingPart)?.lastInjury)?.defName == "ChemicalBurn";
+                case WoundContext.Ripscanner:
+                    return BrainHit(frame, hediff, dinfo, DamageDefOf.ExecutionCut) && !dinfo.Value.AllowDamagePropagation;
+                case WoundContext.VoidAwakening:
+                    return BrainHit(frame, hediff, dinfo, DamageDefOf.Burn);
                 case WoundContext.Fishing:
                     return IsAnonymous(dinfo) && dinfo.Value.Def == frame.damage.Def;
                 case WoundContext.BioferriteExtraction:
@@ -252,6 +287,14 @@ namespace OldWounds
             within.SetHitPart(inner.HitPart);
             return within;
         }
+
+        private static bool DirectLoss(Hediff hediff, DamageInfo? dinfo, HediffDef injury = null) =>
+            !dinfo.HasValue && hediff is Hediff_MissingPart lost && lost.def == HediffDefOf.MissingBodyPart
+            && lost.Part != null && lost.lastInjury == injury;
+
+        private static bool BrainHit(in Frame frame, Hediff hediff, DamageInfo? dinfo, DamageDef kind) =>
+            IsAnonymous(dinfo) && dinfo.Value.Def == kind && frame.part != null
+            && dinfo.Value.HitPart == frame.part && hediff?.Part == frame.part;
 
         private static bool IsDefenseQuill(Pawn patient, Hediff hediff, DamageInfo? dinfo) =>
             hediff != null && HediffDefOf.PorcupineQuill != null && hediff.def == HediffDefOf.PorcupineQuill && !dinfo.HasValue && hediff.Part != null && hediff.Part == patient.RaceProps?.body?.corePart;
