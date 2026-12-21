@@ -55,7 +55,7 @@ A `WoundCause` is read only. Its `Evidence` says how the cause is known, and whi
 | `Evidence` | Meaning | Values |
 | --- | --- | --- |
 | `Observed` | From the damage: who dealt it, and with what. Damage that names no one, which a mod deals the pawn while the game applies a hit to them that names its attacker, as extra damage from a damage worker, is that hit's. | `Tick`, `Place`, `Attacker`, `AttackerNamed`, `Unseen`, `WeaponDef` |
-| `Contextual` | An action matched the wound. | `Tick`, `Place` and `Context`. Operations add `Operation`, `Doctor`, `DoctorNamed` and `Failed`. Rituals can add `Performer` or `ContextDef`. A brain destroyed during downing can have the same attacker fields as `Observed`. Defensive quills can have the porcupine's race in `WeaponDef`. |
+| `Contextual` | An action matched the wound. | `Tick`, `Place` and `Context`. Operations add `Operation`, `Doctor`, `DoctorNamed` and `Failed`. Rituals can add `Performer` or `ContextDef`. Bioferrite extraction can add `Performer`. A brain destroyed during downing can have the same attacker fields as `Observed`. Defensive quills can have the porcupine's race in `WeaponDef`. |
 | `PreExisting` | Present when the pawn was generated, restored from a preset or found wounded. | `Context` can be `FoundWounded` or `Quest`. The time and place are unknown. |
 | `Inferred` | A visible condition could have destroyed the part. Keep the uncertainty when displaying it. | `Tick`, `Place`, `Context` set to `Disease`, `ContextDef` |
 | `Unrecorded` | Added with nothing that says why. | `Tick`, `Place` |
@@ -70,7 +70,8 @@ The properties:
 - `Unseen`: the player couldn't see the attacker when it struck. Old Wounds then keeps nothing about it, not even the weapon: `Attacker` and `WeaponDef` are null.
 - `WeaponDef`: the weapon's `defName`. The def may no longer be loaded, as after a mod is removed.
 - `Context` identifies the action or circumstances, including an operation, exposure, emergence, downing, defensive quills, blinding, scarification, psychic ritual, rescue, quest or probable disease. Its default is `None`.
-- `ContextDef` gives the def name of a psychic ritual or a suspected disease when known. `Performer` gives the name, number or kind of the pawn who performed a blinding or scarification. It is null if unknown or hidden.
+- `BioferriteExtraction` and `Electroharvester` identify injuries to a captive entity. `OrganDecay` identifies confirmed organ loss in Core and Anomaly. Its `Tick` dates the loss. Both forms use the same context and leave `ContextDef` empty to keep the origin of the disease private.
+- `ContextDef` gives the def name of a psychic ritual or a suspected disease when known. `Performer` gives the name, number or kind of the pawn who performed a blinding, scarification or bioferrite extraction. It is null if unknown or hidden.
 - `Operation`, `Doctor`, `DoctorNamed`, `Failed`: the operation, who did it and whether it failed. `Operation` returns the bill's label in the current language when the saved recipe and body part still match. Custom bills, missing defs and older saves keep the original label. `Doctor` is as `Attacker`: "Mara", "Paramedic 1" or "paramedic", or null where there was none or it isn't known, so check it for null first. `DoctorNamed` says whether it is a pawn's name, and is false where `Doctor` is null. For an emergence, `Operation` is the one it happened during, and there is no doctor.
 - `Merges` and `Last`: later injuries the game merged into this wound, as burns on one part merge, and the cause of the latest. The wound's own cause stays the first. Check `Last` for null.
 

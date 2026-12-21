@@ -31,7 +31,9 @@ Old Wounds adds no cause or date for wounds hidden when they first appeared. Its
 
 You can add Old Wounds to an existing save. Older wounds can show details the game still knows. Old Wounds records further damage from then on. Saving without the mod removes the records it added.
 
-Rescued refugees can show "found wounded" without a date. Old Wounds also identifies quest injuries, ritual blinding and scarification (Ideology), and psychic injuries from chronophagy, philophagy and psychophagy (Anomaly). If a disease could have destroyed a body part, the tooltip marks it as a probable cause.
+Rescued refugees can show "found wounded" without a date. Old Wounds also identifies quest injuries, ritual blinding and scarification (Ideology), and psychic injuries from chronophagy, philophagy and psychophagy (Anomaly). For captive entities, it identifies cuts from manual bioferrite extraction and burns from an electroharvester.
+
+When organ decay destroys an organ, the tooltip says "organ decay" and dates the loss. If a disease is only a possible explanation, the tooltip says so, as in "probably caused by carcinoma".
 
 In Options > Mod options > Old Wounds, choose the date, the time since the injury or both. You can also show age and place, change the order and separator, and highlight names and elapsed time. Changes apply immediately to existing wounds too.
 

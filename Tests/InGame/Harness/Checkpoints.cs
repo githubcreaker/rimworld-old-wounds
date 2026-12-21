@@ -63,6 +63,7 @@ namespace OWTest
         private static string expiredDate;
         private static int expiredShooterId;
         private static int expiredWoundId;
+        private static (int id, string sentence, string date, string cause) darkness;
 
         private static string ArmSave(ArmStage stage) => "OWTest_Arm_" + stage;
 
@@ -170,6 +171,10 @@ namespace OWTest
                         && parts.All(h => h == removed || Cause(h) == null),
                         "the loaded shoulder loss records only Mara's removal of the bionic arm", detail);
                     CheckExpiredBattle(map);
+                    if (ModsConfig.AnomalyActive)
+                    {
+                        CheckDarknessAfterReload(map);
+                    }
                     Finish(null);
                     return;
             }
@@ -183,12 +188,65 @@ namespace OWTest
             LoadArmCheckpoint(next);
         }
 
+        // Share Joy's twenty later fights and the final arm checkpoint. Keep only values across the reload.
+        private void DarknessAttack(Pawn victim)
+        {
+            darkness = default;
+            Hediff exposure = victim.health.AddHediff(HediffDefOf.DarknessExposure);
+            // The first interval schedules the attack. Advance only the clock until it falls due.
+            exposure.TickInterval(1);
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
+            exposure.TickInterval(1);
+            victim.health.RemoveHediff(exposure);
+            Hediff wound = victim.health.hediffSet.hediffs.FirstOrDefault(h => (h is Hediff_Injury || h is Hediff_MissingPart)
+                && h.combatLogEntry?.Target is BattleLogEntry_DamageTaken);
+            if (!Check(wound != null && Find.BattleLog.IsEntryActive(wound.combatLogEntry.Target)
+                    && !wound.combatLogText.NullOrEmpty(), "unnatural darkness wounds Lark and supplies a live battle log sentence"))
+            {
+                return;
+            }
+            WoundCause cause = Cause(wound);
+            darkness = (wound.loadID, Strip(wound.combatLogText), GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(victim.Map.Tile)),
+                Fields(cause));
+            string tip = Tip(wound, victim);
+            Check(cause?.Evidence == Evidence.Unrecorded && cause.Attacker == null && cause.Tick == Find.TickManager.TicksGame
+                && CountOf(tip, darkness.sentence) == 1 && CountOf(tip, "Cause:") == 1 && tip.Contains(darkness.date),
+                "Lark's wound shows the game's darkness sentence once with its date and no invented attacker", tip);
+        }
+
+        private void CheckDarknessAfterReload(Map map)
+        {
+            Pawn victim = TestPawn(map, "Lark");
+            Hediff wound = victim?.health.hediffSet.hediffs.FirstOrDefault(h => h.loadID == darkness.id);
+            string tip = wound == null ? "" : Tip(wound, victim);
+            Check(!darkness.sentence.NullOrEmpty() && wound != null && wound.combatLogEntry?.Target == null && !Find.BattleLog.AnyEntryConcerns(victim)
+                && Fields(Cause(wound)) == darkness.cause && Strip(wound.combatLogText) == darkness.sentence
+                && CountOf(tip, "Cause:") == 1 && CountOf(tip, darkness.sentence) == 1 && tip.Contains(darkness.date)
+                && (WhoShotLoaded ? CountOf(tip, "Occurred ") == 1 && !HasTimeSince(tip) : HasTimeSince(tip)),
+                "after expiry and reload Lark's wound keeps the original darkness sentence once and its date", tip);
+            Sample("unnatural darkness after expiry and reload", tip);
+        }
+
         /// <summary>
         /// Let BattleLog.Add retire a real fight. Only the clock advances between the later fights, so the injury
         /// cannot heal. The shot stays on the wound until the game saves the colony and drops its stale reference.
         /// </summary>
         private Hediff ExpireBattle(Map map, Pawn mara, Pawn bob)
         {
+            Pawn lark = null;
+            if (ModsConfig.AnomalyActive)
+            {
+                Rand.PushState(64781);
+                try
+                {
+                    lark = MakeColonist("Lark", map);
+                    DarknessAttack(lark);
+                }
+                finally
+                {
+                    Rand.PopState();
+                }
+            }
             Pawn victim = MakeColonist("Joy", map);
             Pawn shooter = MakeAttacker("Ted", Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false));
             expiredShooterId = shooter.thingIDNumber;
@@ -225,6 +283,10 @@ namespace OWTest
                 "the battle log itself drops the fight before the shooter is discarded or the wound saved",
                 log.Battles.Count + " battles, entry active: " + log.IsEntryActive(entry) + ", timestamp " + entry.Timestamp
                     + ", game tick " + Find.TickManager.TicksGame);
+            if (lark != null)
+            {
+                Check(!log.AnyEntryConcerns(lark), "the battle log drops Lark's darkness attack");
+            }
             Find.WorldPawns.RemoveAndDiscardPawnViaGC(shooter);
             Check(shooter.Discarded && !Find.WorldPawns.Contains(shooter) && wound.combatLogEntry?.Target == entry,
                 "the game discards Ted while Joy's wound still points to the old entry");

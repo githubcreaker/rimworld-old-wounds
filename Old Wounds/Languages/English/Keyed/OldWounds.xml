@@ -52,7 +52,7 @@
 	<OldWounds.FailedOperationBy>failed operation by {DOCTOR_indefinite}: {OPERATION}</OldWounds.FailedOperationBy>
 	<OldWounds.FailedOperation>failed operation: {OPERATION}</OldWounds.FailedOperation>
 
-	<!-- {PERFORMER} is the pawn performing the ritual, like {DOCTOR} above. The shorter lines apply
+	<!-- {PERFORMER} is the pawn performing the ritual or extracting bioferrite, like {DOCTOR} above. The shorter lines apply
 	     when the performer is unknown or hidden. {RITUAL} is the game's label, such as "chronophagy". -->
 	<OldWounds.Blinding>ritual blinding</OldWounds.Blinding>
 	<OldWounds.BlindingBy>ritual blinding by {PERFORMER_indefinite}</OldWounds.BlindingBy>
@@ -60,6 +60,9 @@
 	<OldWounds.ScarificationBy>ritual scarification by {PERFORMER_indefinite}</OldWounds.ScarificationBy>
 	<OldWounds.PsychicRitual>psychic ritual</OldWounds.PsychicRitual>
 	<OldWounds.PsychicRitualNamed>psychic ritual: {RITUAL}</OldWounds.PsychicRitualNamed>
+	<OldWounds.BioferriteExtraction>bioferrite extraction</OldWounds.BioferriteExtraction>
+	<OldWounds.BioferriteExtractionBy>bioferrite extraction by {PERFORMER_indefinite}</OldWounds.BioferriteExtractionBy>
+	<OldWounds.Electroharvester>electroharvester</OldWounds.Electroharvester>
 
 	<!-- Refugees have no known injury time. A quest can also hurt an existing pawn at a known time. -->
 	<OldWounds.FoundWounded>found wounded</OldWounds.FoundWounded>
@@ -67,6 +70,8 @@
 	<OldWounds.Quest>injured during a quest</OldWounds.Quest>
 	<!-- {DISEASE} is a visible condition, such as carcinoma. Keep the uncertainty in the translation. -->
 	<OldWounds.ProbableDisease>probably caused by {DISEASE}</OldWounds.ProbableDisease>
+	<!-- Confirmed by the loss of the organ. The source of the disease is unknown. -->
+	<OldWounds.OrganDecay>organ decay</OldWounds.OrganDecay>
 
 	<OldWounds.ExtremeCold>extreme cold</OldWounds.ExtremeCold>
 	<OldWounds.ExtremeHeat>extreme heat</OldWounds.ExtremeHeat>

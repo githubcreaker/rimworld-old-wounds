@@ -84,7 +84,7 @@ still in old saves. That part of the original mod's description is right.
 | Frostbite, heat burns, vacuum burns | `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn` call `TakeDamage` with no instigator. Heat and terrain burns use the same `Burn` def as fire, but only fire writes a log. |
 | Wounds on refugees, quest pawns and pod survivors | `HealthUtility.DamageUntilDowned` and `DamageLegsUntilIncapableOfMoving`; no log. A metalhorror's emergence uses `DamageUntilDowned` too. |
 | Rituals, executions, entities, acid and more | About 50 files call `TakeDamage` without `AssociateWithLog`: `JobDriver_Blind` (a `SurgicalCut`), `ExecutionUtility`, `JobDriver_Scarify` (adds a permanent injury directly), `CompDevourer`, `Projectile_Liquid`, `PitGate`, psychic rituals... |
-| A body part lost to disease | A carcinoma stage with `destroyPart` adds `MissingBodyPart` from `Hediff.TickInterval`, with no `DamageInfo`. |
+| A body part lost to disease | A carcinoma stage with `destroyPart` adds `MissingBodyPart` from `Hediff.TickInterval`, with no `DamageInfo`. For organ decay, `HediffComp_DestroyOrgan.DoDecayEffect` removes the disease before dealing damage to the organ. |
 | Later hits on a merged injury | Seven Core injuries have `canMerge`: `Burn`, `ElectricalBurn`, `ChemicalBurn`, `AcidBurn` (all via `BurnBase`), `Crush`, `Shredded` and `Frostbite`. Anomaly adds `PsychicInjury` and `PsychicInjurySkin`, Odyssey `VacuumBurn`. `Hediff.TryMergeWith` folds the new injury into the old one, which keeps its first cause and `tickAdded`. |
 | A missing part says "shot off" but not with what | `HediffSet.AddDirect` doesn't copy `sourceDef` and the other source fields to the new `MissingPart`. |
 
@@ -358,9 +358,11 @@ stay explained after recruitment.
 #### Action contexts
 
 Contexts are frames on a stack scoped to the current game, the patient and the
-action. A frame is popped only by the code that pushed it, in a Harmony
-finalizer, so an exception or a skipped original still pops it and the
-original exception is preserved. The prefix hands the finalizer a token, the
+action. The code that pushes a frame cleans it up in a Harmony finalizer or
+a `finally` block, so an exception still pops the frame and the original
+exception is preserved. A platform tick normally closes its frame in the
+first postfix and leaves the finalizer to handle exceptions.
+The prefix hands the finalizer a token, the
 frame's place counted from 1: when another mod's prefix skips the method,
 Harmony skips this prefix too, as it takes the pawn, but still runs the
 finalizer, which then gets 0 and pops nothing. The innermost frame that
@@ -377,6 +379,9 @@ over the surgical inspection that made it emerge.
 | Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. A frame applies only to damage with no attacker and no weapon, neither a thing nor a hediff such as an implanted claw, as each giver deals, and to the parts it destroys, which carry that damage: a hit another mod deals there names its attacker, and a wound added with no damage isn't the exposure's. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
 | Ritual blinding and scarification | `JobDriver_Blind.Blind` identifies the performer of an anonymous surgical cut to an eye. `JobDriver_Scarify.Scarify` applies only to a scarification added without damage to the specified part. Its performer comes from the executing scarification toil if its target matches. Hidden or unknown performers are omitted. | contextual |
 | Psychic rituals | `AgePawn` for chronophagy and `ApplyOutcome` for philophagy and psychophagy identify anonymous psychic damage to the target's brain. | contextual |
+| Bioferrite extraction | The extraction action of `JobDriver_ExtractBioferrite.MakeNewToils` identifies the platform and worker. Only an anonymous surgical cut to the captive with no part specified at `Thing.TakeDamage` counts. A hidden worker leaves no identity. | contextual |
+| Electroharvester | During `Building_HoldingPlatform.Tick`, an anonymous electrical burn with no part specified counts only if the pawn is the current occupant and an attached electroharvester has power. Both platform actions check the victim as the hit starts and the damage type again as each wound is added. | contextual |
+| Organ decay | At `HediffComp_DestroyOrgan.DoDecayEffect`, a visible case of organ decay on a living pawn identifies the organ. Only its loss to anonymous `Decayed` damage on that part with propagation disabled qualifies. The record dates the loss and retains nothing about how the disease began. Core and Anomaly use the same wording. | contextual |
 | Found wounded | `DownedRefugeeQuestUtility`, `GenStep_DownedRefugee` and `ThingSetMaker_RefugeePod` prepare a refugee. Only the anonymous, targeted damage from their downing or leg injury helpers counts. The time and place of injury are unknown. | pre-existing |
 | Quest injuries | A matching signal to `QuestPart_DamageUntilDowned` identifies its targets for the downing helper. A non-player pawn off the map with no known place or tile gets "found wounded during a quest" without a date. Other targets get "injured during a quest" with the recorded time. | pre-existing or contextual |
 | Disease part loss | Before `AddDirect` removes conditions on a missing part, check for one visible condition on that part whose current stage has `destroyPart`. Only infer a cause with no damage, last injury or matching action. Show the uncertainty explicitly. | inferred |
@@ -454,7 +459,8 @@ tests until the list is reviewed.
    A wound from pawn generation reads "unknown, from before Mara was first
    seen" using the pawn's current name. Rescue and quest arrivals can read
    "found wounded" or "found wounded during a quest". None has an injury
-   date. A probable disease reads "probably caused by carcinoma". Other
+   date. A probable disease reads "probably caused by carcinoma". A confirmed
+   loss to organ decay reads "organ decay". Other
    unknown causes say "not recorded", with the damage type if known. A brain lost as
    its owner was downed says what downed them on a line of its own: "Downed
    by: Vex (pirate gunner, Red Fang Band), with revolver (good)". The lines
@@ -685,7 +691,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 0.1.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 16 method(s):` with their names, `Other mods:
+  line of its own, `Patched 31 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
@@ -895,8 +901,12 @@ biosculpter's regeneration cycle and the scarless gene; cold and heat, from the
 race's own givers; the other metalhorror cases; and each expansion's sources
 below, vacuum in a space map in orbit among them. The main scenario also
 checks ritual performers, refugees and crashed pods, quest injuries before
-arrival and on the map, a kidney lost to carcinoma, surgery or a shot, and
-the three psychic rituals. A gene that prevents scars has nothing to test,
+arrival and on the map, a kidney lost to carcinoma, organ decay, surgery or
+a shot, and the three psychic rituals. With Anomaly it also checks the
+accelerated form of organ decay, manual bioferrite extraction, an
+electroharvester burn, interrupted digestion and corrosive spray. The
+reload scenario checks unnatural darkness after the battle leaves the log.
+A gene that prevents scars has nothing to test,
 as no scar forms.
 
 In every configuration:

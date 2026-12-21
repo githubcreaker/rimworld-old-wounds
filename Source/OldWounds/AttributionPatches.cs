@@ -11,6 +11,92 @@ namespace OldWounds
 {
     internal static partial class Patches
     {
+        // The extraction isn't a medical bill. Only the action bound to the job driver
+        // performs the extraction. Leave the movement and waiting actions alone.
+        [HarmonyPatch(typeof(JobDriver_ExtractBioferrite), "MakeNewToils")]
+        private static class BioferriteExtraction
+        {
+            private static void Postfix(JobDriver_ExtractBioferrite __instance, ref IEnumerable<Toil> __result)
+            {
+                if (__result != null)
+                {
+                    __result = WithExtraction(__instance, __result);
+                }
+            }
+
+            private static IEnumerable<Toil> WithExtraction(JobDriver_ExtractBioferrite driver, IEnumerable<Toil> toils)
+            {
+                foreach (Toil toil in toils)
+                {
+                    Action init = toil?.initAction;
+                    if (init?.Target == driver)
+                    {
+                        toil.initAction = () =>
+                        {
+                            int token = 0;
+                            try
+                            {
+                                if (driver.job?.targetA.Thing is Building_HoldingPlatform platform)
+                                {
+                                    token = ActionContexts.BeginPlatformAction(WoundContext.BioferriteExtraction, platform, driver.pawn);
+                                }
+                            }
+                            catch (Exception e) { WoundCauses.ReportOnce("bioferrite extraction", e); }
+                            try { init(); }
+                            finally { ActionContexts.PopTo(token); }
+                        };
+                    }
+                    yield return toil;
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(Building_HoldingPlatform), "Tick")]
+        private static class Electroharvester
+        {
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Building_HoldingPlatform __instance, out int __state)
+            {
+                __state = 0;
+                try { __state = ActionContexts.BeginPlatformAction(WoundContext.Electroharvester, __instance); }
+                catch (Exception e) { WoundCauses.ReportOnce("electroharvester", e); }
+            }
+
+            // End before other mods' postfixes can deal unrelated damage. Keep the
+            // finalizer for an exception in the original method.
+            [HarmonyPriority(Priority.First)]
+            private static void Postfix(ref int __state)
+            {
+                ActionContexts.PopTo(__state);
+                __state = 0;
+            }
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        // The disease is removed before the organ is destroyed. Remember only the
+        // affected part, never how the pawn acquired the disease or when it began.
+        [HarmonyPatch(typeof(HediffComp_DestroyOrgan), "DoDecayEffect")]
+        private static class OrganDecay
+        {
+            private static void Prefix(HediffComp_DestroyOrgan __instance, out int __state)
+            {
+                __state = 0;
+                try
+                {
+                    Hediff disease = __instance.parent;
+                    if (disease?.Part != null && disease.pawn != null && !disease.pawn.Dead && disease.Visible
+                        && (disease.def == HediffDefOf.OrganDecay || disease.def == HediffDefOf.OrganDecayCreepjoiner))
+                    {
+                        __state = ActionContexts.Push(WoundContext.OrganDecay, disease.pawn, part: disease.Part);
+                    }
+                }
+                catch (Exception e) { WoundCauses.ReportOnce("organ decay", e); }
+            }
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
         [HarmonyPatch(typeof(JobDriver_Blind), nameof(JobDriver_Blind.Blind))]
         private static class Blinding
         {

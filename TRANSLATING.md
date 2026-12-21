@@ -47,7 +47,7 @@ Which text makes which phrase is in the comments: `{ATTACKER}`, for one, is `Old
 
 The settings and wound tooltips follow the game's language. Old Wounds looks up labels for weapons, pawn kinds, diseases and psychic rituals again when you change languages. RimWorld supplies the dates, units of time and its own cause lines.
 
-Keep the uncertainty in `OldWounds.ProbableDisease`. The disease could have destroyed the part, but Old Wounds cannot confirm that it did. In `OldWounds.FoundWounded` and `OldWounds.QuestWounded`, the injury happened at an unknown time before the pawn was found.
+Keep the uncertainty in `OldWounds.ProbableDisease`. The disease could have destroyed the part, but Old Wounds cannot confirm that it did. `OldWounds.OrganDecay` is a confirmed cause. It gives no clue to the origin of the disease. In `OldWounds.FoundWounded` and `OldWounds.QuestWounded`, the injury happened at an unknown time before the pawn was found.
 
 A save keeps names and places as recorded. A battle log sentence, a tool label or a label from a missing mod may still be in the language used at the time. For operations, Old Wounds uses the current language when it can reconstruct the original bill from the recipe and body part. Older saves and custom bills keep the original wording when that information is unavailable.
 

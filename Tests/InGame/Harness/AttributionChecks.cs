@@ -39,13 +39,230 @@ namespace OWTest
                 if (ModsConfig.AnomalyActive)
                 {
                     PsychicRitualChecks(map, attacker);
+                    DevourerCheck(map);
+                    CorrosiveSprayCheck(map);
+                    CaptiveChecks(map, doctor, attacker);
+                    OrganDecayCheck(map, "Wren", HediffDefOf.OrganDecayCreepjoiner);
                 }
-                Check(ActionContexts.Depth == 0, "rescue, quest and ritual frames have all closed");
+                OrganDecayCheck(map, "Milo", HediffDefOf.OrganDecay);
+                Check(ActionContexts.Depth == 0, "the injury checks leave no action in progress");
             }
             finally
             {
                 Rand.PopState();
             }
+        }
+
+        private void OrganDecayCheck(Map map, string name, HediffDef disease)
+        {
+            Pawn patient = MakeColonist(name, map);
+            BodyPartRecord kidney = PartNamed(patient, "Kidney");
+            Hediff condition = patient.health.AddHediff(disease, kidney);
+            condition.Severity = disease.maxSeverity;
+            condition.TickInterval(1);
+            condition.PostTickInterval(1);
+            Hediff lost = MissingPart(patient, kidney);
+            Check(lost != null && !patient.health.hediffSet.hediffs.Contains(condition),
+                disease.defName + " destroys " + name + "'s kidney and removes the disease");
+            CheckActionWound(patient, lost, WoundContext.OrganDecay, "Decayed", "organ decay");
+
+            // Even the same damage must match the organ which is decaying.
+            BodyPartRecord other = patient.RaceProps.body.AllParts.Last(p => p.def == kidney.def);
+            int token = ActionContexts.Push(WoundContext.OrganDecay, patient, part: other);
+            try
+            {
+                DamageInfo damage = Plain(DefDatabase<DamageDef>.GetNamed("Decayed"), 100f, null, kidney);
+                Check(other != kidney && OldWounds.Capture.Record(patient, lost, damage, false).Evidence == Evidence.Unrecorded,
+                    "decay on the other kidney cannot explain " + name + "'s lost kidney");
+            }
+            finally { ActionContexts.PopTo(token); }
+        }
+
+        private void CaptiveChecks(Map map, Pawn worker, Pawn attacker)
+        {
+            IntVec3 cell = GenRadial.RadialCellsAround(map.Center, 60f, true).FirstOrDefault(c =>
+                CellRect.CenteredOn(c, 3).Cells.All(t => t.InBounds(map) && t.Standable(map) && t.GetFirstPawn(map) == null && t.GetEdifice(map) == null));
+            if (!Check(cell != default, "space for a holding platform and electroharvester"))
+            {
+                return;
+            }
+            var platform = (Building_HoldingPlatform)GenSpawn.Spawn(ThingDef.Named("HoldingPlatform"), cell, map);
+            platform.SetFaction(Faction.OfPlayer);
+            Pawn captive = PawnGenerator.GeneratePawn(PawnKindDef.Named("Devourer"), Faction.OfEntities);
+            captive.Name = new NameTriple("Tarn", "Tarn", LastName);
+            if (!Check(platform.innerContainer.TryAdd(captive) && platform.HeldPawn == captive, "the holding platform holds Tarn"))
+            {
+                return;
+            }
+            var holder = captive.GetComp<CompHoldingPlatformTarget>();
+            holder.Notify_HeldOnPlatform(platform.innerContainer);
+            holder.extractBioferrite = true;
+            List<Hediff> wounds = captive.health.hediffSet.hediffs;
+            var before = wounds.ToList();
+            var driver = new JobDriver_ExtractBioferrite { pawn = worker, job = JobMaker.MakeJob(JobDefOf.ExtractBioferrite, platform) };
+            var toils = (IEnumerable<Toil>)AccessTools.Method(typeof(JobDriver_ExtractBioferrite), "MakeNewToils").Invoke(driver, null);
+            Toil extract = toils.Last();
+            extract.actor = worker;
+            extract.initAction();
+            driver.ClearToils();
+            CheckNewWounds(WoundContext.BioferriteExtraction, DamageDefOf.SurgicalCut, "bioferrite extraction by " + worker.LabelShort, worker);
+
+            DamageDef burn = DamageDefOf.ElectricalBurn;
+            DamageDef cut = DamageDefOf.SurgicalCut;
+            Check(!platform.HasAttachedElectroharvester && During(WoundContext.Electroharvester, captive, new DamageInfo(burn, 2f)).Evidence == Evidence.Unrecorded,
+                "an electrical burn during a platform tick without an electroharvester stays anonymous");
+            Thing generator = GenSpawn.Spawn(ThingDefOf.Electroharvester, cell + IntVec3.East * 2, map);
+            generator.SetFaction(Faction.OfPlayer);
+            var devices = platform.GetComp<CompAffectedByFacilities>().LinkedFacilitiesListForReading;
+            if (!devices.Contains(generator))
+            {
+                devices.Add(generator);
+            }
+            // Supply power without building a grid. The platform itself must deal the burn.
+            var comp = generator.TryGetComp<CompPowerPlantElectroharvester>();
+            AccessTools.Field(typeof(CompPowerTrader), "powerOnInt").SetValue(comp, true);
+            Check(platform.HasAttachedElectroharvester, "the electroharvester is connected and powered");
+            before = wounds.ToList();
+            // With this seed the platform's own roll triggers the rare burn on the first tick.
+            Rand.PushState(67224);
+            try { platform.DoTick(); }
+            finally { Rand.PopState(); }
+            CheckNewWounds(WoundContext.Electroharvester, burn, "electroharvester");
+            foreach (var (action, kind) in new[] { (WoundContext.BioferriteExtraction, cut), (WoundContext.Electroharvester, burn) })
+            {
+                WoundCause named = During(action, captive, new DamageInfo(kind, 2f, instigator: attacker));
+                Check(named.Evidence == Evidence.Observed && named.Attacker == attacker.LabelShort,
+                    "a named hit during " + action + " still credits its attacker");
+                Check(During(action, worker, new DamageInfo(kind, 2f)).Evidence == Evidence.Unrecorded
+                    && During(action, captive, new DamageInfo(kind == burn ? cut : burn, 2f)).Evidence == Evidence.Unrecorded
+                    && During(action, captive, Plain(kind, 2f, null, captive.RaceProps.body.corePart)).Evidence == Evidence.Unrecorded,
+                    action + " ignores damage to another pawn, a different damage type and targeted damage");
+            }
+            // A connected device alone cannot explain a burn, or a recent extraction another cut.
+            foreach (DamageDef kind in new[] { burn, cut })
+            {
+                Check(During(WoundContext.None, captive, new DamageInfo(kind, 2f)).Evidence == Evidence.Unrecorded,
+                    "an unrelated " + kind.label + " on the held pawn stays anonymous");
+            }
+            platform.EjectContents();
+            Check(AllTestPawns(map).Contains(captive), "Tarn's cut and burn join the save and reload comparison");
+
+            // Simulate another mod's damage through the same two frames without changing the
+            // wounds saved for reload. The part is chosen between TakeDamage and AddDirect.
+            WoundCause During(WoundContext action, Pawn pawn, DamageInfo damage)
+            {
+                int outer = action == WoundContext.None ? 0 : ActionContexts.BeginPlatformAction(action, platform, worker);
+                int hit = ActionContexts.PushHit(pawn, damage);
+                try
+                {
+                    BodyPartRecord part = pawn.RaceProps.body.corePart;
+                    damage.SetHitPart(part);
+                    var wound = HediffMaker.MakeHediff(HealthUtility.GetHediffDefFromDamage(damage.Def, pawn, part), pawn, part);
+                    return OldWounds.Capture.Record(pawn, wound, damage, false);
+                }
+                finally
+                {
+                    ActionContexts.PopTo(hit);
+                    ActionContexts.PopTo(outer);
+                }
+            }
+
+            void CheckNewWounds(WoundContext context, DamageDef damage, string description, Pawn performer = null)
+            {
+                var added = wounds.Except(before).Where(h => h.Visible && OldWounds.Capture.Eligible(h)).ToList();
+                var listed = added.Except(UnderLostParts(captive, added)).ToList();
+                Check(listed.Count > 0, context + " wounds the captive");
+                foreach (Hediff wound in listed)
+                {
+                    CheckActionWound(captive, wound, context, damage.defName, description, performer);
+                }
+            }
+        }
+
+        private void CheckActionWound(Pawn patient, Hediff wound, WoundContext context, string damage, string description, Pawn performer = null)
+        {
+            string tip = wound == null ? "" : Tip(wound, patient);
+            Check(Cause(wound) is WoundCause c && c.Evidence == Evidence.Contextual && c.Context == context
+                && c.damageDef == damage && c.Doctor == null && c.Attacker == null && c.Performer == performer?.LabelShort
+                && c.ContextDef == null && c.contextLabel == null && c.Tick == Find.TickManager.TicksGame
+                && CountOf(tip, "Cause:") == 1 && tip.Split('\n').Contains("Cause: " + description) && HasTimeSince(tip)
+                && tip.Contains(GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(patient.MapHeld.Tile))),
+                patient.LabelShort + "'s wound records only " + description + " and its date", Describe(wound) + "\n" + tip);
+            Sample(context.ToString(), tip);
+        }
+
+        private void DevourerCheck(Map map)
+        {
+            // Leave room to drop the victim away from the rest of the test colony.
+            IntVec3 site = GenRadial.RadialCellsAround(map.Center, 45f, true).FirstOrDefault(c =>
+                CellRect.CenteredOn(c, 2).Cells.All(t => t.InBounds(map) && t.Standable(map) && t.GetFirstPawn(map) == null));
+            if (!Check(site != default, "the devourer has room to release Elva"))
+            {
+                return;
+            }
+            Pawn victim = MakeColonist("Elva", map, position: site + IntVec3.East);
+            Pawn beast = PawnGenerator.GeneratePawn(PawnKindDef.Named("Devourer"), Faction.OfEntities);
+            GenSpawn.Spawn(beast, site, map);
+            CompDevourer stomach = beast.GetComp<CompDevourer>();
+            stomach.StartDigesting(site + IntVec3.West, victim);
+            if (!Check(stomach.DigestingPawn == victim && !victim.Spawned && beast.CurJobDef == JobDefOf.DevourerDigest,
+                    "the devourer swallows Elva and starts digesting"))
+            {
+                return;
+            }
+            // Interrupt the real digestion job. Its finish action releases Elva and deals the
+            // damage. Keep the devourer from immediately choosing another target.
+            for (int i = 0; i < GenTicks.TicksPerRealSecond; i++)
+            {
+                stomach.CompTick();
+            }
+            beast.jobs.EndCurrentJob(JobCondition.InterruptForced, startNewJob: false);
+            Check(victim.Spawned && !victim.Dead && !stomach.Digesting, "the devourer releases Elva alive");
+            AcidWounds(victim, beast, beast.KindLabel, "interrupted digestion");
+        }
+
+        private void CorrosiveSprayCheck(Map map)
+        {
+            bool Open(IntVec3 cell) => cell.InBounds(map) && cell.Standable(map) && cell.GetThingList(map).Count == 0;
+            if (!Check(TryFindMeleeCells(GenRadial.RadialCellsAround(map.Center, 35f, true), Open, out IntVec3 target, out IntVec3 from),
+                    "two empty cells for the corrosive spray projectile"))
+            {
+                return;
+            }
+            Pawn victim = MakeColonist("Nila", map, position: target);
+            // Use a named launcher to isolate the projectile. Generating a ghoul in the populated
+            // test colony can throw in Pawn_MutantTracker.Turn before the shot, with all DLC.
+            Pawn launcher = MakeColonist("Fenn", map, position: from);
+            // The spray targets cells. A direct hit on a pawn would exclude it from the liquid's splash.
+            var fluid = (Projectile_Liquid)GenSpawn.Spawn(ThingDef.Named("Proj_CorrosiveFluid"), from, map);
+            fluid.Launch(launcher, target, target, ProjectileHitFlags.IntendedTarget);
+            for (int i = 0; i < 120 && fluid.Spawned; i++)
+            {
+                fluid.DoTick();
+            }
+            Check(fluid.Destroyed, "the corrosive fluid reaches Nila's cell");
+            AcidWounds(victim, launcher, "Fenn", "corrosive spray");
+        }
+
+        private void AcidWounds(Pawn victim, Pawn source, string expected, string what)
+        {
+            // Both victims started healthy. Check even a wound the mod might mistakenly leave out.
+            List<Hediff> added = victim.health.hediffSet.hediffs.Where(h => h.Visible && (h is Hediff_Injury || h is Hediff_MissingPart)).ToList();
+            List<Hediff> listed = added.Except(UnderLostParts(victim, added)).ToList();
+            if (!Check(listed.Count > 0, what + " leaves a visible injury or missing part"))
+            {
+                return;
+            }
+            foreach (Hediff wound in listed)
+            {
+                string tip = Tip(wound, victim);
+                Check(Cause(wound) is WoundCause c && c.Evidence == Evidence.Observed && c.damageDef == DamageDefOf.AcidBurn.defName
+                    && c.sourceId == source.thingIDNumber && c.Attacker == expected && c.Tick == Find.TickManager.TicksGame
+                    && CountOf(tip, "Cause:") == 1 && ModLines(tip).Contains(expected) && HasTimeSince(tip)
+                    && tip.Contains(GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(source.Map.Tile))),
+                    what + " credits " + expected + " and dates the wound on " + wound.Part?.Label, Describe(wound) + "\n" + tip);
+            }
+            Sample(what, Tip(listed[0], victim));
         }
 
         private void RescueChecks(Map map)

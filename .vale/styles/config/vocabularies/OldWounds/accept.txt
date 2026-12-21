@@ -1,10 +1,12 @@
 [A-Za-z]'s
+[Bb]ioferrite
 [Bb]iosculpt(er|ers|ing)
 [Bb]iosignatures?
 [Cc]hronophagy
 [Dd]ecompil(e|ed|es|ing|ation)
 [Dd]ef(s|'s)?
 [Dd]espawn(s|ed)?
+[Ee]lectroharvesters?
 [Ff]leshbeast(s|'s)?
 [Gg]ameplay
 [Hh]ediffs?

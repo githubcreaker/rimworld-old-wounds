@@ -236,13 +236,18 @@ The checks in [AttributionChecks.cs](Harness/AttributionChecks.cs) run in the ex
 
 - A downed refugee, a crashed pod survivor and a pawn placed at a rescue site have no invented time or place. A quest prepares a guest before arrival and downs another pawn on the map. Only the latter gets the date and place. A pawn outside the quest keeps its own cause.
 - Carcinoma destroys a kidney. The tooltip marks the disease as probable. An early stage, a condition on the other kidney and a hidden condition do not qualify. Surgery and gunfire on diseased kidneys keep their own causes.
+- Organ decay destroys Milo's kidney in every configuration. With Anomaly, the accelerated form destroys Wren's. Both losses say "organ decay", with the date of the loss and no record of how the disease began. The other kidney cannot supply the cause.
+- With Anomaly, Mara's extraction job cuts Tarn on a holding platform. A powered electroharvester burns Tarn on the platform's next tick. Each wound must name its own cause and date. The checks also cover a hidden worker, an unconnected platform, other hits during the actions and damage after them. Releasing Tarn puts the wounds in the save and reload comparison.
 - With Ideology, the checks exercise blinding, direct scarification and the scarification job's final action. With Anomaly, they run the part of each of chronophagy, philophagy and psychophagy that causes psychic injury. A hit from a named attacker and an unrelated psychic injury keep their own causes.
+- With Anomaly, a devourer swallows Elva and releases her when digestion stops early. In a separate check, a named colonist fires the corrosive spray projectile at another pawn's cell. This tests the projectile independently of ghoul generation. Each visible injury or missing part must name the right attacker and show the date.
 
 ### Saves for Bob's arm and the battle log
 
 After checking the ordinary colony, `load` opens the copy that `main` saved when Bob still had Zed's hand scar. Vex shoots off the arm, Mara installs a bionic arm, then she removes it. After each change, `load` saves the colony and reloads it before going on. It checks Vex's rifle, date and place, the absence of any cause on the bionic arm in the save and in the game, and finally that only Mara's removal remains. The other scenarios keep using the ordinary colony.
 
 Before the last save, Ted shoots Joy. The harness advances the clock past the battle log's cutoff and adds 20 later battles without giving Joy time to heal. The game keeps the original entry after 19 battles and drops it after 20. The harness then has the game discard Ted. Saving clears the wound's reference to the entry. After loading, the wound still has the same cause and date, and the tooltip shows the original sentence once.
+
+With Anomaly, Lark suffers a wound from unnatural darkness just before Ted shoots Joy. The same 20 battles push the darkness attack out of the log. The check compares Lark's tooltip with the game's original sentence while the entry is live and again after the reload. The sentence must appear once, with the original date and no invented attacker.
 
 ## Checking the runner hooks
 

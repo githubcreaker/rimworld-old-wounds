@@ -56,6 +56,9 @@ namespace OldWounds
         Quest,
         Disease,
         PsychicRitual,
+        BioferriteExtraction,
+        Electroharvester,
+        OrganDecay,
     }
 
     /// <summary>
@@ -162,7 +165,7 @@ namespace OldWounds
         /// <summary>The disease or psychic ritual's <c>defName</c>, where known.</summary>
         public string ContextDef => contextDef;
 
-        /// <summary>Who performed a blinding or scarification, if known and visible.</summary>
+        /// <summary>Who performed a blinding, scarification or bioferrite extraction, if known and visible.</summary>
         public string Performer => performer ?? performerIs?.Now;
 
         /// <summary>The game tick the wound happened at, or -1 where that isn't known.</summary>

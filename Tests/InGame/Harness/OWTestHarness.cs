@@ -50,6 +50,8 @@ namespace OWTest
             (typeof(Hediff_MetalhorrorImplant), "Emerge"), (typeof(Pawn_HealthTracker), "CheckForStateChange"),
             (typeof(CompPorcupine), "PostPostApplyDamage"), (typeof(Hediff), "CopyFrom"), (typeof(Thing), "TakeDamage"),
             (typeof(JobDriver_Blind), "Blind"), (typeof(JobDriver_Scarify), "Scarify"), (typeof(JobDriver_Scarify), "MakeNewToils"),
+            (typeof(JobDriver_ExtractBioferrite), "MakeNewToils"), (typeof(Building_HoldingPlatform), "Tick"),
+            (typeof(HediffComp_DestroyOrgan), "DoDecayEffect"),
             (typeof(PsychicRitualToil_Chronophagy), "AgePawn"), (typeof(PsychicRitualToil_Philophagy), "ApplyOutcome"),
             (typeof(PsychicRitualToil_Psychophagy), "ApplyOutcome"), (typeof(DownedRefugeeQuestUtility), "GenerateRefugee"),
             (typeof(GenStep_DownedRefugee), "ScatterAt"), (typeof(ThingSetMaker_RefugeePod), "Generate"),
@@ -3762,6 +3764,16 @@ namespace OWTest
                 "the unseen attacker's cut records nothing about it", cut != null ? Describe(cut) : "no cut");
             string tip = cut != null ? Tip(cut, victim) : "";
             Check(tip.Contains("Cause: an unseen attacker") && !tip.Contains("Ghost") && !tip.Contains(enemy.Name), "its tooltip says only \"an unseen attacker\"", tip);
+
+            int token = ActionContexts.Push(WoundContext.BioferriteExtraction, victim, source: ghost);
+            try
+            {
+                WoundCause extraction = OldWounds.Capture.Record(victim, cut, Plain(DamageDefOf.SurgicalCut, 2f, null, leg), false);
+                Check(extraction.Performer == null && extraction.performerIs == null && extraction.sourceId == -1
+                    && CauseText.Description(extraction, cut) == "bioferrite extraction",
+                    "a hidden worker leaves no identity on the extraction record or in its tooltip");
+            }
+            finally { ActionContexts.PopTo(token); }
         }
 
         private void SaveColony(Map map)

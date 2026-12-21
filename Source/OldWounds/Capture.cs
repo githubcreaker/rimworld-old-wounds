@@ -362,6 +362,7 @@ namespace OldWounds
                 {
                     case WoundContext.Blinding:
                     case WoundContext.Scarification:
+                    case WoundContext.BioferriteExtraction:
                         if (frame.source is Pawn performer && !performer.IsHiddenFromPlayer())
                         {
                             cause.sourceId = performer.thingIDNumber;

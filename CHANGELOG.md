@@ -11,7 +11,8 @@ First release for RimWorld 1.7. Requires Harmony. No DLC required.
 - When injuries merge, the tooltip keeps the first cause, counts later hits and shows the most recent one. Several pieces of the same blast hitting the wound at once count as one hit. Each porcupine quill counts separately.
 - Wounds a pawn started with and injuries a refugee brings to a rescue site or crashed pod have no known date. Quest injuries distinguish guests found wounded from pawns downed during the quest.
 - Ritual blinding and scarification (Ideology) name the performer when known. Psychic injuries from chronophagy, philophagy and psychophagy (Anomaly) name the ritual.
-- A disease that could have destroyed a missing part appears as a probable cause. Known causes such as operations and gunshots take priority.
+- Cuts from manual bioferrite extraction name the worker when known. Burns from an electroharvester name the device (Anomaly).
+- When organ decay destroys an organ, the tooltip dates the loss and gives the cause as "organ decay". A disease that could have destroyed a missing part appears as a probable cause. Known causes such as operations and gunshots take priority.
 - Old Wounds adds no cause or date for wounds hidden when they first appeared. Its own text calls a hidden attacker "an unseen attacker". The game's battle log sentences appear unchanged and may say more.
 - In Options > Mod options > Old Wounds, choose how to show the date, time since the injury, age and place. You can highlight names and elapsed time.
 - Translators can change the title in Mod options, the wording and punctuation of the cause line, and the word order, articles and forms of names.

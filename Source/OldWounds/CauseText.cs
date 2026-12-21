@@ -678,6 +678,12 @@ namespace OldWounds
             return label.NullOrEmpty() ? null : Noun.Label(label);
         }
 
+        private static string Performed(WoundCause cause, string action, string by)
+        {
+            Noun performer = Who(cause.performer, cause.performerNamed, cause.performerIs);
+            return performer == null ? action.Translate().RawText : Fill(by, performer.Named("PERFORMER"));
+        }
+
         private static string ContextText(WoundCause cause)
         {
             switch (cause.context)
@@ -685,12 +691,15 @@ namespace OldWounds
                 case WoundContext.Quest:
                     return "OldWounds.Quest".Translate().RawText;
                 case WoundContext.Blinding:
+                    return Performed(cause, "OldWounds.Blinding", "OldWounds.BlindingBy");
                 case WoundContext.Scarification:
-                    Noun performer = Who(cause.performer, cause.performerNamed, cause.performerIs);
-                    bool blind = cause.context == WoundContext.Blinding;
-                    return performer == null
-                        ? (blind ? "OldWounds.Blinding" : "OldWounds.Scarification").Translate().RawText
-                        : Fill(blind ? "OldWounds.BlindingBy" : "OldWounds.ScarificationBy", performer.Named("PERFORMER"));
+                    return Performed(cause, "OldWounds.Scarification", "OldWounds.ScarificationBy");
+                case WoundContext.BioferriteExtraction:
+                    return Performed(cause, "OldWounds.BioferriteExtraction", "OldWounds.BioferriteExtractionBy");
+                case WoundContext.Electroharvester:
+                    return "OldWounds.Electroharvester".Translate().RawText;
+                case WoundContext.OrganDecay:
+                    return "OldWounds.OrganDecay".Translate().RawText;
                 case WoundContext.PsychicRitual:
                     string ritual = Label<PsychicRitualDef>(cause.contextDef, cause.contextLabel);
                     return ritual.NullOrEmpty() ? "OldWounds.PsychicRitual".Translate().RawText

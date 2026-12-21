@@ -19,7 +19,8 @@ RimWorld describes many combat injuries in the battle log. The tooltip keeps tha
 
 - **Combat.** The cause can include the attacker's name, role or species, faction at the time, weapon and its quality. For an animal or an unarmed attacker, it can say what they hit with. If the wound's label already names the weapon, as in "Gunshot (assault rifle)", Old Wounds leaves it out of its own cause line. It also credits the attacker for extra damage from the hit, such as damage from the rending claws in Alpha Animals.
 - **Operations.** The tooltip names the procedure and the doctor and says if the operation failed.
-- **Disease.** If a visible disease could have destroyed a missing part, the tooltip marks the cause as uncertain, as in "probably caused by carcinoma". A shot or an operation that removed the part keeps its own cause.
+- **Disease.** When organ decay destroys an organ, the tooltip says "organ decay" and dates the loss. If a disease is only a possible explanation, the tooltip says so, as in "probably caused by carcinoma". A shot or an operation that removed the part keeps its own cause.
+- **Captive entities (Anomaly).** A cut from manual bioferrite extraction names the worker when known. A burn from an electroharvester names the device.
 - **Rituals.** Blinding and scarification (Ideology) name the performer when known. Psychic injuries from chronophagy, philophagy and psychophagy (Anomaly) name the ritual.
 - **Exposure.** Old Wounds can identify extreme cold, extreme heat, burning ground and vacuum. For burning ground it can also name the terrain.
 - **Repeated injuries.** When RimWorld merges injuries on one body part, the tooltip keeps the first cause, counts later hits and shows the most recent one. Several pieces of the same blast hitting that wound at once count as one hit.

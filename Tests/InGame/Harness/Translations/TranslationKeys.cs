@@ -14,6 +14,7 @@ namespace OWTest
             "OldWounds.Age", "OldWounds.Place", "OldWounds.Separator", "OldWounds.MergedOnce", "OldWounds.MergedMany",
             "OldWounds.OnRecord", "OldWounds.LessThanAnHour", "OldWounds.Emerged", "OldWounds.EmergedDuring",
             "OldWounds.Blinding", "OldWounds.BlindingBy", "OldWounds.Scarification", "OldWounds.ScarificationBy",
+            "OldWounds.BioferriteExtraction", "OldWounds.BioferriteExtractionBy", "OldWounds.Electroharvester", "OldWounds.OrganDecay",
             "OldWounds.PsychicRitual", "OldWounds.PsychicRitualNamed", "OldWounds.FoundWounded", "OldWounds.Quest",
             "OldWounds.QuestWounded", "OldWounds.ProbableDisease",
             "OldWounds.LostWhenDowned", "OldWounds.DownedBy", "OldWounds.FurtherOnce", "OldWounds.FurtherMany", "OldWounds.Quills",

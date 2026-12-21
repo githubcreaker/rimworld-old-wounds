@@ -24,8 +24,9 @@ namespace OldWounds
             public Pawn doctor;
             public SavedOperation operation;
             public bool failed;
-            /// <summary>What the context comes from, where it names a thing: the animal whose quills they are.</summary>
+            /// <summary>The animal whose quills they are, or the pawn performing an action.</summary>
             public Thing source;
+            public Building_HoldingPlatform platform;
             public BodyPartRecord part;
             public PsychicRitualDef ritual;
             public List<Pawn> questTargets;
@@ -42,15 +43,42 @@ namespace OldWounds
         [ThreadStatic] private static int depth;
 
         /// <summary>Pushes a frame and returns its token, which the finalizer gives back to <see cref="PopTo"/>.</summary>
-        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, SavedOperation operation = null, Thing source = null) =>
-            Push(new Frame { context = context, patient = patient, doctor = doctor, operation = operation, source = source });
+        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, SavedOperation operation = null, Thing source = null, BodyPartRecord part = null) =>
+            Push(new Frame { context = context, patient = patient, doctor = doctor, operation = operation, source = source, part = part });
+
+        // This frame has no patient and cannot claim wounds. Check the occupant and power only
+        // when the platform deals damage, not on every tick of every platform.
+        internal static int BeginPlatformAction(WoundContext context, Building_HoldingPlatform platform, Pawn performer = null) =>
+            Push(new Frame { context = context, platform = platform, source = performer });
 
         /// <summary>
-        /// Pushes a frame for a hit on this pawn as the game applies it, if its damage names who or what dealt it, and
-        /// returns its token; 0, pushing nothing, for damage that names no one.
+        /// Pushes a frame for a hit that names its source, or an anonymous hit from a holding platform action.
         /// </summary>
-        internal static int PushHit(Pawn patient, DamageInfo dinfo) =>
-            Capture.NamesAttacker(dinfo) ? Push(new Frame { patient = patient, hit = true, damage = dinfo }) : 0;
+        internal static int PushHit(Pawn patient, DamageInfo dinfo)
+        {
+            if (Capture.NamesAttacker(dinfo))
+            {
+                return Push(new Frame { patient = patient, hit = true, damage = dinfo });
+            }
+            // Both platform actions let the game choose the part. By AddDirect the damage
+            // already names a part, so check here, before applying the hit.
+            if (depth == 0 || dinfo.HitPart != null)
+            {
+                return 0;
+            }
+            ref Frame caller = ref stack[depth - 1];
+            if (caller.platform == null || !PlatformDamage(caller.context, dinfo.Def)
+                || caller.platform.HeldPawn != patient
+                || caller.context == WoundContext.Electroharvester && !caller.platform.HasAttachedElectroharvester)
+            {
+                return 0;
+            }
+            return Push(caller.context, patient, source: caller.source);
+        }
+
+        private static bool PlatformDamage(WoundContext context, DamageDef damage) =>
+            context == WoundContext.BioferriteExtraction && damage == DamageDefOf.SurgicalCut
+            || context == WoundContext.Electroharvester && damage == DamageDefOf.ElectricalBurn;
 
         internal static int PushRitual(WoundContext context, Pawn patient, BodyPartRecord part, Pawn performer = null, PsychicRitualDef ritual = null) =>
             Push(new Frame { context = context, patient = patient, part = part, source = performer, ritual = ritual });
@@ -173,6 +201,13 @@ namespace OldWounds
         {
             switch (frame.context)
             {
+                case WoundContext.BioferriteExtraction:
+                case WoundContext.Electroharvester:
+                    return IsAnonymous(dinfo) && PlatformDamage(frame.context, dinfo.Value.Def);
+                case WoundContext.OrganDecay:
+                    return hediff is Hediff_MissingPart && hediff.Part == frame.part && IsAnonymous(dinfo)
+                        && dinfo.Value.HitPart == frame.part && !dinfo.Value.AllowDamagePropagation
+                        && dinfo.Value.Def?.defName == "Decayed";
                 case WoundContext.Blinding:
                     return IsAnonymous(dinfo) && dinfo.Value.Def == DamageDefOf.SurgicalCut
                         && hediff?.Part?.def == BodyPartDefOf.Eye && dinfo.Value.HitPart == hediff.Part;
