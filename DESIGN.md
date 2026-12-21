@@ -193,8 +193,9 @@ and a list view to read the result.
   hands, if it is that weapon; otherwise none. The damage's comes first, as a
   mod may change the attacker's weapon between the shot and the hit; tool or
   body part used; damage def.
-- The action, including a ritual's performer when known. Disease and psychic
-  ritual records keep the def name and a fallback label for language changes.
+- The action, including a ritual's performer when known. A suspected disease,
+  psychic ritual or identified fishing outcome keeps its def name and a
+  fallback label for language changes.
 - For merged injuries: the first cause, the most recent one and a count.
 
 The `operation` field still holds the original bill label. For a bill the
@@ -222,6 +223,10 @@ saves it. There are no hard references to pawns, defs, world objects or
 log entries.
 
 ### 4.4 Capture and storage
+
+The [injury source checklist](INJURY-SOURCES.md) pairs each known source
+with the expected tooltip, limitations, effects of other mods and a way to
+check it. Update it with changes to these rules.
 
 **Capture** is a postfix on `HediffSet.AddDirect(hediff, dinfo,
 damageResult)`, which every normal addition passes through. It reads the
@@ -374,7 +379,7 @@ over the surgical inspection that made it emerge.
 | Damage with an instigator | `DamageInfo` | observed |
 | Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker. It takes such damage for the hit's own doing: damage that another mod deals the same pawn for another reason while the hit is applied, naming no one, would take the hit's attacker too. None of the tested mods does | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
-| Generated pawn | `PawnGenerator.IsBeingGenerated(pawn)`; also `AgeInjuryUtility`'s peg leg | pre-existing, date unknown |
+| Generated pawn or map | `PawnGenerator.IsBeingGenerated(pawn)` or a game state other than `ProgramState.Playing`. This covers `AgeInjuryUtility`'s peg leg, ancient pod occupants and simulated killings during map initialization. A mod that runs the same helpers after play resumes can give those wounds an apparent current date and attacker. | pre-existing, date unknown |
 | Pawn loaded from a Character Editor preset | A mark on the pawn while the preset gives it its wounds again, which happens when the editor clones a pawn, imports one saved in another game or changes a pawn's race. The preset keeps each wound's kind, part and severity, none of Old Wounds' records, and gives them back with no damage. Damage dealt meanwhile, as by another mod, is recorded as any other, and so is a wound added in the editor one at a time. Patched only where Character Editor is loaded, on its method of that exact signature, `static void (Pawn, string)`; where it is but without it, as after an update that changed it, a warning says once that a preset's wounds will read "not recorded". | pre-existing, date unknown |
 | Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. A frame applies only to damage with no attacker and no weapon, neither a thing nor a hediff such as an implanted claw, as each giver deals, and to the parts it destroys, which carry that damage: a hit another mod deals there names its attacker, and a wound added with no damage isn't the exposure's. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
 | Ritual blinding and scarification | `JobDriver_Blind.Blind` identifies the performer of an anonymous surgical cut to an eye. `JobDriver_Scarify.Scarify` applies only to a scarification added without damage to the specified part. Its performer comes from the executing scarification toil if its target matches. Hidden or unknown performers are omitted. | contextual |
@@ -382,6 +387,8 @@ over the surgical inspection that made it emerge.
 | Bioferrite extraction | The extraction action of `JobDriver_ExtractBioferrite.MakeNewToils` identifies the platform and worker. Only an anonymous surgical cut to the captive with no part specified at `Thing.TakeDamage` counts. A hidden worker leaves no identity. | contextual |
 | Electroharvester | During `Building_HoldingPlatform.Tick`, an anonymous electrical burn with no part specified counts only if the pawn is the current occupant and an attached electroharvester has power. Both platform actions check the victim as the hit starts and the damage type again as each wound is added. | contextual |
 | Organ decay | At `HediffComp_DestroyOrgan.DoDecayEffect`, a visible case of organ decay on a living pawn identifies the organ. Only its loss to anonymous `Decayed` damage on that part with propagation disabled qualifies. The record dates the loss and retains nothing about how the disease began. Core and Anomaly use the same wording. | contextual |
+| Destroyed cryptosleep casket | At `Building_Casket.Destroy`, keep the original map of a cryptosleep casket being destroyed with `KillFinalize`. The casket leaves the map before the injury. Match only a pawn still inside when `HealthUtility.DamageUntilDowned` starts, and only anonymous damage to a specified part with propagation disabled. Deconstruction does not qualify. | contextual |
+| Fishing accident (Odyssey) | During the final action of `JobDriver_Fish.CompleteFishingToil`, match a hit on the angler against the current negative catch tick and the outcomes returned by `FishingUtility.GetNegativeFishingOutcomes`. A new letter for the pawn can identify the outcome after the hit. See [fishing outcomes](INJURY-SOURCES.md#fishing-outcomes) for the matching rules and how other mods can affect them. | contextual |
 | Found wounded | `DownedRefugeeQuestUtility`, `GenStep_DownedRefugee` and `ThingSetMaker_RefugeePod` prepare a refugee. Only the anonymous, targeted damage from their downing or leg injury helpers counts. The time and place of injury are unknown. | pre-existing |
 | Quest injuries | A matching signal to `QuestPart_DamageUntilDowned` identifies its targets for the downing helper. A non-player pawn off the map with no known place or tile gets "found wounded during a quest" without a date. Other targets get "injured during a quest" with the recorded time. | pre-existing or contextual |
 | Disease part loss | Before `AddDirect` removes conditions on a missing part, check for one visible condition on that part whose current stage has `destroyPart`. Only infer a cause with no damage, last injury or matching action. Show the uncertainty explicitly. | inferred |
@@ -460,7 +467,9 @@ tests until the list is reviewed.
    seen" using the pawn's current name. Rescue and quest arrivals can read
    "found wounded" or "found wounded during a quest". None has an injury
    date. A probable disease reads "probably caused by carcinoma". A confirmed
-   loss to organ decay reads "organ decay". Other
+   loss to organ decay reads "organ decay". A casket injury reads
+   "destruction of a cryptosleep casket". Fishing injuries read "fishing
+   accident" with the translated letter title in brackets when known. Other
    unknown causes say "not recorded", with the damage type if known. A brain lost as
    its owner was downed says what downed them on a line of its own: "Downed
    by: Vex (pirate gunner, Red Fang Band), with revolver (good)". The lines
@@ -691,7 +700,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 0.1.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 31 method(s):` with their names, `Other mods:
+  line of its own, `Patched 34 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
@@ -878,7 +887,9 @@ vanilla's fields at draw time:
    hediff, the hidden-information rules, the tooltip and the fallback for
    existing saves. Contexts: damage with an instigator, operations with
    outcomes, generated pawns, exposure, refugee and quest injuries, disease
-   inference, Ideology rituals and three Anomaly psychic rituals.
+   inference, Ideology rituals and three Anomaly psychic rituals. The
+   [injury source checklist](INJURY-SOURCES.md) includes organ decay, injuries
+   to captive entities, casket destruction and Odyssey fishing accidents.
 2. **More attribution.** Other Anomaly entities remain candidates.
    Duplicated pawns are built (4.3).
 3. **Extras:** settings (the time line's are built: section 4.5),
@@ -906,6 +917,9 @@ a shot, and the three psychic rituals. With Anomaly it also checks the
 accelerated form of organ decay, manual bioferrite extraction, an
 electroharvester burn, interrupted digestion and corrosive spray. The
 reload scenario checks unnatural darkness after the battle leaves the log.
+The main and reload scenarios check injuries from casket destruction and,
+with Odyssey, six fishing accidents. The orbit map also tests ancient pod
+occupants and simulated killings while a new map is being made.
 A gene that prevents scars has nothing to test,
 as no scar forms.
 

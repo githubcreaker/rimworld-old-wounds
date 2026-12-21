@@ -72,6 +72,10 @@
 	<OldWounds.ProbableDisease>probably caused by {DISEASE}</OldWounds.ProbableDisease>
 	<!-- Confirmed by the loss of the organ. The source of the disease is unknown. -->
 	<OldWounds.OrganDecay>organ decay</OldWounds.OrganDecay>
+	<OldWounds.CasketDestroyed>destruction of a cryptosleep casket</OldWounds.CasketDestroyed>
+	<!-- {OUTCOME} is the game's localized letter title, such as "Piranha bite". -->
+	<OldWounds.Fishing>fishing accident</OldWounds.Fishing>
+	<OldWounds.FishingNamed>fishing accident ({OUTCOME})</OldWounds.FishingNamed>
 
 	<OldWounds.ExtremeCold>extreme cold</OldWounds.ExtremeCold>
 	<OldWounds.ExtremeHeat>extreme heat</OldWounds.ExtremeHeat>

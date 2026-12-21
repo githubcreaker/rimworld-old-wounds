@@ -59,6 +59,8 @@ namespace OldWounds
         BioferriteExtraction,
         Electroharvester,
         OrganDecay,
+        CasketDestroyed,
+        Fishing,
     }
 
     /// <summary>
@@ -162,7 +164,7 @@ namespace OldWounds
 
         public WoundContext Context => context;
 
-        /// <summary>The disease or psychic ritual's <c>defName</c>, where known.</summary>
+        /// <summary>The disease, psychic ritual or fishing outcome's <c>defName</c>, where known.</summary>
         public string ContextDef => contextDef;
 
         /// <summary>Who performed a blinding, scarification or bioferrite extraction, if known and visible.</summary>

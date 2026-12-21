@@ -249,6 +249,50 @@ namespace OldWounds
             private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
         }
 
+        // The casket is off the map by the time its occupants take damage. Only destruction
+        // calls the downing helper. Deconstruction and ordinary ejection release them safely.
+        [HarmonyPatch(typeof(Building_Casket), nameof(Building_Casket.Destroy))]
+        private static class CasketDestruction
+        {
+            private static void Prefix(Building_Casket __instance, DestroyMode mode, out int __state)
+            {
+                __state = 0;
+                try
+                {
+                    if (mode == DestroyMode.KillFinalize && __instance is Building_CryptosleepCasket casket)
+                    {
+                        __state = ActionContexts.BeginCasket(casket);
+                    }
+                }
+                catch (Exception e) { WoundCauses.ReportOnce("casket", e); }
+            }
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        [HarmonyPatch(typeof(JobDriver_Fish), "CompleteFishingToil")]
+        private static class FishingJob
+        {
+            private static void Postfix(JobDriver_Fish __instance, Toil __result)
+            {
+                Action finish = __result?.initAction;
+                if (finish != null)
+                {
+                    __result.initAction = () => FishingInjury.Run(__instance.pawn, finish);
+                }
+            }
+        }
+
+        [HarmonyPatch(typeof(FishingUtility), nameof(FishingUtility.GetNegativeFishingOutcomes))]
+        private static class FishingOutcomes
+        {
+            private static void Postfix(Pawn pawn, List<NegativeFishingOutcomeDef> __result)
+            {
+                try { FishingInjury.Candidates(pawn, __result); }
+                catch (Exception e) { WoundCauses.ReportOnce("fishing outcomes", e); }
+            }
+        }
+
         [HarmonyPatch]
         private static class DowningInjuries
         {
@@ -258,10 +302,10 @@ namespace OldWounds
                 yield return AccessTools.Method(typeof(HealthUtility), nameof(HealthUtility.DamageLegsUntilIncapableOfMoving));
             }
 
-            private static void Prefix(Pawn p, out int __state)
+            private static void Prefix(Pawn p, MethodBase __originalMethod, out int __state)
             {
                 __state = 0;
-                try { __state = ActionContexts.PushInjuries(p); }
+                try { __state = ActionContexts.PushInjuries(p, __originalMethod.Name == nameof(HealthUtility.DamageUntilDowned)); }
                 catch (Exception e) { WoundCauses.ReportOnce("downing injuries", e); }
             }
 

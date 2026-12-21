@@ -98,7 +98,8 @@ namespace OldWounds
                 }
             }
             string block = Build(hediff, sentence, gameShowsCause, gameSaysSince, recorded ? cause : null);
-            if (stamp >= 0)
+            // The fishing letter can still supply the outcome later in this action.
+            if (stamp >= 0 && !FishingInjury.Active)
             {
                 Kept slot = kept[nextKept];
                 nextKept = (nextKept + 1) % kept.Length;
@@ -700,6 +701,17 @@ namespace OldWounds
                     return "OldWounds.Electroharvester".Translate().RawText;
                 case WoundContext.OrganDecay:
                     return "OldWounds.OrganDecay".Translate().RawText;
+                case WoundContext.CasketDestroyed:
+                    return "OldWounds.CasketDestroyed".Translate().RawText;
+                case WoundContext.Fishing:
+                    string outcome = cause.contextDef.NullOrEmpty() ? null
+                        : DefDatabase<NegativeFishingOutcomeDef>.GetNamedSilentFail(cause.contextDef)?.letterLabel;
+                    if (outcome.NullOrEmpty())
+                    {
+                        outcome = cause.contextLabel;
+                    }
+                    return outcome.NullOrEmpty() ? "OldWounds.Fishing".Translate().RawText
+                        : Fill("OldWounds.FishingNamed", outcome.Named("OUTCOME"));
                 case WoundContext.PsychicRitual:
                     string ritual = Label<PsychicRitualDef>(cause.contextDef, cause.contextLabel);
                     return ritual.NullOrEmpty() ? "OldWounds.PsychicRitual".Translate().RawText

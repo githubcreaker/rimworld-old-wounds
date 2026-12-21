@@ -35,6 +35,8 @@ Rescued refugees can show "found wounded" without a date. Old Wounds also identi
 
 When organ decay destroys an organ, the tooltip says "organ decay" and dates the loss. If a disease is only a possible explanation, the tooltip says so, as in "probably caused by carcinoma".
 
+If a cryptosleep casket is destroyed, the occupant's new wounds identify the destruction. Injuries that ancient pod occupants already had have no known date. Fishing accidents (Odyssey) can include the game's letter title, as in "fishing accident (Piranha bite)".
+
 In Options > Mod options > Old Wounds, choose the date, the time since the injury or both. You can also show age and place, change the order and separator, and highlight names and elapsed time. Changes apply immediately to existing wounds too.
 
 Inspired by Tixiv's "Who shot my leg off?" and written from scratch with none of that mod's code. Old Wounds works alongside the original or its 1.7 port. When the other mod shows a battle log sentence with the time since the injury, Old Wounds skips the duplicate text and can still add the date, age, place and later damage.

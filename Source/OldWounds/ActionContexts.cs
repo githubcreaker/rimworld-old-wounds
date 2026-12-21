@@ -27,6 +27,7 @@ namespace OldWounds
             /// <summary>The animal whose quills they are, or the pawn performing an action.</summary>
             public Thing source;
             public Building_HoldingPlatform platform;
+            public Map origin;
             public BodyPartRecord part;
             public PsychicRitualDef ritual;
             public List<Pawn> questTargets;
@@ -52,13 +53,17 @@ namespace OldWounds
             Push(new Frame { context = context, platform = platform, source = performer });
 
         /// <summary>
-        /// Pushes a frame for a hit that names its source, or an anonymous hit from a holding platform action.
+        /// Pushes a frame for a named hit or a matching anonymous hit during fishing or a platform action.
         /// </summary>
         internal static int PushHit(Pawn patient, DamageInfo dinfo)
         {
             if (Capture.NamesAttacker(dinfo))
             {
                 return Push(new Frame { patient = patient, hit = true, damage = dinfo });
+            }
+            if (FishingInjury.Matches(patient, dinfo))
+            {
+                return Push(new Frame { context = WoundContext.Fishing, patient = patient, damage = dinfo });
             }
             // Both platform actions let the game choose the part. By AddDirect the damage
             // already names a part, so check here, before applying the hit.
@@ -89,7 +94,10 @@ namespace OldWounds
 
         internal static int BeginQuest(List<Pawn> targets) => Push(new Frame { context = WoundContext.Quest, questTargets = targets });
 
-        internal static int PushInjuries(Pawn pawn)
+        internal static int BeginCasket(Building_CryptosleepCasket casket) =>
+            Push(new Frame { context = WoundContext.CasketDestroyed, source = casket, origin = casket.MapHeld });
+
+        internal static int PushInjuries(Pawn pawn, bool downing = true)
         {
             if (depth == 0 || pawn == null)
             {
@@ -99,6 +107,11 @@ namespace OldWounds
             if (caller.patient != null)
             {
                 return 0;
+            }
+            if (caller.context == WoundContext.CasketDestroyed && downing
+                && caller.source is Building_CryptosleepCasket casket && casket.GetDirectlyHeldThings().Contains(pawn))
+            {
+                return Push(new Frame { context = caller.context, patient = pawn, origin = caller.origin });
             }
             if (caller.context == WoundContext.FoundWounded && !pawn.Spawned)
             {
@@ -201,6 +214,8 @@ namespace OldWounds
         {
             switch (frame.context)
             {
+                case WoundContext.Fishing:
+                    return IsAnonymous(dinfo) && dinfo.Value.Def == frame.damage.Def;
                 case WoundContext.BioferriteExtraction:
                 case WoundContext.Electroharvester:
                     return IsAnonymous(dinfo) && PlatformDamage(frame.context, dinfo.Value.Def);
@@ -218,6 +233,7 @@ namespace OldWounds
                         && hediff?.Part == frame.part && dinfo.Value.HitPart == frame.part;
                 case WoundContext.FoundWounded:
                 case WoundContext.Quest:
+                case WoundContext.CasketDestroyed:
                     return IsAnonymous(dinfo) && !dinfo.Value.AllowDamagePropagation && dinfo.Value.HitPart != null;
                 default:
                     return true;

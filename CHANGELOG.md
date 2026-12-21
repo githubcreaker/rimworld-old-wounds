@@ -10,6 +10,8 @@ First release for RimWorld 1.7. Requires Harmony. No DLC required.
 - Combat injuries keep their battle log descriptions even after the fight leaves the log. Old Wounds also records operations and their outcomes, injuries from extreme cold, extreme heat, burning ground and vacuum, metalhorror emergence (Anomaly) and porcupine quills (Odyssey).
 - When injuries merge, the tooltip keeps the first cause, counts later hits and shows the most recent one. Several pieces of the same blast hitting the wound at once count as one hit. Each porcupine quill counts separately.
 - Wounds a pawn started with and injuries a refugee brings to a rescue site or crashed pod have no known date. Quest injuries distinguish guests found wounded from pawns downed during the quest.
+- Destruction of an occupied cryptosleep casket leaves a dated cause on new wounds. Injuries on ancient pod occupants and corpses created with a map have no known date.
+- Fishing accidents (Odyssey) include the game's letter title when it identifies the outcome.
 - Ritual blinding and scarification (Ideology) name the performer when known. Psychic injuries from chronophagy, philophagy and psychophagy (Anomaly) name the ritual.
 - Cuts from manual bioferrite extraction name the worker when known. Burns from an electroharvester name the device (Anomaly).
 - When organ decay destroys an organ, the tooltip dates the loss and gives the cause as "organ decay". A disease that could have destroyed a missing part appears as a probable cause. Known causes such as operations and gunshots take priority.

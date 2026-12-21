@@ -52,6 +52,8 @@ namespace OWTest
             (typeof(JobDriver_Blind), "Blind"), (typeof(JobDriver_Scarify), "Scarify"), (typeof(JobDriver_Scarify), "MakeNewToils"),
             (typeof(JobDriver_ExtractBioferrite), "MakeNewToils"), (typeof(Building_HoldingPlatform), "Tick"),
             (typeof(HediffComp_DestroyOrgan), "DoDecayEffect"),
+            (typeof(Building_Casket), "Destroy"), (typeof(JobDriver_Fish), "CompleteFishingToil"),
+            (typeof(FishingUtility), "GetNegativeFishingOutcomes"),
             (typeof(PsychicRitualToil_Chronophagy), "AgePawn"), (typeof(PsychicRitualToil_Philophagy), "ApplyOutcome"),
             (typeof(PsychicRitualToil_Psychophagy), "ApplyOutcome"), (typeof(DownedRefugeeQuestUtility), "GenerateRefugee"),
             (typeof(GenStep_DownedRefugee), "ScatterAt"), (typeof(ThingSetMaker_RefugeePod), "Generate"),
@@ -821,6 +823,11 @@ namespace OWTest
             ModWeaponChecks(map);
 
             AttributionChecks(map, mara, zed);
+            CasketChecks(map, zed);
+            if (ModsConfig.OdysseyActive)
+            {
+                FishingChecks(map);
+            }
 
             // The colony is saved, with what load must find again.
             SaveColony(map);
@@ -5791,7 +5798,7 @@ namespace OWTest
             {
                 return;
             }
-            Map space = GetOrGenerateMapUtility.GetOrGenerateMap(tile, new IntVec3(50, 1, 50), DefDatabase<WorldObjectDef>.GetNamed("Space"));
+            Map space = MapGenerationChecks(tile);
             if (!Check(space != null && space.Biome.inVacuum, "a space map in orbit is made, in vacuum"))
             {
                 return;
@@ -7072,6 +7079,7 @@ namespace OWTest
             List<string> gained = found.Except(expected).ToList();
             Check(lost.Count == 0 && gained.Count == 0 && expected.Count > 0, "every test wound has the cause it was saved with (" + expected.Count + " wounds)",
                 "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
+            CheckSourceReload(map);
             Pawn sal = TestPawn(map, "Sal");
             Hediff back = sal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "BadBack");
             Check(back != null && Cause(back) == null, "Sal's bad back loads without the cause it was saved with, as a condition of its kind gets none",

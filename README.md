@@ -19,6 +19,8 @@ RimWorld describes many combat injuries in the battle log. The tooltip keeps tha
 
 - **Combat.** The cause can include the attacker's name, role or species, faction at the time, weapon and its quality. For an animal or an unarmed attacker, it can say what they hit with. If the wound's label already names the weapon, as in "Gunshot (assault rifle)", Old Wounds leaves it out of its own cause line. It also credits the attacker for extra damage from the hit, such as damage from the rending claws in Alpha Animals.
 - **Operations.** The tooltip names the procedure and the doctor and says if the operation failed.
+- **Cryptosleep.** If a casket is destroyed with someone inside, the resulting wounds identify the destruction and keep the date and place.
+- **Fishing (Odyssey).** The tooltip can say "fishing accident (Piranha bite)". If the game's letter is missing or ambiguous, it says "fishing accident".
 - **Disease.** When organ decay destroys an organ, the tooltip says "organ decay" and dates the loss. If a disease is only a possible explanation, the tooltip says so, as in "probably caused by carcinoma". A shot or an operation that removed the part keeps its own cause.
 - **Captive entities (Anomaly).** A cut from manual bioferrite extraction names the worker when known. A burn from an electroharvester names the device.
 - **Rituals.** Blinding and scarification (Ideology) name the performer when known. Psychic injuries from chronophagy, philophagy and psychophagy (Anomaly) name the ritual.
@@ -32,7 +34,7 @@ A cause stays in your save for as long as the wound lasts. When the wound heals,
 
 ### Unknown causes and dates
 
-- **Old injuries.** Wounds the game gives a pawn while creating them read "unknown, from before Vex was first seen", with no date. The same applies to wounds restored from a Character Editor preset, including when cloning a pawn.
+- **Old injuries.** Wounds the game gives a pawn while creating them read "unknown, from before Vex was first seen", with no date. This includes injuries on ancient pod occupants and corpses created with a map. The same applies to wounds restored from a Character Editor preset, including when cloning a pawn.
 - **Refugees and quests.** Injuries a refugee brings to a rescue site or a crashed pod say "found wounded", with no date. A quest guest prepared before arrival can say "found wounded during a quest". When a quest downs someone already on the map, their wounds say "injured during a quest" and include the date and place.
 - **Other unknown causes.** If Old Wounds sees a new wound but can't identify its cause, the tooltip says "not recorded". It can still give the damage type and shows the time, age and place when known.
 - **Hidden information.** Old Wounds adds no cause or date for a wound hidden when it first appeared, even if you discover it later. Its own text calls a hidden attacker "an unseen attacker" and hides the identity of an animal that left defensive quills. RimWorld's battle log sentences appear unchanged and may say more.
@@ -69,6 +71,8 @@ When the other mod shows a battle log sentence with the time since the injury, O
 One English file covers wound tooltips, the settings page and its title. Translators can use the game's grammar and choose the wording and punctuation of the mod's cause line. After a language change, new operation records show the translated procedure and body part when available. Older saves and custom bills keep their original wording. [TRANSLATING.md](TRANSLATING.md) says which file to copy, what each placeholder holds, how to check the result and how to send it in.
 
 ## For mod authors
+
+The [injury source checklist](INJURY-SOURCES.md) lists how Old Wounds handles each known source, what other mods can change, how to check the result and where information can be missing.
 
 Another mod can read the cause Old Wounds recorded for a wound, and tell it where a pawn is when the game can't say, as at a world object that keeps its pawns in a list of its own. [MODDERS.md](MODDERS.md) describes both, with an example of each, and how to support Old Wounds without requiring it.
 

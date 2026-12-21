@@ -232,6 +232,7 @@ namespace OldWounds
                     else
                     {
                         first.AddMerge(used ? latest.Copy() : latest);
+                        FishingInjury.Note(first.last);
                         used = true;
                     }
                     if (given.Count > 1)
@@ -276,6 +277,7 @@ namespace OldWounds
             WoundCause cause = Record(pawn, hediff, dinfo, report: true, disease: disease);
             cause.eventId = hediff.loadID;
             WoundCauses.Set(hediff, cause);
+            FishingInjury.Note(cause);
         }
 
         /// <summary>
@@ -339,7 +341,7 @@ namespace OldWounds
                 cause.context = WoundContext.FoundWounded;
                 return cause;
             }
-            StampTimeAndPlace(cause, pawn);
+            StampTimeAndPlace(cause, pawn, frame.origin);
             // A quest can prepare a guest before arrival or hurt a pawn already in play. With no
             // location for a guest yet to arrive, the quest setup time isn't a reliable injury date.
             if (inAction && frame.context == WoundContext.Quest && !pawn.Spawned && pawn.Faction != Faction.OfPlayer
@@ -441,7 +443,7 @@ namespace OldWounds
             return cause;
         }
 
-        private static void StampTimeAndPlace(WoundCause cause, Pawn pawn)
+        private static void StampTimeAndPlace(WoundCause cause, Pawn pawn, Map origin)
         {
             cause.tick = Find.TickManager.TicksGame;
             cause.absTick = GenTicks.TicksAbs;
@@ -450,7 +452,7 @@ namespace OldWounds
             // reported once: the rest of its cause, and its time, are kept.
             try
             {
-                StampPlace(cause, pawn);
+                StampPlace(cause, pawn, origin);
             }
             catch (Exception e)
             {
@@ -462,17 +464,17 @@ namespace OldWounds
             }
         }
 
-        private static void StampPlace(WoundCause cause, Pawn pawn)
+        private static void StampPlace(WoundCause cause, Pawn pawn, Map origin)
         {
             // The game's tile for the pawn, taken for none where the world hasn't it, as another mod's holder could give:
             // on a layer the world doesn't have, whose lookup throws, or past its layer's tiles (Whereabouts.OnPlanet).
-            PlanetTile tile = Find.World != null ? pawn.Tile : PlanetTile.Invalid;
+            PlanetTile tile = Find.World != null ? origin?.Tile ?? pawn.Tile : PlanetTile.Invalid;
             if (!Whereabouts.OnPlanet(tile))
             {
                 tile = PlanetTile.Invalid;
             }
             // The pawn's own place, never the map the player happens to be looking at.
-            Map map = pawn.MapHeld;
+            Map map = origin ?? pawn.MapHeld;
             if (map?.Parent != null)
             {
                 cause.place = map.Parent.LabelCap;
