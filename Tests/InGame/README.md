@@ -18,6 +18,8 @@ By default, `main` and `load` share one process where the profile allows it. The
 
 Use `python3 -I Tests/run.py game --standalone` for a fresh process per scenario (35 launches for the full run). Explicit `--batch` still selects the default behavior.
 
+Both `--window` and `--headless` start a separate process for each scenario. With `--with-mod`, sharing requires the extra mods to match exactly one release group in both membership and load order. Use `--plan-json` with the same options to check the launch count.
+
 Preview the process boundaries with `python3 -I Tests/run.py game --plan-json --config Ideology load`. Omit `--plan-json` to run that selection. Each scenario keeps its log, standard output and result row. The complete process logs and timing index are in `results/batch-*`. For a pair, each scenario has its own timeout and the game has 15 seconds to quit after `BATCH END`.
 
 To run only selected configurations, name them on the command line. You can also name a scenario such as `reinstall`. The runner schedules its prerequisites (`main` and `remove`) in order, so each save exists before the next launch tries to load it.
