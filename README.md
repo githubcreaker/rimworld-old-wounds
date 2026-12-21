@@ -120,6 +120,12 @@ and scenario tests on Python 3.14 and the latest stable Python 3 release
 (`3.x`). If `python3 --version` shows an older version, use `python3.14`
 in the commands above.
 
+The separate `Repository checks` job runs once on Python 3.14. It checks
+Python with `ruff check`, `ruff format --check` and `ty check`, Markdown with
+`rumdl`, shell scripts with `ShellCheck` and workflows with `actionlint`.
+It also parses XML, MSBuild and TOML files and runs the Vale checks.
+Vale's review of Python comments and docstrings is informational.
+
 The first run gets the commit in `Tests/Release/common.sha256`
 from a neighboring `rimworld-common` checkout or GitHub. The launcher checks
 the revision and checksums and shares the cached copy across mods. Later

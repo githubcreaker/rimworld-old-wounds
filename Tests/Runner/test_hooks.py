@@ -32,8 +32,8 @@ def require(condition, message):
         raise ValueError(message)
 
 
-# Supply only the two imports used by the hooks. test_repository exercises
-# the pinned runner itself with game --plan, including its option parser.
+# Supply only the two imports used by the hooks. `test_repository` exercises
+# the pinned runner and its option parser with `game --plan`.
 with patch.dict(sys.modules, plan=SimpleNamespace(Scenario=scenario, require=require)):
     hooks = runpy.run_path(str(GAME / PROFILE["hooks"]))
 

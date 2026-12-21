@@ -12,7 +12,8 @@ jobs:
         python: ["3.14", "3.x"]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - &checkout-mod
+        uses: actions/checkout@v7
         with:
           path: mod
           persist-credentials: false
@@ -20,7 +21,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           check-latest: true
-      - name: Read the pinned common commit
+      - &read-pin
+        name: Read the pinned common commit
         id: pin
         shell: bash
         run: |
@@ -31,18 +33,22 @@ jobs:
             exit 1
           fi
           echo "commit=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
+        working-directory: .
+      - &checkout-common
+        uses: actions/checkout@v7
         with:
           repository: githubcreaker/rimworld-common
           ref: ${{ steps.pin.outputs.commit }}
           path: rimworld-common
           persist-credentials: false
-      - name: Verify the shared tools
+      - &verify-common
+        name: Verify the shared tools
         shell: bash
         run: |-
           set -euo pipefail
           python3 -I rimworld-common/Tests/run.py fingerprint > "$RUNNER_TEMP/common.sha256"
           cmp mod/Tests/Release/common.sha256 "$RUNNER_TEMP/common.sha256"
+        working-directory: .
       - name: Test the XML check
         run: python3 -I -m unittest discover -s rimworld-common/Tests/Release -p test_xmlcheck.py
       - name: Check the mod
@@ -51,3 +57,101 @@ jobs:
         run: python3 -I rimworld-common/Tests/run.py --repo mod validate
       - name: Test the Old Wounds scenarios
         run: python3 -I -m unittest discover -s mod/Tests/Runner
+  checks:
+    name: Repository checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: mod
+    env:
+      RUFF_VERSION: 0.17.8
+      TY_VERSION: 1.5.0
+      RUMDL_VERSION: 0.4.2
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+      VALE_VERSION: 3.32.0
+      VALE_SHA256: 2ef171fe912ba94b3d0c41460920140484704c78d5fcb21207b7279938124252
+    steps:
+      - *checkout-mod
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          check-latest: true
+      - *read-pin
+      - *checkout-common
+      - *verify-common
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.14.0
+          enable-cache: false
+      - name: Lint Python with Ruff
+        run: uvx "ruff@$RUFF_VERSION" check .
+      - name: Check Python formatting with Ruff
+        run: uvx "ruff@$RUFF_VERSION" format --check .
+      - name: Check Python types with ty
+        run: |-
+          uvx "ty@$TY_VERSION" check --python-version 3.14 \
+            --extra-search-path ../rimworld-common/Tests/InGame \
+            --extra-search-path ../rimworld-common/Tests/Release .
+      - name: Lint Markdown with rumdl
+        run: uvx "rumdl@$RUMDL_VERSION" check .
+      - name: Ensure xsltproc and ShellCheck are available
+        run: |-
+          if ! command -v xsltproc >/dev/null || ! command -v shellcheck >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends xsltproc shellcheck
+          fi
+      - name: Install Vale
+        run: |-
+          dir="$RUNNER_TEMP/vale-bin"
+          mkdir -p "$dir"
+          archive="$RUNNER_TEMP/vale.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/vale-cli/vale/releases/download/v${VALE_VERSION}/vale_${VALE_VERSION}_Linux_64-bit.tar.gz"
+          printf '%s  %s\n' "$VALE_SHA256" "$archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$dir" vale
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Test the Vale rules and wrapper
+        run: |-
+          vale --version
+          python3 -I -m unittest discover -s ../rimworld-common/.vale/tests
+          if [[ -d .vale/tests ]]; then
+            python3 -I -m unittest discover -s .vale/tests
+          fi
+      - name: Check Markdown, XML, C# comments and straight quotes
+        run: python3 -I .vale/lint.py
+      - name: Review Python comments and docstrings (informational)
+        run: git ls-files -z -- '*.py' | xargs -0 -r python3 -I ../rimworld-common/.vale/lint.py --only python --
+      - name: Lint shell scripts with ShellCheck
+        run: git ls-files -z -- '*.sh' '*.bash' '*.dash' '*.ksh' | xargs -0 -r shellcheck --
+      - name: Lint GitHub Actions workflows
+        run: |-
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$archive" | sha256sum --check -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          shopt -s nullglob
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.{yml,yaml}
+      - name: Validate XML, MSBuild files and TOML
+        shell: python
+        run: |-
+          import subprocess
+          import tomllib
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          files = subprocess.check_output(
+              ["git", "ls-files", "-z", "*.xml", "*.csproj", "*.props", "*.targets", "*.toml"]
+          )
+          for name in files.decode().split("\0"):
+              if not name:
+                  continue
+              path = Path(name)
+              print(f"Checking {path}", flush=True)
+              with path.open("rb") as source:
+                  if path.suffix == ".toml":
+                      tomllib.load(source)
+                  else:
+                      ET.parse(source)

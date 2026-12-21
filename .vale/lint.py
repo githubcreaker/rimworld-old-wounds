@@ -12,12 +12,10 @@ language file in another language (Languages/German, say), named or not. It prin
 file:line:column: level: rule: message, with paths relative to the current folder, and exits 1 when any alert is
 an error (spelling, a term's case or a curly quote), 2 when a file is missing or Vale fails.
 
-Markdown and XML go to Vale as they are (.vale.ini says how). C# doesn't: Vale reads doc comments badly. After a
-tag such as <paramref name="pawn"/> the rest of the line goes unchecked, and the text inside <param> and <returns>
-is skipped. So each C# file's comments are copied into a Markdown file, on the same lines, with doc tags turned
-into code spans (<paramref name="pawn"/> becomes `pawn`, <c>x</c> becomes `x`) and code and strings left out.
-Those copies are linted with .vale.ini's Markdown rules, and the alerts are reported at the C# file's own lines
-and columns.
+Vale reads Markdown and XML directly using `.vale.ini`. In C# comments it can miss text after a tag such as
+`<paramref name="pawn"/>` and inside `<param>` and `<returns>`. The wrapper copies comments to Markdown, keeping
+the original line numbers and turning references and inline code into code spans. It omits code and strings.
+Vale checks the copies using the Markdown rules. The wrapper reports each alert at its original C# line and column.
 
 Vale reads only prose, so its StraightQuotes rule can't see a curly quote (U+2018, U+2019, U+201C or U+201D) in code,
 a string, a script or an XML comment. The script scans each file for them itself, every text file in the repository
@@ -314,7 +312,7 @@ def main(args):
         copies, offsets = {}, {}
         for path in csharp:
             markdown, offsets[path] = comment_markdown(path)
-            # A numbered folder each, so that a path outside the repository (../x.cs) stays inside tmp.
+            # Keep each copy in its own temporary folder even for paths like `../x.cs`.
             copy = os.path.join(tmp, str(len(copies)), os.path.basename(path) + ".md")
             os.makedirs(os.path.dirname(copy), exist_ok=True)
             with open(copy, "w", encoding="utf-8") as f:
