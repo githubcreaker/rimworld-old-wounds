@@ -57,6 +57,10 @@ namespace OWTest
             (typeof(HediffComp_DissolveGearOnDeath), "Notify_PawnDied"), (typeof(JobDriver_ExtractSkull), "MakeNewToils"),
             (typeof(Building_SubcoreScanner), "KillOccupant"), (typeof(CompMechPowerCell), "KillPowerProcessor"),
             (typeof(CompHarbingerTreeConsumable), "GetNutritionFromCorpse"), (typeof(VoidAwakeningUtility), "KillAllFreeEntities"),
+            (typeof(RoofCollapserImmediate), "DropRoofInCellPhaseOne"), (typeof(WeatherEvent_LightningStrike), "DoStrike"),
+            (typeof(ShortCircuitUtility), "DrainBatteriesAndCauseExplosion"), (typeof(ShortCircuitUtility), "TryShortCircuitInRain"),
+            (typeof(Building_Battery), "Tick"), (typeof(Skyfaller), "Impact"), (typeof(Explosion), "StartExplosion"),
+            (typeof(Explosion), "ExposeData"), (typeof(DamageWorker), "ExplosionDamageThing"),
             (typeof(Building_Casket), "Destroy"), (typeof(JobDriver_Fish), "CompleteFishingToil"),
             (typeof(FishingUtility), "GetNegativeFishingOutcomes"),
             (typeof(PsychicRitualToil_Chronophagy), "AgePawn"), (typeof(PsychicRitualToil_Philophagy), "ApplyOutcome"),
@@ -836,6 +840,8 @@ namespace OWTest
             {
                 FishingChecks(map);
             }
+
+            EnvironmentChecks(map, zed);
 
             // The colony is saved, with what load must find again.
             SaveColony(map);
@@ -7089,6 +7095,7 @@ namespace OWTest
                 "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
             CheckSourceReload(map);
             CheckDeathRecords(map, true);
+            EnvironmentReload(map);
             Pawn sal = TestPawn(map, "Sal");
             Hediff back = sal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "BadBack");
             Check(back != null && Cause(back) == null, "Sal's bad back loads without the cause it was saved with, as a condition of its kind gets none",

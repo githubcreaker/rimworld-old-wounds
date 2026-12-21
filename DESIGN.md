@@ -195,7 +195,8 @@ and a list view to read the result.
   body part used; damage def.
 - The action, including a ritual's performer when known. A suspected disease,
   psychic ritual or identified fishing outcome keeps its def name and a
-  fallback label for language changes.
+  fallback label for language changes. A recognized incoming object keeps
+  its def name and uses the mod's translated description of the impact.
 - For merged injuries: the first cause, the most recent one and a count.
 
 The `operation` field still holds the original bill label. For a bill the
@@ -360,6 +361,15 @@ doesn't count as bad: it keeps no cause, which `load` checks.
 Every pawn's eligible hediffs carry their cause, so a captured raider's wounds
 stay explained after recruitment.
 
+**Pending explosions.** The game creates an explosion before it damages
+its victims. A second weak table holds the source on the explosion until
+it reaches them. `Explosion.ExposeData` saves `oldWoundsBlast` and, for
+recognized incoming objects, `oldWoundsIncoming` on the explosion. Neither
+field refers to another game object. Removing the mod drops this information
+on the next save. When damage lands, the wound gets its own record dated
+at that hit. The explosion's thing ID distinguishes otherwise identical
+blasts in one tick and stays out of the wound's save.
+
 #### Action contexts
 
 Contexts are frames on a stack scoped to the current game, the patient and the
@@ -377,6 +387,8 @@ over the surgical inspection that made it emerge.
 | Context | Source | How known |
 |---|---|---|
 | Damage with an instigator | `DamageInfo` | observed |
+| Roof collapse | During `RoofCollapserImmediate.DropRoofInCellPhaseOne`, check the pawn's map and cell when the hit starts. Require anonymous crush damage in the collapse category. Failed relocation under a landing object also uses that category. | contextual |
+| Environmental blast | Match a strike, short circuit, battery detonation or incoming object's impact at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Later fires receive no such attribution. | contextual |
 | Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker. It takes such damage for the hit's own doing: damage that another mod deals the same pawn for another reason while the hit is applied, naming no one, would take the hit's attacker too. None of the tested mods does | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn or map | `PawnGenerator.IsBeingGenerated(pawn)` or a game state other than `ProgramState.Playing`. This covers `AgeInjuryUtility`'s peg leg, ancient pod occupants and simulated killings during map initialization. A mod that runs the same helpers after play resumes can give those wounds an apparent current date and attacker. | pre-existing, date unknown |
@@ -427,8 +439,11 @@ tests until the list is reviewed.
    show, in vanilla's gray, with names and the time since in vanilla's
    colors for them, as vanilla's own cause line has them. If vanilla's
    "Cause:" line is present (live log entry, or as another mod makes it show:
-   4.8), it adds only the date, age and place: the sentence already names the
-   attacker. If the entry has expired
+   4.8), the mod keeps the sentence and adds the time and place details.
+   For an identified environmental blast, it adds a line such as
+   "Blast source: lightning strike" because the sentence can say only
+   that a blast hit. Without a sentence the source appears once on the
+   cause line. If the entry has expired
    but the injury still has vanilla's sentence (`combatLogText`), the mod
    shows that sentence as the cause. The mod's own line and the settings
    preview use `OldWounds.CauseLine` with the whole cause in `{CAUSE}`.
@@ -893,7 +908,8 @@ vanilla's fields at draw time:
    outcomes, generated pawns, exposure, refugee and quest injuries, disease
    inference, Ideology rituals and three Anomaly psychic rituals. The
    [injury source checklist](INJURY-SOURCES.md) includes organ decay, injuries
-   to captive entities, casket destruction and Odyssey fishing accidents.
+   to captive entities, casket destruction, Odyssey fishing accidents,
+   roof collapses, environmental blasts and injuries at or after death.
 2. **More attribution.** Other Anomaly entities remain candidates.
    Duplicated pawns are built (4.3).
 3. **Extras:** settings (the time line's are built: section 4.5),
@@ -923,7 +939,11 @@ electroharvester burn, interrupted digestion and corrosive spray. The
 reload scenario checks unnatural darkness after the battle leaves the log.
 The main and reload scenarios check injuries from casket destruction and,
 with Odyssey, six fishing accidents. The orbit map also tests ancient pod
-occupants and simulated killings while a new map is being made.
+occupants and simulated killings while a new map is being made. It runs
+the corpse steps for rooms, settlements, gravship wreckage and, with
+Anomaly, distress calls. The harness checks executions, roof collapses,
+electrical faults, lightning strikes and falling objects. It also saves two
+explosions before they reach their victims and checks the injuries on load.
 Both scenarios also inspect [injuries at death and changes to corpses](INJURY-SOURCES.md#injuries-at-death-and-changes-to-corpses).
 The checks include an eater hidden from the player, a meal one tick after
 death, a power cell running out in both a mech and a drone, and a devourer

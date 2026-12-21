@@ -202,7 +202,22 @@ namespace OWTest
             {
                 harmony.Patch(callback, postfix: new HarmonyMethod(typeof(OWTestComponent), nameof(GenerateOccupants)));
                 Map map = GetOrGenerateMapUtility.GetOrGenerateMap(tile, new IntVec3(50, 1, 50), DefDatabase<WorldObjectDef>.GetNamed("Space"));
-                Check(Current.ProgramState == ProgramState.Playing && generated.Count == 5, "the new map generated three pod occupants and two corpses");
+                var originals = new[] { nameof(PodContentsType.AncientHalfEaten), nameof(PodContentsType.AncientIncapped),
+                    nameof(PodContentsType.Slave), "a three-day-old corpse", "a simulated killing by another pawn" };
+                Check(Current.ProgramState == ProgramState.Playing && originals.All(s => generated.Count(g => g.source == s) == 1),
+                    "the new map generated three pod occupants and both simulated killings");
+                foreach (string site in new[] { "room", "settlement", "gravship", "distress call" })
+                {
+                    if (site == "distress call" && !ModsConfig.AnomalyActive)
+                    {
+                        continue;
+                    }
+                    var bodies = generated.Where(g => g.source == site).ToList();
+                    Check(bodies.Count > 0 && bodies.All(g => g.pawn.Dead && g.pawn.Corpse?.Map == map)
+                        && (site != "settlement" || bodies.All(g => g.pawn.Corpse.Age >= GenDate.TicksPerDay))
+                        && (site != "gravship" || bodies.All(g => g.pawn.RaceProps.IsMechanoid)),
+                        site + " generator placed its own victims on the new map");
+                }
                 foreach ((string source, Pawn pawn) in generated)
                 {
                     var wounds = ListedWounds(pawn);
@@ -288,8 +303,49 @@ namespace OWTest
                 GenSpawn.Spawn(victim.Corpse, new IntVec3(16, 0, 18), map);
                 Find.WorldPawns.PassToWorld(killer, PawnDiscardDecideMode.Discard);
                 generated.Add(("a simulated killing by another pawn", victim));
+                SiteCorpses(map);
             }
             finally { Rand.PopState(); }
+        }
+
+        // Exercise the actual corpse-producing steps without generating an entire
+        // settlement on the test map. Give the generators clear ground in orbit.
+        private static void SiteCorpses(Map map)
+        {
+            IntVec3 root = new IntVec3(34, 0, 34);
+            foreach (IntVec3 cell in CellRect.CenteredOn(root, 9))
+            {
+                map.terrainGrid.SetTerrain(cell, TerrainDefOf.Concrete);
+            }
+            List<Corpse> Bodies() => map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>().ToList();
+            var previous = Bodies();
+            void Collect(string site)
+            {
+                var current = Bodies();
+                foreach (Corpse corpse in current.Except(previous))
+                {
+                    generated.Add((site, corpse.InnerPawn));
+                }
+                previous = current;
+            }
+            var room = new LayoutRoom { rects = new List<CellRect> { CellRect.CenteredOn(root, 4) } };
+            new RoomPart_Corpse(null).FillRoom(map, room, null, 0f);
+            Collect("room");
+            var settler = PawnGenerator.GeneratePawn(PawnKindDefOf.Villager);
+            AccessTools.Method(typeof(MapGenUtility), "KillSpawnCorpse").Invoke(null,
+                new object[] { map, new FloatRange(3f, 4f), settler, root + IntVec3.West * 7 });
+            Collect("settlement");
+            AccessTools.Method(typeof(GenStep_GravshipWreckage), "SpawnCorpses").Invoke(new GenStep_GravshipWreckage(),
+                new object[] { map, new GenStepParams(), root });
+            Collect("gravship");
+            if (ModsConfig.AnomalyActive)
+            {
+                Pawn beast = PawnGenerator.GeneratePawn(PawnKindDefOf.Fingerspike, Faction.OfEntities);
+                Pawn resident = PawnGenerator.GeneratePawn(PawnKindDefOf.Villager);
+                DistressCallUtility.SpawnCorpses(map, new[] { resident }, new[] { beast }, root, 5);
+                Collect("distress call");
+                Find.WorldPawns.PassToWorld(beast, PawnDiscardDecideMode.Discard);
+            }
         }
     }
 }

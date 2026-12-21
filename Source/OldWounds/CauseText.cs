@@ -193,6 +193,12 @@ namespace OldWounds
                     : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
                 lines.Add(CauseLine(text));
             }
+            // The battle sentence describes the blast, but the explosion's origin
+            // isn't part of it. Without that sentence the cause line already names it.
+            if (recorded && BlastSource.IsBlast(cause.context) && (gameShowsCause || !string.IsNullOrWhiteSpace(sentence)))
+            {
+                lines.Add(Fill("OldWounds.BlastSource", Description(cause, hediff).Named("CAUSE")));
+            }
             // A part lost as the pawn was downed: what downed them.
             if (recorded && cause.evidence == Evidence.Contextual && cause.context == WoundContext.Downed && Attacked(cause))
             {
@@ -719,6 +725,16 @@ namespace OldWounds
                     return "OldWounds.HarbingerTree".Translate().RawText;
                 case WoundContext.VoidAwakening:
                     return "OldWounds.VoidAwakening".Translate().RawText;
+                case WoundContext.RoofCollapse:
+                    return "OldWounds.RoofCollapse".Translate().RawText;
+                case WoundContext.Lightning:
+                    return "OldWounds.Lightning".Translate().RawText;
+                case WoundContext.ShortCircuit:
+                    return "OldWounds.ShortCircuit".Translate().RawText;
+                case WoundContext.BatteryExplosion:
+                    return "OldWounds.BatteryExplosion".Translate().RawText;
+                case WoundContext.SkyfallerImpact:
+                    return (BlastSource.ImpactKey(cause.contextDef) ?? "OldWounds.FallingObject").Translate().RawText;
                 case WoundContext.Fishing:
                     string outcome = cause.contextDef.NullOrEmpty() ? null
                         : DefDatabase<NegativeFishingOutcomeDef>.GetNamedSilentFail(cause.contextDef)?.letterLabel;

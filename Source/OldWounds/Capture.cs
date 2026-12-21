@@ -362,6 +362,14 @@ namespace OldWounds
                 cause.context = frame.context;
                 switch (frame.context)
                 {
+                    case WoundContext.Lightning:
+                    case WoundContext.ShortCircuit:
+                    case WoundContext.BatteryExplosion:
+                    case WoundContext.SkyfallerImpact:
+                        // One ID per blast, even if two identical blasts hit in the same tick.
+                        cause.sourceId = frame.source.thingIDNumber;
+                        cause.contextDef = frame.skyfallerDef;
+                        break;
                     case WoundContext.Blinding:
                     case WoundContext.Scarification:
                     case WoundContext.BioferriteExtraction:

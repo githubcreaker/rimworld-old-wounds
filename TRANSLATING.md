@@ -44,6 +44,8 @@ The colors for names and times are put on after all of that, so leave them out o
 
 Which text makes which phrase is in the comments: `{ATTACKER}`, for one, is `OldWounds.Attacker` or `OldWounds.AttackerDetails`, and `{DETAILS}` in the latter is `OldWounds.KindAndFaction`, or the kind or the faction alone where only one is known.
 
+`OldWounds.BlastSource` uses `{CAUSE}` for the event that set off an explosion. It follows the game's battle sentence. The same short phrase can stand on its own after the cause label or explain what made an older wound worse. Keep `OldWounds.FallingObject` generic and avoid identifying an obelisk's subtype.
+
 ## What changes with the language
 
 The settings and wound tooltips follow the game's language. Old Wounds looks up labels for weapons, pawn kinds, diseases and psychic rituals again when you change languages. RimWorld supplies the dates, units of time and its own cause lines.

@@ -23,6 +23,7 @@ RimWorld describes many combat injuries in the battle log. The tooltip keeps tha
 - **Corpses.** A missing part can name the animal or person that ate it, the worker who extracted the skull (Ideology) or a harbinger tree (Anomaly). The date tells you when the part was lost. A hidden eater or worker stays unnamed.
 - **Cryptosleep.** If a casket is destroyed with someone inside, the resulting wounds identify the destruction and keep the date and place.
 - **Fishing (Odyssey).** The tooltip can say "fishing accident (Piranha bite)". If the game's letter is missing or ambiguous, it says "fishing accident".
+- **Collapsing roofs and explosions.** A later hit can say "Made worse since: roof collapse". When the game describes a blast, Old Wounds can add what set it off, such as a lightning strike, a short circuit, a battery explosion or a meteorite impact. A fire that burns someone later has its own cause.
 - **Disease.** When organ decay destroys an organ, the tooltip says "organ decay" and dates the loss. If a disease is only a possible explanation, the tooltip says so, as in "probably caused by carcinoma". A shot or an operation that removed the part keeps its own cause.
 - **Captive entities (Anomaly).** A cut from manual bioferrite extraction names the worker when known. A burn from an electroharvester names the device.
 - **Rituals.** Blinding and scarification (Ideology) name the performer when known. Psychic injuries from chronophagy, philophagy and psychophagy (Anomaly) name the ritual.

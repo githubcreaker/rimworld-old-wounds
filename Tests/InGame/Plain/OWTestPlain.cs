@@ -87,6 +87,9 @@ namespace OWTest
                 "Old Wounds isn't loaded");
             string loaded = File.ReadAllText(GenFilePaths.FilePathForSavedGame(SaveName));
             Check(loaded.Contains("<oldWounds>"), "the colony loaded was saved with Old Wounds' causes");
+            Check(loaded.Contains("<oldWoundsBlast>Lightning</oldWoundsBlast>") && loaded.Contains("<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast>")
+                && loaded.Contains("<oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>"),
+                "the original save identified both pending explosions");
             Check(Find.CurrentMap.mapPawns.AllPawns.Any(p => (p.Name as NameTriple)?.Last == "Testwound"), "the test pawns are in the loaded colony");
             // Saved without the loader's components, this one and the benchmark's, which the game adds to every game, so
             // that the harness can load the colony with no error about a missing class.
@@ -109,6 +112,8 @@ namespace OWTest
             }
             string saved = File.ReadAllText(path);
             Check(!saved.Contains("<oldWounds>"), "the new save has none of Old Wounds' causes");
+            Check(!saved.Contains("<oldWoundsBlast") && !saved.Contains("<oldWoundsIncoming"),
+                "saving without the mod drops the explosion sources");
             Check(saved.Contains("Testwound"), "the new save has the test pawns");
             Check(!saved.Contains("Class=\"OWTest."), "the new save names no class of the loader");
         }

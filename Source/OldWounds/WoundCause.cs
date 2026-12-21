@@ -69,6 +69,11 @@ namespace OldWounds
         DeathAcidifier,
         HarbingerTree,
         VoidAwakening,
+        RoofCollapse,
+        Lightning,
+        ShortCircuit,
+        BatteryExplosion,
+        SkyfallerImpact,
     }
 
     /// <summary>
@@ -125,8 +130,8 @@ namespace OldWounds
         internal string damageDef;
         internal string damageLabel;
 
-        // Who or what dealt it, by the game's ID for the thing: the attacker, the doctor, or the animal whose quills they
-        // are; -1 for none. Never saved, nor shown: it tells apart, within the moment, two sources the cause line
+        // Who or what dealt it, by the game's ID for the attacker, doctor, animal or explosion.
+        // -1 for none. Never saved or shown. It tells apart, within the moment, two sources the cause line
         // describes the same, as two mini-turrets or two fires (SameEventAs).
         internal int sourceId = -1;
 
@@ -172,7 +177,7 @@ namespace OldWounds
 
         public WoundContext Context => context;
 
-        /// <summary>The disease, psychic ritual or fishing outcome's <c>defName</c>, where known.</summary>
+        /// <summary>The disease, psychic ritual, fishing outcome or recognized incoming object's <c>defName</c>, where known.</summary>
         public string ContextDef => contextDef;
 
         /// <summary>Who ate a body part, extracted a skull or bioferrite, blinded or scarified a pawn, if known and visible.</summary>

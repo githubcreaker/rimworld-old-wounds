@@ -1,0 +1,374 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using OldWounds;
+using RimWorld;
+using Verse;
+
+namespace OWTest
+{
+    public partial class OWTestComponent
+    {
+        private static IEnumerable<(string def, string label)> IncomingObjects()
+        {
+            yield return ("MeteoriteIncoming", "meteorite impact");
+            yield return ("MeteoriteCraterIncoming", "meteorite impact");
+            yield return ("ShipChunkIncoming", "falling ship chunk");
+            yield return ("ShipChunkIncoming_SmallExplosion", "falling ship chunk");
+            yield return ("CrashedShipPartIncoming", "crashed ship part");
+            if (ModsConfig.OdysseyActive)
+            {
+                yield return ("LavaRockIncoming", "falling lava rock");
+            }
+            if (ModsConfig.AnomalyActive)
+            {
+                yield return ("WarpedObeliskIncoming", "obelisk impact");
+                yield return ("NoctolithIncoming", "noctolith impact");
+            }
+        }
+
+        private void EnvironmentChecks(Map map, Pawn attacker)
+        {
+            Rand.PushState(289215);
+            try
+            {
+                // Keep each impact clear of the colony, the other victims and their buildings.
+                var used = new List<IntVec3>();
+                // Mountains can leave few large clearings near the colony. Only the
+                // victim and the adjacent cells need walkable ground.
+                using var candidates = map.AllCells.Where(c => !c.InHorDistOf(map.Center, 23f) && !c.CloseToEdge(map, 9))
+                    .OrderBy(c => c.DistanceToSquared(map.Center)).GetEnumerator();
+                IntVec3 ClearArea()
+                {
+                    while (candidates.MoveNext())
+                    {
+                        IntVec3 c = candidates.Current;
+                        if (used.Any(u => c.InHorDistOf(u, 12f)) || !CellRect.CenteredOn(c, 1).Cells.All(t => t.Standable(map))
+                            || CellRect.CenteredOn(c, 3).Cells.Any(t => t.GetEdifice(map) != null || t.GetFirstPawn(map) != null || t.Roofed(map)))
+                        {
+                            continue;
+                        }
+                        used.Add(c);
+                        map.fogGrid.Unfog(c);
+                        return c;
+                    }
+                    throw new InvalidOperationException("No clear impact site after placing " + used.Count + " test sites on " + map.Size);
+                }
+
+                ExecutionChecks(map, attacker);
+                RoofChecks(map, attacker, ClearArea);
+                ElectricalChecks(map, attacker, ClearArea);
+                foreach (var (def, label) in IncomingObjects())
+                {
+                    IntVec3 cell = ClearArea();
+                    Skyfaller sky = SkyfallerMaker.SpawnSkyfaller(ThingDef.Named(def), cell, map);
+                    var blasts = CreatedBlasts(map, () => AccessTools.Method(sky.GetType(), "Impact").Invoke(sky, null));
+                    if (Check(blasts.Count == 1 && blasts[0].Position == cell, def + " produced its impact blast"))
+                    {
+                        Strike(map, def, blasts[0]);
+                    }
+                }
+                var unknown = new WoundCause { evidence = Evidence.Contextual, context = WoundContext.SkyfallerImpact };
+                Check(BlastSource.ImpactKey("OtherMod_PrivateCargo") == null
+                    && CauseText.Description(unknown, null) == "falling object",
+                    "an unfamiliar incoming object has a generic description");
+                CheckEnvironmentRecords(map, false);
+                // The loader can tick the map before comparing the save. Let the center
+                // go off now and slow the wave so the adjacent pawn is still untouched.
+                void Pending(Explosion blast, string name)
+                {
+                    blast.damAmount = 6;
+                    blast.propagationSpeed = 0.01f;
+                    Pawn victim = MakeColonist(name, map, position: blast.Position + IntVec3.East);
+                    blast.DoTick();
+                    Check(blast.Spawned && ListedWounds(victim).Count == 0, name + " is safe before the delayed blast arrives");
+                }
+                Pending(LightningAt(map, ClearArea()).Single(), "Afterglow");
+                var chunk = SkyfallerMaker.SpawnSkyfaller(ThingDef.Named("ShipChunkIncoming"), ClearArea(), map);
+                Pending(CreatedBlasts(map, () => AccessTools.Method(typeof(Skyfaller), "Impact").Invoke(chunk, null)).Single(), "Drift");
+                Check(ActionContexts.Depth == 0, "all roof and explosion actions have closed");
+            }
+            finally { Rand.PopState(); }
+        }
+
+        private void EnvironmentReload(Map map)
+        {
+            CheckEnvironmentRecords(map, true);
+            Resume("Afterglow", WoundContext.Lightning, "lightning strike", null, "Flame");
+            Resume("Drift", WoundContext.SkyfallerImpact, "falling ship chunk", "ShipChunkIncoming", "Bomb");
+
+            void Resume(string name, WoundContext context, string label, string def, string damage)
+            {
+                Pawn victim = TestPawn(map, name);
+                var blast = victim == null ? null : (victim.Position + IntVec3.West).GetThingList(map).OfType<Explosion>().FirstOrDefault();
+                if (Check(blast != null && ListedWounds(victim).Count == 0, name + "'s blast is still pending after reload"))
+                {
+                    blast.propagationSpeed = 3f;
+                    AdvanceBlast(blast);
+                    CheckBlast(victim, context, label, def, damage, true);
+                }
+            }
+        }
+
+        private static List<Explosion> CreatedBlasts(Map map, Action create)
+        {
+            IEnumerable<Explosion> Blasts() => map.listerThings.ThingsOfDef(ThingDefOf.Explosion).OfType<Explosion>();
+            var old = Blasts().ToList();
+            create();
+            return Blasts().Except(old).ToList();
+        }
+
+        private static List<Explosion> LightningAt(Map map, IntVec3 cell) =>
+            CreatedBlasts(map, () => new WeatherEvent_LightningStrike(map, cell).FireEvent());
+
+        private static void AdvanceBlast(Explosion blast)
+        {
+            // The center is due immediately. Discard the outgoing wave before it reaches other tests.
+            blast.DoTick();
+            if (!blast.Destroyed)
+            {
+                blast.Destroy();
+            }
+        }
+
+        private static Pawn Strike(Map map, string name, Explosion blast)
+        {
+            Pawn victim = MakeColonist(name, map, position: blast.Position);
+            blast.damAmount = 6;
+            AdvanceBlast(blast);
+            return victim;
+        }
+
+        private void ElectricalChecks(Map map, Pawn attacker, Func<IntVec3> clearArea)
+        {
+            // Start two flames before either deals damage, then resolve them in reverse order.
+            var lightning = LightningAt(map, clearArea());
+            Building_Battery Battery()
+            {
+                var building = (Building_Battery)GenSpawn.Spawn(ThingDefOf.Battery, clearArea(), map);
+                building.GetComp<CompPowerBattery>().SetStoredEnergyPct(1f);
+                return building;
+            }
+            var battery = Battery();
+            AccessTools.Field(typeof(Building_Battery), "ticksToExplode").SetValue(battery, 1);
+            var detonation = CreatedBlasts(map, battery.DoTick);
+            if (Check(detonation.Count == 1 && lightning.Count == 1, "a battery and a lightning strike have separate pending blasts"))
+            {
+                Strike(map, "Glow", detonation[0]);
+                Strike(map, "Storm", lightning[0]);
+            }
+            var wet = Battery();
+            var rain = CreatedBlasts(map, () => ShortCircuitUtility.TryShortCircuitInRain(wet));
+            if (Check(rain.Count == 1, "a charged battery short circuits in the rain"))
+            {
+                Strike(map, "Sleet", rain[0]);
+            }
+
+            // Supply enough stored energy to trigger both damage types on one circuit.
+            var conduit = (Building)GenSpawn.Spawn(ThingDefOf.PowerConduit, clearArea(), map);
+            var net = new PowerNet(new[] { conduit.PowerComp }) { powerNetManager = map.powerNetManager };
+            for (int i = 0; i < 10; ++i)
+            {
+                var charge = ThingMaker.MakeThing(ThingDefOf.Battery).TryGetComp<CompPowerBattery>();
+                charge.SetStoredEnergyPct(1f);
+                net.batteryComps.Add(charge);
+            }
+            var shorts = CreatedBlasts(map, () => ShortCircuitUtility.DoShortCircuit(conduit));
+            if (Check(shorts.Count == 2 && shorts.Any(b => b.damType == DamageDefOf.Flame) && shorts.Any(b => b.damType == DamageDefOf.Bomb),
+                "a large discharge creates both a flame and a bomb"))
+            {
+                var heat = shorts.Single(b => b.damType == DamageDefOf.Flame);
+                var bomb = shorts.Single(b => b.damType == DamageDefOf.Bomb);
+                Pawn same = Strike(map, "Flare", heat);
+                bomb.damAmount = 6;
+                AdvanceBlast(bomb);
+                Check(ListedWounds(same).Select(h => Cause(h)?.damageDef).Distinct().Count() == 2,
+                    "the same pawn takes both kinds of damage from the short circuit");
+            }
+
+            IntVec3 center = clearArea();
+            var plain = CreatedBlasts(map, () => GenExplosion.DoExplosion(center, map, 1.9f, DamageDefOf.Flame, null)).Single();
+            Pawn other = Strike(map, "Embers", plain);
+            Check(ListedWounds(other).Count > 0 && ListedWounds(other).All(h => Cause(h)?.Evidence == Evidence.Unrecorded
+                && !Tip(h, other).Contains("Blast source:")), "a lookalike anonymous flame outside the strike gets no source");
+            var named = LightningAt(map, clearArea()).Single();
+            named.instigator = attacker;
+            Pawn target = Strike(map, "Spark", named);
+            Check(ListedWounds(target).Count > 0 && ListedWounds(target).All(h => Cause(h)?.Evidence == Evidence.Observed
+                && Cause(h).Attacker == attacker.LabelShort && !Tip(h, target).Contains("Blast source:")),
+                "an attacker supplied before a delayed blast lands takes precedence");
+
+            // Place both strikes at one cell. Force the same part so the second burn merges.
+            center = clearArea();
+            var first = LightningAt(map, center).Single();
+            var second = LightningAt(map, center).Single();
+            Pawn repeat = MakeColonist("Thunder", map, position: center);
+            AimAt(repeat, repeat.RaceProps.body.corePart, () =>
+            {
+                AdvanceBlast(first);
+                AdvanceBlast(second);
+            });
+            Check(ListedWounds(repeat).Count == 1 && Cause(ListedWounds(repeat)[0]) is WoundCause cause
+                && cause.Merges == 1 && cause.sourceId == first.thingIDNumber && cause.Last?.sourceId == second.thingIDNumber,
+                "separate lightning blasts in one tick count as two events");
+        }
+
+        private static Pawn aimedVictim;
+        private static BodyPartRecord aimedPart;
+
+        // Only for deterministic merge cases. Keep the caller, damage def, category and log.
+        private static void AimDamage(Thing __instance, ref DamageInfo dinfo)
+        {
+            if (__instance == aimedVictim && (dinfo.Def == DamageDefOf.Flame || dinfo.Def == DamageDefOf.Crush))
+            {
+                dinfo.SetHitPart(aimedPart);
+                dinfo.SetAmount(3f);
+                dinfo.SetAllowDamagePropagation(false);
+                dinfo.SetIgnoreArmor(true);
+            }
+        }
+
+        private static void AimAt(Pawn pawn, BodyPartRecord part, Action action)
+        {
+            var harmony = new Harmony("owtest.environment");
+            var hit = AccessTools.Method(typeof(Thing), nameof(Thing.TakeDamage));
+            aimedVictim = pawn;
+            aimedPart = part;
+            try
+            {
+                harmony.Patch(hit, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(AimDamage)) { priority = Priority.First });
+                action();
+            }
+            finally
+            {
+                harmony.Unpatch(hit, HarmonyPatchType.Prefix, harmony.Id);
+                aimedVictim = null;
+                aimedPart = null;
+            }
+        }
+
+        private void RoofChecks(Map map, Pawn attacker, Func<IntVec3> clearArea)
+        {
+            Pawn thin = MakeColonist("Slope", map, position: clearArea());
+            var kidney = PartNamed(thin, "Kidney");
+            thin.TakeDamage(Plain(DamageDefOf.Crush, 2f, attacker, kidney));
+            map.roofGrid.SetRoof(thin.Position, RoofDefOf.RoofConstructed);
+            AimAt(thin, kidney, () => RoofCollapserImmediate.DropRoofInCells(thin.Position, map));
+            var merged = ListedWounds(thin).SingleOrDefault(h => h.Part == kidney);
+            Check(Cause(merged)?.Attacker == attacker.LabelShort && Cause(merged)?.Merges == 1
+                && Cause(merged)?.Last?.Context == WoundContext.RoofCollapse,
+                "a collapsing roof makes the attacker's crush wound worse without replacing its cause");
+
+            Pawn fresh = MakeColonist("Rafter", map, position: clearArea());
+            map.roofGrid.SetRoof(fresh.Position, RoofDefOf.RoofRockThin);
+            RoofCollapserImmediate.DropRoofInCells(fresh.Position, map);
+            Check(ListedWounds(fresh).Count > 0 && ListedWounds(fresh).All(h => Cause(h)?.Context == WoundContext.RoofCollapse)
+                && ListedWounds(fresh).Any(h => !h.combatLogText.NullOrEmpty() && CountOf(Tip(h, fresh), Strip(h.combatLogText)) == 1),
+                "a thin roof gives a roof cause and the original battle sentence once");
+
+            Pawn thick = MakeColonist("Crag", map, position: clearArea());
+            map.roofGrid.SetRoof(thick.Position, RoofDefOf.RoofRockThick);
+            RoofCollapserImmediate.DropRoofInCells(thick.Position, map);
+            Check(thick.Dead && ListedWounds(thick).Any(h => Cause(h)?.Context == WoundContext.RoofCollapse),
+                "a collapsing overhead mountain identifies the lethal crush");
+
+            Pawn control = MakeColonist("Gable", map, position: clearArea());
+            var crush = new DamageInfo(DamageDefOf.Crush, 1f, hitPart: PartNamed(control, "Kidney"),
+                category: DamageInfo.SourceCategory.Collapse);
+            control.TakeDamage(crush);
+            Check(ListedWounds(control).Count > 0 && ListedWounds(control).All(h => Cause(h)?.Evidence == Evidence.Unrecorded),
+                "the collapse category alone cannot turn a blocked landing into roof damage");
+        }
+
+        private void ExecutionChecks(Map map, Pawn attacker)
+        {
+            Pawn victim = MakeColonist("Pike", map);
+            ExecutionUtility.DoExecutionByCut(attacker, victim);
+            Pawn animal = DeathSubject(map, "Hare", "Briar", null);
+            ExecutionUtility.DoHuntingExecution(attacker, animal);
+            if (ModsConfig.BiotechActive)
+            {
+                Pawn deathless = MakeColonist("Vega", map);
+                deathless.genes.AddGene(GeneDefOf.Deathless, xenogene: true);
+                ExecutionUtility.DoExecutionByCut(attacker, deathless);
+            }
+        }
+
+        private void CheckEnvironmentRecords(Map map, bool reload)
+        {
+            var pawns = AllTestPawns(map);
+            Pawn FindVictim(string name) => pawns.FirstOrDefault(p => ((NameTriple)p.Name).Nick == name);
+            string prefix = reload ? "after reload " : "";
+            foreach (string name in new[] { "Pike", "Briar", "Vega" })
+            {
+                if (name == "Vega" && !ModsConfig.BiotechActive)
+                {
+                    continue;
+                }
+                Pawn pawn = FindVictim(name);
+                var cuts = pawn == null ? new List<Hediff>() : ListedWounds(pawn).Where(h => Cause(h)?.damageDef == "ExecutionCut").ToList();
+                Check(pawn?.Dead == true && cuts.Count > 0 && cuts.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed
+                    && c.Attacker == "Zed" && c.Context == WoundContext.None && c.Tick >= 0 && c.Place == map.Parent.LabelCap
+                    && Tip(h, pawn).Contains("Zed") && CountOf(Tip(h, pawn), "Cause:") == 1)
+                    && (name != "Vega" || cuts.Any(h => h is Hediff_MissingPart && h.Part.def.defName == "Brain")),
+                    prefix + name + "'s execution cut identifies Zed", pawn == null ? "missing pawn" : string.Join("\n", ListedWounds(pawn).Select(Describe)));
+            }
+            Pawn thin = FindVictim("Slope");
+            Pawn fresh = FindVictim("Rafter");
+            Check(fresh != null && ListedWounds(fresh).Any(h => Cause(h)?.Context == WoundContext.RoofCollapse
+                && !h.combatLogText.NullOrEmpty() && CountOf(Tip(h, fresh), Strip(h.combatLogText)) == 1),
+                prefix + "the roof injury keeps its ceiling sentence once");
+            Check(thin != null && ListedWounds(thin).Any(h => Cause(h)?.Attacker == "Zed" && Cause(h)?.Last?.Context == WoundContext.RoofCollapse
+                && Tip(h, thin).Contains("Made worse since: roof collapse")), prefix + "the latest crush names the roof collapse");
+            Pawn repeat = FindVictim("Thunder");
+            Check(repeat != null && ListedWounds(repeat).Any(h => Cause(h)?.Context == WoundContext.Lightning
+                && Cause(h)?.Merges == 1 && Cause(h)?.Last?.Context == WoundContext.Lightning
+                && Tip(h, repeat).Contains("Made worse since: lightning strike")), prefix + "the latest blast still names the lightning strike");
+            CheckBlast(FindVictim("Storm"), WoundContext.Lightning, "lightning strike", null, "Flame", reload);
+            CheckBlast(FindVictim("Glow"), WoundContext.BatteryExplosion, "battery explosion", null, "Flame", reload);
+            CheckBlast(FindVictim("Sleet"), WoundContext.ShortCircuit, "electrical short circuit", null, "Flame", reload);
+            CheckBlast(FindVictim("Flare"), WoundContext.ShortCircuit, "electrical short circuit", null, "Flame", reload);
+            CheckBlast(FindVictim("Flare"), WoundContext.ShortCircuit, "electrical short circuit", null, "Bomb", reload);
+            foreach (var (def, label) in IncomingObjects())
+            {
+                CheckBlast(FindVictim(def), WoundContext.SkyfallerImpact, label, def, ThingDef.Named(def).skyfaller.explosionDamage.defName, reload);
+            }
+        }
+
+        private void CheckBlast(Pawn victim, WoundContext context, string label, string def, string damage, bool reload)
+        {
+            var wounds = victim == null ? new List<Hediff>() : ListedWounds(victim);
+            var affected = wounds.Where(h => Cause(h)?.damageDef == damage).ToList();
+            Check(affected.Any(h => !h.combatLogText.NullOrEmpty()) && affected.All(h => Cause(h) is WoundCause c && c.Context == context && c.ContextDef == def
+                && c.Evidence == Evidence.Contextual && c.Attacker == null && c.WeaponDef == null && c.Merges == 0
+                && c.Place == victim.MapHeld.Parent.LabelCap && c.Tick >= 0 && c.hasLongitude
+                && Tip(h, victim) is string tip && CountOf(tip, "Cause:") == 1 && HasTimeSince(tip)
+                && tip.Contains(GenDate.DateFullStringAt(c.absTick, Find.WorldGrid.LongLatOf(victim.MapHeld.Tile)))
+                && (h.combatLogText.NullOrEmpty() ? tip.Contains("Cause: " + label)
+                    : CountOf(tip, Strip(h.combatLogText)) == 1 && CountOf(tip, "Blast source: " + label) == 1)),
+                (reload ? "after reload " : "") + (def ?? victim?.LabelShort) + " records " + label + " for " + damage,
+                string.Join("\n", wounds.Select(h => Describe(h) + "\n" + Tip(h, victim))));
+            if (!reload && victim?.LabelShort == "Storm" && affected.Count > 0)
+            {
+                var wound = affected[0];
+                Sample("lightning", Tip(wound, victim));
+                var entry = wound.combatLogEntry;
+                string sentence = wound.combatLogText;
+                try
+                {
+                    wound.combatLogEntry = null;
+                    wound.combatLogText = null;
+                    string tip = Tip(wound, victim);
+                    Check(CountOf(tip, "Cause: lightning strike") == 1 && !tip.Contains("Blast source:"),
+                        "without a sentence the blast's source appears once on the cause line", tip);
+                }
+                finally
+                {
+                    wound.combatLogEntry = entry;
+                    wound.combatLogText = sentence;
+                }
+            }
+        }
+    }
+}

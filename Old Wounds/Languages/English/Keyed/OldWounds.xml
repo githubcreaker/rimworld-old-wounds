@@ -89,6 +89,19 @@
 	<OldWounds.DeathAcidifier>death acidifier</OldWounds.DeathAcidifier>
 	<OldWounds.HarbingerTree>digested by a harbinger tree</OldWounds.HarbingerTree>
 	<OldWounds.VoidAwakening>Void Awakening</OldWounds.VoidAwakening>
+	<OldWounds.RoofCollapse>roof collapse</OldWounds.RoofCollapse>
+	<OldWounds.Lightning>lightning strike</OldWounds.Lightning>
+	<OldWounds.ShortCircuit>electrical short circuit</OldWounds.ShortCircuit>
+	<OldWounds.BatteryExplosion>battery explosion</OldWounds.BatteryExplosion>
+	<OldWounds.Meteorite>meteorite impact</OldWounds.Meteorite>
+	<OldWounds.ShipChunk>falling ship chunk</OldWounds.ShipChunk>
+	<OldWounds.CrashedShipPart>crashed ship part</OldWounds.CrashedShipPart>
+	<OldWounds.LavaRock>falling lava rock</OldWounds.LavaRock>
+	<OldWounds.Obelisk>obelisk impact</OldWounds.Obelisk>
+	<OldWounds.Noctolith>noctolith impact</OldWounds.Noctolith>
+	<OldWounds.FallingObject>falling object</OldWounds.FallingObject>
+	<!-- The original combat sentence already describes the blast. CAUSE names what set it off. -->
+	<OldWounds.BlastSource>Blast source: {CAUSE}</OldWounds.BlastSource>
 
 	<OldWounds.ExtremeCold>extreme cold</OldWounds.ExtremeCold>
 	<OldWounds.ExtremeHeat>extreme heat</OldWounds.ExtremeHeat>

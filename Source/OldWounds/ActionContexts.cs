@@ -28,6 +28,8 @@ namespace OldWounds
             public Thing source;
             public Building_HoldingPlatform platform;
             public Map origin;
+            public IntVec3 cell;
+            public string skyfallerDef;
             public BodyPartRecord part;
             public PsychicRitualDef ritual;
             public List<Pawn> questTargets;
@@ -70,6 +72,13 @@ namespace OldWounds
                 return 0;
             }
             ref Frame caller = ref stack[depth - 1];
+            // A failed relocation under a landing object also uses the collapse category.
+            // Only a roof falling in this cell can start this action.
+            if (caller.context == WoundContext.RoofCollapse && caller.patient == null
+                && patient.Map == caller.origin && patient.Position == caller.cell && RoofHit(dinfo))
+            {
+                return Push(WoundContext.RoofCollapse, patient);
+            }
             if (dinfo.HitPart != null)
             {
                 // PawnsInFaction includes carried entities. Check their map and
@@ -103,6 +112,15 @@ namespace OldWounds
             Push(new Frame { context = context, patient = patient, part = part, source = performer, ritual = ritual });
 
         internal static int BeginVoidAwakening(Map map) => Push(new Frame { context = WoundContext.VoidAwakening, origin = map });
+
+        internal static int BeginRoof(Map map, IntVec3 cell) =>
+            Push(new Frame { context = WoundContext.RoofCollapse, origin = map, cell = cell });
+
+        private static bool RoofHit(DamageInfo hit) =>
+            hit.Def == DamageDefOf.Crush && hit.Category == DamageInfo.SourceCategory.Collapse;
+
+        internal static int PushBlast(Pawn pawn, Explosion explosion, BlastSource source) =>
+            Push(new Frame { context = source.Context, patient = pawn, source = explosion, skyfallerDef = source.SkyfallerDef });
 
         // A refugee generator doesn't know its pawn yet. This outer frame has no patient and cannot claim wounds.
         // Only the two injury helpers below it can enter a frame for a particular pawn.
@@ -230,6 +248,13 @@ namespace OldWounds
         {
             switch (frame.context)
             {
+                case WoundContext.RoofCollapse:
+                    return IsAnonymous(dinfo) && RoofHit(dinfo.Value);
+                case WoundContext.Lightning:
+                case WoundContext.ShortCircuit:
+                case WoundContext.BatteryExplosion:
+                case WoundContext.SkyfallerImpact:
+                    return IsAnonymous(dinfo) && frame.source is Explosion explosion && dinfo.Value.Def == explosion.damType;
                 case WoundContext.CorpseEaten:
                     return DirectLoss(hediff, dinfo, HediffDefOf.Bite);
                 case WoundContext.HarbingerTree:
