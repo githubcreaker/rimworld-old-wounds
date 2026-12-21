@@ -248,7 +248,9 @@ The [injury source checklist](../../INJURY-SOURCES.md) links expected behavior a
 
 [EnvironmentChecks.cs](Harness/EnvironmentChecks.cs) checks a thin roof, an overhead mountain and a collapse that worsens an existing wound. A separate crush in the same damage category must stay anonymous. The harness also executes a human, a hunted animal and, with Biotech, a Deathless pawn. It checks the executioner again on reload.
 
-The game creates the explosions for lightning, a battery's last fuse tick, a rain short, both blasts from a large discharge and each tested impact. For the individual blast checks the harness puts a pawn at the center, sets the damage to six and discards the outgoing wave. It forces the hit part and reduces damage for two merge cases. Two strikes in the same tick must count separately. An unrelated flame blast and a blast with an attacker check the limits. The checks compare the combat sentence, blast source, date and place again on reload.
+The game creates the explosions for lightning, a battery's last fuse tick, a rain short, both blasts from a large discharge and each tested impact. For the individual blast checks the harness puts a pawn at the center, sets the damage to six and discards the outgoing wave. After each hit it puts out any fire on the pawn and checks that the pawn is clear of fire. Otherwise a fire can cause a new burn between loading the save and comparing the wounds.
+
+The harness forces the hit part and reduces damage for two merge cases. Two strikes in the same tick must count separately. An unrelated flame blast and a blast with an attacker check the limits. The checks compare the combat sentence, blast source, date and place again on reload.
 
 Two more explosions reach only their center before the save. The test slows their spread to let the loader compare the saved wounds first. It then speeds up the waves and checks that the adjacent pawns' injuries still identify lightning and a falling ship chunk.
 

@@ -289,7 +289,9 @@ def main(args):
         sys.stderr.write("".join(f"{a}: no such file\n" for a in missing))
         return 2
     files = [os.path.relpath(os.path.realpath(a), ROOT) for a in args]
-    translations = {f: a for a, f in zip(args, files) if TRANSLATION.search(f)}
+    translations = {
+        f: a for a, f in zip(args, files, strict=True) if TRANSLATION.search(f)
+    }
     for a in translations.values():
         sys.stderr.write(f"{a}: not checked, as the rules are for English\n")
     files = [f for f in files if f not in translations]

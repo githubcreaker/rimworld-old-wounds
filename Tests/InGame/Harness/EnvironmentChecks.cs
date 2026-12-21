@@ -82,7 +82,8 @@ namespace OWTest
                     blast.propagationSpeed = 0.01f;
                     Pawn victim = MakeColonist(name, map, position: blast.Position + IntVec3.East);
                     blast.DoTick();
-                    Check(blast.Spawned && ListedWounds(victim).Count == 0, name + " is safe before the delayed blast arrives");
+                    Check(blast.Spawned && ListedWounds(victim).Count == 0 && !victim.IsBurning(),
+                        name + " is safe before the delayed blast arrives");
                 }
                 Pending(LightningAt(map, ClearArea()).Single(), "Afterglow");
                 var chunk = SkyfallerMaker.SpawnSkyfaller(ThingDef.Named("ShipChunkIncoming"), ClearArea(), map);
@@ -105,7 +106,7 @@ namespace OWTest
                 if (Check(blast != null && ListedWounds(victim).Count == 0, name + "'s blast is still pending after reload"))
                 {
                     blast.propagationSpeed = 3f;
-                    AdvanceBlast(blast);
+                    AdvanceBlast(blast, victim);
                     CheckBlast(victim, context, label, def, damage, true);
                 }
             }
@@ -122,7 +123,7 @@ namespace OWTest
         private static List<Explosion> LightningAt(Map map, IntVec3 cell) =>
             CreatedBlasts(map, () => new WeatherEvent_LightningStrike(map, cell).FireEvent());
 
-        private static void AdvanceBlast(Explosion blast)
+        private void AdvanceBlast(Explosion blast, Pawn victim)
         {
             // The center is due immediately. Discard the outgoing wave before it reaches other tests.
             blast.DoTick();
@@ -130,13 +131,16 @@ namespace OWTest
             {
                 blast.Destroy();
             }
+            // A fire can add a burn on the first tick after loading, before the snapshot comparison.
+            victim.GetAttachment(ThingDefOf.Fire)?.Destroy();
+            Check(!victim.IsBurning(), victim.LabelShort + " has no attached fire after the blast");
         }
 
-        private static Pawn Strike(Map map, string name, Explosion blast)
+        private Pawn Strike(Map map, string name, Explosion blast)
         {
             Pawn victim = MakeColonist(name, map, position: blast.Position);
             blast.damAmount = 6;
-            AdvanceBlast(blast);
+            AdvanceBlast(blast, victim);
             return victim;
         }
 
@@ -182,7 +186,7 @@ namespace OWTest
                 var bomb = shorts.Single(b => b.damType == DamageDefOf.Bomb);
                 Pawn same = Strike(map, "Flare", heat);
                 bomb.damAmount = 6;
-                AdvanceBlast(bomb);
+                AdvanceBlast(bomb, same);
                 Check(ListedWounds(same).Select(h => Cause(h)?.damageDef).Distinct().Count() == 2,
                     "the same pawn takes both kinds of damage from the short circuit");
             }
@@ -206,8 +210,8 @@ namespace OWTest
             Pawn repeat = MakeColonist("Thunder", map, position: center);
             AimAt(repeat, repeat.RaceProps.body.corePart, () =>
             {
-                AdvanceBlast(first);
-                AdvanceBlast(second);
+                AdvanceBlast(first, repeat);
+                AdvanceBlast(second, repeat);
             });
             Check(ListedWounds(repeat).Count == 1 && Cause(ListedWounds(repeat)[0]) is WoundCause cause
                 && cause.Merges == 1 && cause.sourceId == first.thingIDNumber && cause.Last?.sourceId == second.thingIDNumber,

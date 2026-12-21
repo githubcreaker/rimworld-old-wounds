@@ -28,7 +28,7 @@ EDGE_COLOR = (14, 16, 19)
 
 
 def is_border(pixel):
-    return all(abs(a - b) <= 3 for a, b in zip(pixel, BORDER))
+    return all(abs(a - b) <= 3 for a, b in zip(pixel, BORDER, strict=True))
 
 
 def background():
@@ -97,11 +97,11 @@ def main(shot_path, font_path, out_path):
     for box in boxes:
         places.append((48 - box[0], ty - box[1]))
         ty += box[3] - box[1] + gap
-    if max(p[0] + b[2] for p, b in zip(places, boxes)) > x - MARGIN:
+    if max(p[0] + b[2] for p, b in zip(places, boxes, strict=True)) > x - MARGIN:
         sys.exit("The title runs into the window: make TITLE_SIZE or SCALE smaller.")
     # A dark glow behind the title, then the title with a dark edge.
     mask = Image.new("L", image.size, 0)
-    for line, place in zip(TITLE, places):
+    for line, place in zip(TITLE, places, strict=True):
         ImageDraw.Draw(mask).text(place, line, font=font, fill=255)
     glow = (
         mask.filter(ImageFilter.MaxFilter(11))
@@ -110,7 +110,7 @@ def main(shot_path, font_path, out_path):
     )
     image = Image.composite(Image.new("RGB", image.size, (12, 13, 15)), image, glow)
     draw = ImageDraw.Draw(image)
-    for line, place in zip(TITLE, places):
+    for line, place in zip(TITLE, places, strict=True):
         draw.text(
             place,
             line,
