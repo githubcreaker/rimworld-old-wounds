@@ -115,10 +115,16 @@ python3 -I Tests/run.py validate
 python3 -I Tests/run.py xml
 ```
 
-[GitHub Actions](.github/workflows/xml.yml) checks the pin, XML, game profile
+[GitHub Actions](.github/workflows/xml.yml) runs the
+[shared workflow](https://github.com/githubcreaker/rimworld-common#check-mods-on-github)
+at the pinned `rimworld-common` commit. It checks the pin, XML, game profile
 and scenario tests on Python 3.14 and the latest stable Python 3 release
 (`3.x`). If `python3 --version` shows an older version, use `python3.14`
 in the commands above.
+
+The `Build the C# code` job compiles the mod and its in-game tests without
+RimWorld installed. A compiler warning in the mod's code fails the job.
+Release builds still use the installed game.
 
 The separate `Repository checks` job runs once on Python 3.14. It checks
 Python with `ruff check`, `ruff format --check` and `ty check`, Markdown with
@@ -132,6 +138,9 @@ the revision and checksums and shares the cached copy across mods. Later
 runs can use it offline. To try local framework edits, use
 `python3 -I Tests/run.py --dev validate` with `../rimworld-common` checked out.
 Release checks still follow the selected mod revision's pin.
+
+To use newer shared tools, [update the pin](https://github.com/githubcreaker/rimworld-common#manage-common-revisions)
+with `pins update`. It also sets the commit in the workflow.
 
 ### Development workflow
 
