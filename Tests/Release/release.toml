@@ -18,6 +18,7 @@ files = [
     "1.7/Assemblies/OldWounds.dll",
     "About/About.xml",
     "About/Manifest.xml",
+    "About/ModIcon.png",
     "About/Preview.png",
     "Languages/English/Keyed/OldWounds.xml",
     "LICENSE.txt",
@@ -25,6 +26,7 @@ files = [
 
 # Files in the mod's folder that must be the same as one in the repository.
 [mod.copies]
+"About/ModIcon.png" = "Assets/Icons/ModIcon.png"
 "LICENSE.txt" = "LICENSE"
 
 # What the game reads from About.xml about the game and other mods, for every
@@ -46,6 +48,7 @@ lint = [
 # What a release needs that no tool checks, listed for whoever publishes it.
 manual_checks = [
     "The preview image, About/Preview.png, reads well at the size the Workshop and the game's mod list show it.",
+    "The icon, About/ModIcon.png, is clear at its display size in the loading screen's mod list and in Options > Mod options.",
     "The changelog's entry for this version says what changes for players, whether existing saves need attention, and any new requirement or incompatibility.",
 ]
 

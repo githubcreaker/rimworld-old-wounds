@@ -4,6 +4,30 @@ The [pinned launcher](../run.py) uses the revision and checksums in `common.sha2
 
 See the shared [release guide](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md) and [XML checks](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/XML.md). This mod keeps its release settings in [release.toml](release.toml) and its scenario settings in [runner.toml](../InGame/runner.toml).
 
+## Workshop images and descriptions
+
+Run `python3 -I Tests/run.py --dev xml` to test the Workshop checks in the
+neighboring `rimworld-common` checkout before updating the pin. CI and
+release commands use the pinned revision.
+
+Keep `About/Preview.png` below 1 MiB (1,048,576 bytes). RimWorld uses it
+on the Mods page and uploads it to the Workshop.
+
+Copy `Assets/Icons/ModIcon.png` to `About/ModIcon.png`
+when updating the icon. The release check uses `[mod.copies]` to compare
+the two files byte for byte. Only the copy under `About/` ships.
+Check that the icon is clear in the loading screen's mod list and in
+**Options > Mod options**.
+
+To use a texture instead, set `<modIconPath>`
+to its key under `Textures/`, without the extension. Include each image
+in `mod.files`. The checker verifies PNG structure and checks that each
+supported game version loads the named texture.
+
+Keep each Workshop description within 8,000 UTF-8 bytes, including spaces.
+The checker counts each line break as two bytes (`CRLF`), even when the
+XML file uses `LF`. RimWorld sends the description only on the first upload.
+
 ## Development and release checks
 
 Run the development check from the repository root as you work.
@@ -37,7 +61,7 @@ python3 -I -m unittest discover -s Tests/Runner
 
 - **The metadata.** The package ID is `githubcreaker.OldWounds` and the Manifest's identifier `OldWounds`. The version is in three places, which must agree: `<modVersion>` in `Old Wounds/About/About.xml`, `<version>` in `About/Manifest.xml` and `<Version>` in `Source/OldWounds/OldWounds.csproj`. About.xml declares support for 1.7, needs Harmony and loads after it, with no `<...ByVersion>` element to change any of these for a version.
 
-- **The files.** The DLL, About.xml, Manifest.xml, the preview image, the English text and `LICENSE.txt`, which is the repository's `LICENSE`. Old Wounds isn't on the Steam Workshop yet, so `release.toml` gives no `workshop_id`, and there is no `About/PublishedFileId.txt`: the first release makes the item.
+- **The files.** The DLL, About.xml, Manifest.xml, `About/ModIcon.png`, `About/Preview.png`, the English text and `LICENSE.txt`, which is the repository's `LICENSE`. Old Wounds isn't on the Steam Workshop yet, so `release.toml` gives no `workshop_id`, and there is no `About/PublishedFileId.txt`: the first release makes the item.
 
 - **The changelog**, [CHANGELOG.md](../../CHANGELOG.md), and the tag, `v<version>`.
 
@@ -75,7 +99,7 @@ The shared runner takes `--package`, `--inventory` and `--work` as described in 
 
 All 150 scenario results must pass. The runner pairs `main` and `load` in 28 of the 30 group and configuration combinations for 122 launches. The baseline keeps five separate starts each for `core` and `all`. Add `--standalone` to `release qualify` for 150 fresh starts. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the weapon color checks in `quality-colors` or the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
 
-`qualify` says how to publish on the Steam Workshop, and lists what is left to check by hand: the preview image and the wording of the changelog.
+`qualify` lists the steps for publishing on the Steam Workshop. Check the preview image, the mod icon and the wording of the changelog by hand.
 
 ## Adding and removing a mod
 
