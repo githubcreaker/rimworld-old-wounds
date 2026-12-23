@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using RimWorld;
 using RimWorld.Planet;
 using UnityEngine;
@@ -37,8 +38,9 @@ namespace OldWounds
         private static bool EligibleClass(Type hediffClass) => hediffClass != null && (typeof(Hediff_Injury).IsAssignableFrom(hediffClass)
             || typeof(Hediff_MissingPart).IsAssignableFrom(hediffClass) || typeof(Hediff_PorcupineQuill).IsAssignableFrom(hediffClass));
 
-        /// <summary>Per condition def, whether one of its conditions can ever be hidden.</summary>
-        private static readonly Dictionary<HediffDef, bool> canBeHidden = new Dictionary<HediffDef, bool>();
+        // The game replaces its defs on a language change. Keep the result only as long as the def itself lives.
+        private sealed record Visibility(bool CanBeHidden);
+        private static readonly ConditionalWeakTable<HediffDef, Visibility> visibility = new();
 
         /// <summary>
         /// Whether a condition that isn't a wound gets the game's sentence (section 4.5): one that is visible, has a
@@ -56,12 +58,10 @@ namespace OldWounds
         /// from the def, once: a comp that hides a condition added to it at runtime, a def another mod changes after this
         /// first reads it, or a patch on Visible is not seen (DESIGN.md, section 4.6, item 6).
         /// </summary>
-        internal static bool CanBeHidden(HediffDef def)
+        internal static bool CanBeHidden(HediffDef def) => visibility.GetValue(def, InspectVisibility).CanBeHidden;
+
+        private static Visibility InspectVisibility(HediffDef def)
         {
-            if (canBeHidden.TryGetValue(def, out bool known))
-            {
-                return known;
-            }
             bool hidden = false;
             if (def.stages != null)
             {
@@ -88,8 +88,7 @@ namespace OldWounds
                 // A class reflection can't read, as one that hides Visible with a new property: assume it can hide.
                 hidden = true;
             }
-            canBeHidden[def] = hidden;
-            return hidden;
+            return new Visibility(hidden);
         }
 
         // MissingPart.PostAdd removes the condition. Take only an unambiguous, visible candidate on this

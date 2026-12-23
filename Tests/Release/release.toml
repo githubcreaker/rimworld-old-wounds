@@ -71,9 +71,10 @@ test_languages = "Tests/InGame/Languages"
 [tests]
 runner = ["{python}", "-I", "{common}/run.py", "game"]
 # main wounds test pawns and saves the colony; load loads it with the mod, and
-# german in a game in German; remove loads it without the mod and saves it
+# german starts in German and language switches to it at the menu.
+# remove loads the colony without the mod and saves it
 # again; reinstall loads that with the mod.
-scenarios = ["main", "load", "german", "remove", "reinstall"]
+scenarios = ["main", "load", "german", "language", "remove", "reinstall"]
 without_mod = ["remove"]
 # The mods the game runner adds: the harness that runs the checks in the game,
 # and the one that only saves a colony, in the run without Old Wounds.

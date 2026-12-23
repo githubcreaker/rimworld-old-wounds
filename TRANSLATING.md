@@ -66,7 +66,7 @@ python3 -I Tests/run.py xml
 
 It finds XML the game can't read, a key English doesn't have, and a placeholder that is missing or has another name. It doesn't know every form the game does: `{PAWN_bogus}` passes, and the game then shows nothing for it and logs an error. So look at the texts in the game too, with developer mode on: the settings page has an example of most of the time line and of a cause, and the health tab has the rest.
 
-Check the title in Options, too. The [in-game tests](Tests/InGame/README.md) include `python3 -I Tests/run.py game --config core german`. This uses test files in `Tests/InGame/Languages` to check translations and English fallback. Leave those files for the tests and check your wording in the game yourself.
+Check the title in Options, too. The [in-game tests](Tests/InGame/README.md) include `python3 -I Tests/run.py game --config core german language`. The game starts in German in `german` and switches from English at the menu in `language`. Both use test files in `Tests/InGame/Languages` to check translations and English fallback. Leave those files for the tests and check your wording in the game yourself.
 
 ## Sending it in
 

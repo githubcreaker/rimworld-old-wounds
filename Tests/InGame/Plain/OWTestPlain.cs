@@ -63,6 +63,7 @@ namespace OWTest
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
                         Log.Message(P + "start scenario=remove run=" + run + " mods=" + ActiveMods() + " oldwounds=" + OldWoundsDll());
+                        CheckLanguage(run);
                         Checks();
                         Finish(null);
                         return;
@@ -78,6 +79,13 @@ namespace OWTest
             {
                 Finish("exception: " + e);
             }
+        }
+
+        // Both removal and optional performance runs use this loader without a dependency on Old Wounds.
+        internal static void CheckLanguage(string run)
+        {
+            var problems = RimWorldTests.TestLanguage.Active(P, run, "English");
+            if (problems.Count != 0) throw new InvalidOperationException(string.Join("; ", problems));
         }
 
         private void Checks()

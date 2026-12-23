@@ -17,6 +17,7 @@
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <RimWorldCommonTests Condition="'$(RimWorldCommonTests)' == ''">$(MSBuildThisFileDirectory)../../../../rimworld-common/Tests</RimWorldCommonTests>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(RimWorldManagedDir)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
@@ -27,6 +28,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="$(RimWorldCommonTests)/InGame/TestLanguage.cs" Link="TestLanguage.cs" />
     <Reference Include="Assembly-CSharp">
       <HintPath>$(_RimWorldDir)Assembly-CSharp.dll</HintPath>
       <Private>false</Private>

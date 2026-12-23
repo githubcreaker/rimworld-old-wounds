@@ -8,7 +8,7 @@ from pathlib import Path
 from plan import Scenario, require
 
 # The scenarios that take screenshots.
-SHOTS = ("main", "german", "preview")
+SHOTS = ("main", "german", "language", "preview")
 
 
 def options(parser):

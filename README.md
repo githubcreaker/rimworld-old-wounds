@@ -185,7 +185,7 @@ python3 -I Tests/run.py test-runner --all
 python3 -I Tests/run.py test-deploy
 ```
 
-Close RimWorld for the real in-game tests. This runs all five scenarios
+Close RimWorld for the real in-game tests. This runs all six scenarios
 with no expansions, with all five and with each alone.
 
 ```bash

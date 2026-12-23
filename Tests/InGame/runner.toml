@@ -4,6 +4,7 @@ mod_folder = "OWTest_OldWounds"
 work = "oldwounds-ingame-tests"
 hooks = "hooks.py"
 ignore_workshop_duplicates = true
+check_language = true
 
 [[batch]]
 scenarios = ["main", "load"]
@@ -25,5 +26,6 @@ quick = false
 main = { quick = true }
 load = { parent = "main" }
 german = { parent = "main", language = "German (Deutsch)" }
+language = { parent = "main", switch_language = "German (Deutsch)" }
 remove = { parent = "main", mods = ["$extras", "owtest.plain"] }
 reinstall = { parent = "remove" }

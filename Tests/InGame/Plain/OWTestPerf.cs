@@ -103,6 +103,7 @@ namespace OWTest
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
                         Log.Message(P + "start scenario=" + scenario + " run=" + run + " mods=" + OWPlainComponent.ActiveMods()
                             + " oldwounds=" + OWPlainComponent.OldWoundsDll());
+                        OWPlainComponent.CheckLanguage(run);
                         if (Setup)
                         {
                             MakeBattle();

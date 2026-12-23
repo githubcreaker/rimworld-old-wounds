@@ -82,13 +82,14 @@ class Settings(unittest.TestCase):
         # The settings page is skipped only in a headless game. Releases draw it.
         self.assertEqual(logged, set(TEST["skips"]) | {"the settings page"})
 
-    def test_seven_configurations_and_five_scenarios(self):
+    def test_seven_configurations_and_six_scenarios(self):
         self.assertEqual(
             TEST["configs"],
             {"core": [], "all": EXPANSIONS, **{name: [name] for name in EXPANSIONS}},
         )
         self.assertEqual(
-            TEST["scenarios"], ["main", "load", "german", "remove", "reinstall"]
+            TEST["scenarios"],
+            ["main", "load", "german", "language", "remove", "reinstall"],
         )
         self.assertEqual(TEST["without_mod"], ["remove"])
         self.assertEqual(TEST["runner_mods"], [HARNESS, PLAIN])
@@ -127,6 +128,7 @@ class Settings(unittest.TestCase):
         for child, parent in [
             ("load", "main"),
             ("german", "main"),
+            ("language", "main"),
             ("remove", "main"),
             ("reinstall", "remove"),
         ]:
@@ -134,7 +136,7 @@ class Settings(unittest.TestCase):
             self.assertEqual(sc["parent"], parent)
             self.assertFalse(sc.get("quick"))
 
-    def test_only_german_runs_in_another_language(self):
+    def test_only_german_starts_in_another_language(self):
         scenarios = PROFILE["scenario"]
         self.assertNotIn("language", PROFILE["defaults"])
         self.assertEqual(
@@ -154,9 +156,29 @@ class Settings(unittest.TestCase):
             ROOT / CONFIG["mod"]["folder"] / "Languages/English/Keyed/OldWounds.xml"
         )
         keys = {node.tag for node in ET.parse(german).getroot()}
-        self.assertTrue(keys)
+        self.assertEqual(len(keys), 8)
+        self.assertIn("OldWounds.Settings.Title", keys)
+        self.assertNotIn("OldWounds.CauseLine", keys)
         # The scenario needs some texts left in English.
         self.assertLess(keys, {node.tag for node in ET.parse(english).getroot()})
+
+    def test_language_switch_and_both_loaders_use_the_shared_checks(self):
+        self.assertIs(PROFILE["check_language"], True)
+        self.assertNotIn("switch_language", PROFILE["defaults"])
+        self.assertEqual(
+            {
+                name: sc["switch_language"]
+                for name, sc in PROFILE["scenario"].items()
+                if "switch_language" in sc
+            },
+            {"language": "German (Deutsch)"},
+        )
+        for folder in ("Harness", "Plain"):
+            project = ET.parse(GAME / folder / f"OWTest{folder}.csproj")
+            self.assertIn(
+                "$(RimWorldCommonTests)/InGame/TestLanguage.cs",
+                [item.get("Include") for item in project.iter("Compile")],
+            )
 
     def test_coverage_lists_are_embedded_in_the_harness(self):
         project = ET.parse(GAME / "Harness/OWTestHarness.csproj")
@@ -207,8 +229,8 @@ class Runner(unittest.TestCase):
         data = json.loads(tools("game", "--plan-json"))
         self.assertEqual(data, json.loads(tools("game", "--batch", "--plan-json")))
         separate = json.loads(tools("game", "--standalone", "--plan-json"))
-        self.assertEqual((separate["scenarios"], separate["processes"]), (35, 35))
-        self.assertEqual((data["scenarios"], data["processes"]), (35, 30))
+        self.assertEqual((separate["scenarios"], separate["processes"]), (42, 42))
+        self.assertEqual((data["scenarios"], data["processes"]), (42, 37))
         self.assertEqual(
             [
                 (p["config"], p["scenarios"])
@@ -218,10 +240,39 @@ class Runner(unittest.TestCase):
             [(name, ["main", "load"]) for name in EXPANSIONS],
         )
 
+    def test_both_german_paths_reuse_one_english_save_per_configuration(self):
+        data = json.loads(
+            tools(
+                "game",
+                "--plan-json",
+                "--config",
+                "core",
+                "--config",
+                "all",
+                "german",
+                "language",
+            )
+        )
+        self.assertEqual(
+            [(p["config"], p["scenarios"]) for p in data["plan"]],
+            [
+                (config, [scenario])
+                for config in ("core", "all")
+                for scenario in ("main", "german", "language")
+            ],
+        )
+
     def test_baseline_removes_harmony_with_old_wounds(self):
         expected = []
         for name in ("core", "all", *EXPANSIONS):
-            for scenario in ("main", "load", "german", "remove", "reinstall"):
+            for scenario in (
+                "main",
+                "load",
+                "german",
+                "language",
+                "remove",
+                "reinstall",
+            ):
                 mods = [PLAIN] if scenario == "remove" else [HARMONY, MOD, HARNESS]
                 expected.append((name, scenario, mods))
         self.assertEqual(plan(), expected)

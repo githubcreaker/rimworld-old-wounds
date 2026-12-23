@@ -33,6 +33,7 @@
   <ItemGroup>
     <Compile Include="$(RimWorldCommonTests)/InGame/TestWorldIdeos.cs" Link="TestWorldIdeos.cs" />
     <Compile Include="$(RimWorldCommonTests)/InGame/TestBatch.cs" Link="TestBatch.cs" />
+    <Compile Include="$(RimWorldCommonTests)/InGame/TestLanguage.cs" Link="TestLanguage.cs" />
     <Reference Include="Assembly-CSharp">
       <HintPath>$(_RimWorldDir)Assembly-CSharp.dll</HintPath>
       <Private>false</Private>

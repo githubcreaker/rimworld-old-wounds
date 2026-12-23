@@ -248,7 +248,12 @@ class Hooks(unittest.TestCase):
         self.assertEqual(
             run.scenarios["remove"].mods, ["brrainz.harmony", "$extras", "owtest.plain"]
         )
-        for name, shots in [("load", False), ("german", True), ("main", True)]:
+        for name, shots in [
+            ("load", False),
+            ("german", True),
+            ("language", True),
+            ("main", True),
+        ]:
             with self.subTest(name=name):
                 self.launch.name = name
                 self.launch.args = []
