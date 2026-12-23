@@ -2,7 +2,7 @@
 
 Changes for players, newest first. The latest release matches the version in `About/About.xml`. The [release guide](Tests/Release/README.md) explains how to check it.
 
-## 0.1.0
+## 1.0.0
 
 First release for RimWorld 1.7. Requires Harmony. No DLC required.
 

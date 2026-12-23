@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Manifest>
 	<identifier>OldWounds</identifier>
-	<version>0.1.0</version>
+	<version>1.0.0</version>
 	<manifestUri>https://raw.githubusercontent.com/githubcreaker/rimworld-old-wounds/main/Old%20Wounds/About/Manifest.xml</manifestUri>
 	<downloadUri>https://github.com/githubcreaker/rimworld-old-wounds</downloadUri>
 </Manifest>

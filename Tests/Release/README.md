@@ -36,7 +36,7 @@ Run the development check from the repository root as you work.
 python3 -I Tests/run.py release check --development --worktree
 ```
 
-- **Before the first release**, keep the `## 0.1.0` heading in [CHANGELOG.md](../../CHANGELOG.md) and update its notes as you go. Keep the project, About.xml and Manifest.xml at `0.1.0`.
+- **Before the first release**, keep the `## 1.0.0` heading in [CHANGELOG.md](../../CHANGELOG.md) and update its notes as you go. Keep the project, About.xml and Manifest.xml at `1.0.0`.
 - **Between releases**, leave the published version and tag in place. Add player-facing notes under one nonempty `## Unreleased` heading above the numbered entries. Commit and push fixes as usual while the manifest version stays the same.
 - **When preparing an update**, choose the new version, rename the draft to `## X.Y.Z` using that number and update the project and both XML files. Keep the version change local until the download is available, as [the publishing steps](#releasing-by-hand) explain.
 
@@ -46,8 +46,8 @@ For the first release and every update, run the strict check without `--developm
 
 ```bash
 python3 -I Tests/run.py release check --worktree
-python3 -I Tests/run.py release qualify --out ~/OldWounds-release/0.1.0
-python3 -I Tests/run.py release verify --report ~/OldWounds-release/0.1.0/release-report.json
+python3 -I Tests/run.py release qualify --out ~/OldWounds-release/1.0.0
+python3 -I Tests/run.py release verify --report ~/OldWounds-release/1.0.0/release-report.json
 ```
 
 To check the settings and run the [repository tests](../Runner/test_repository.py) without starting the game, use the following commands.
@@ -136,7 +136,7 @@ Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers w
 
 2. Run `qualify --out DIR` on that commit, with RimWorld closed. Each group's log warns about anything that differs from the versions `tested-mods.tsv` lists, and `DIR/tests/<group>/results/mods.tsv` lists the versions of the game and the mods it tested with.
 
-3. Tag the commit with an annotated tag, as `git tag -a v0.1.0 -m "Old Wounds 0.1.0"`, without pushing it, then run `verify --report DIR/release-report.json`.
+3. Tag the commit with an annotated tag, as `git tag -a v1.0.0 -m "Old Wounds 1.0.0"`, without pushing it, then run `verify --report DIR/release-report.json`.
 
 4. Copy `DIR/extracted/OldWounds` into RimWorld's `Mods` folder, in place of the copy a deploy put there. For an update, copy the committed `About/PublishedFileId.txt` into it too, or the game makes a new Workshop item. Then check that folder, here with Steam's folder for the game on macOS:
 
@@ -146,7 +146,7 @@ Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers w
 
 5. Upload that folder from the game's mod list, in developer mode.
 
-6. Push the tag alone, as `git push origin v0.1.0`, and make a GitHub release for it with the ZIP and its `.sha256` file, as `gh release create v0.1.0 DIR/OldWounds-0.1.0.zip DIR/OldWounds-0.1.0.zip.sha256 --verify-tag`.
+6. Push the tag alone, as `git push origin v1.0.0`, and make a GitHub release for it with the ZIP and its `.sha256` file, as `gh release create v1.0.0 DIR/OldWounds-1.0.0.zip DIR/OldWounds-1.0.0.zip.sha256 --verify-tag`.
 
 7. Push `main`.
 
