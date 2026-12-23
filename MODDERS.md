@@ -56,7 +56,7 @@ A `WoundCause` is read only. Its `Evidence` says how the cause is known, and whi
 | `Evidence` | Meaning | Values |
 | --- | --- | --- |
 | `Observed` | From the damage: who dealt it, and with what. Damage that names no one, which a mod deals the pawn while the game applies a hit to them that names its attacker, as extra damage from a damage worker, is that hit's. | `Tick`, `Place`, `Attacker`, `AttackerNamed`, `Unseen`, `WeaponDef` |
-| `Contextual` | An action matched the wound. | `Tick`, `Place` and `Context`. Operations add `Operation`, `Doctor`, `DoctorNamed` and `Failed`. Rituals can add `Performer` or `ContextDef`. Bioferrite extraction, skull extraction and feeding on a corpse can add `Performer`. A brain destroyed during downing can have the same attacker fields as `Observed`. Defensive quills can have the porcupine's race in `WeaponDef`. |
+| `Contextual` | An action matched the wound. | `Tick`, `Place` and `Context`. Operations add `Operation`, `Doctor`, `DoctorNamed` and `Failed`. Rituals can add `Performer` or `ContextDef`. A fishing accident and a falling object can add `ContextDef`. Bioferrite extraction, skull extraction and feeding on a corpse can add `Performer`. A brain destroyed during downing can have the same attacker fields as `Observed`. Defensive quills have the porcupine's race in `WeaponDef`, or `Unseen` where the player couldn't see it. |
 | `PreExisting` | Present when the pawn was generated, restored from a preset or found wounded. | `Context` can be `FoundWounded` or `Quest`. The time and place are unknown. |
 | `Inferred` | A visible condition could have destroyed the part. Keep the uncertainty when displaying it. | `Tick`, `Place`, `Context` set to `Disease`, `ContextDef` |
 | `Unrecorded` | Added with nothing that says why. | `Tick`, `Place` |
@@ -66,11 +66,11 @@ A `WoundCause` is read only. Its `Evidence` says how the cause is known, and whi
 The properties:
 
 - `Tick`: the game tick the wound happened at, as `Find.TickManager.TicksGame` gives it, or -1 where it isn't known.
-- `Place`: the name of the map's world object, the caravan, or the world object another mod's finder named; null where there was none.
+- `Place`: the name of the map's world object, the caravan, or the world object another mod's finder named, as it was entered; for one with no name, the game's label with a capital, as "Caravan"; null where there was none.
 - `Attacker`: a pawn's name, as "Vex"; the number the game gives a colony's animals and mechs, as "Warg 3"; or, for one with neither, what it was, as "warg", with no article. A name or a number is as it was then. What it was is in the game's language now, from the def it was saved with; where that def is gone, as after a mod is removed, or another mod had worded the label, it is as it read then. Null where no attacker is known. `AttackerNamed` is true only for a pawn's name. In a game saved with a development build from before 0.1.0, what an attacker was can still have its article, "a warg", in the language of the time.
 - `Unseen`: the player couldn't see the attacker when it struck. Old Wounds then keeps nothing about it, not even the weapon: `Attacker` and `WeaponDef` are null.
-- `WeaponDef`: the weapon's `defName`. The def may no longer be loaded, as after a mod is removed.
-- `Context` identifies the action or circumstances, including an operation, exposure, emergence, downing, defensive quills, blinding, scarification, psychic ritual, rescue, quest or probable disease. Its default is `None`.
+- `WeaponDef`: the weapon's `defName`. The def may no longer be loaded, as after a mod is removed. Null where no weapon is known, and for a natural attack or an implanted weapon, such as teeth or a power claw: the tooltip names those, but no property gives them.
+- `Context` identifies the action or circumstances. Its default is `None`. `Operation`, `Emergence` (a metalhorror's), `Downed`, `PorcupineDefense`, `Blinding`, `Scarification` and `PsychicRitual` name what happened. `Cold`, `Heat`, `BurningGround` and `Vacuum` are exposure. `FoundWounded` says the pawn was found already hurt, `Quest` that a quest downed them, and `Disease` that a disease probably destroyed the part. The points below cover the rest, and [INJURY-SOURCES.md](INJURY-SOURCES.md) lists every source with its context.
 - `BioferriteExtraction` and `Electroharvester` identify injuries to a captive entity. `OrganDecay` identifies confirmed organ loss in Core and Anomaly. Its `Tick` dates the loss. Both forms use the same context and leave `ContextDef` empty to keep the origin of the disease private.
 - `CasketDestroyed` identifies injuries from downing an occupant during cryptosleep casket destruction. The original map supplies the location when available. `Fishing` identifies an accident in the Odyssey fishing job.
 - `Luciferium`, `DeathAcidifier`, `Ripscanner`, `PowerCellDepleted` and `VoidAwakening` identify specific injuries at death. `CorpseEaten`, `SkullExtraction` and `HarbingerTree` date the loss of a part after death. These are wound records. They do not establish what killed a pawn. The [checklist](INJURY-SOURCES.md#injuries-at-death-and-changes-to-corpses) gives the individual rules.
@@ -117,7 +117,8 @@ namespace MyMod
                 case Evidence.Contextual when cause.Context == WoundContext.Operation:
                     return cause.Doctor;
                 default:
-                    // Hidden, from before the pawn was first seen, not recorded, or from before Old Wounds: nothing to say.
+                    // No one to name: another action, as exposure to cold, a probable disease, a wound the pawn arrived
+                    // with, one from before Old Wounds, or one not recorded. Or a hidden one, to say nothing about.
                     return null;
             }
         }
@@ -131,14 +132,14 @@ namespace MyMod
 public static void Whereabouts.Register(Func<Pawn, WorldObject> finder)
 ```
 
-A wound's place and date come from where the pawn is: the map it's on, or the caravan it's in, on a tile of the planet. Some mods keep pawns at a world object, as Vanilla Outposts Expanded does at its outposts, where the game places them on no map, in no caravan and on no tile. A wound dealt to one of them has no place and no date. Old Wounds itself finds the outposts of Vanilla Expanded Framework, on which Vanilla Outposts Expanded and other mods build theirs. For a world object of your own, register a finder: given a pawn, it gives the world object the pawn is at, or null. Old Wounds then records the object's `LabelCap` as the place, and its tile, for the date there.
+A wound's place and date come from where the pawn is: the map it's on, or the caravan it's in, on a tile of the planet. Some mods keep pawns at a world object, as Vanilla Outposts Expanded does at its outposts, where the game places them on no map, in no caravan and on no tile. Without a finder, a wound dealt to one of them has no place and no date. Old Wounds itself finds the outposts of Vanilla Expanded Framework, on which Vanilla Outposts Expanded and other mods build theirs. For a world object of your own, register a finder: given a pawn, it gives the world object the pawn is at, or null. Old Wounds then records the object's name as the place, and its tile, for the date there. The name is its `Label` as it is where its `HasName` is true, or where the label is the `Name` of an `INameableWorldObject`; otherwise it is its `LabelCap`.
 
 - **Old Wounds asks for any pawn on no map and in no caravan.** A pawn your world object holds through the game's own `IThingHolder` has the object's tile from the game, as a pawn in transport pods in flight has theirs. Its wound gets that tile and its date in any case, and a finder gives it the place's name.
 - **Register once,** as your mod loads, as from its constructor. Registering the same method again, as `Register(LodgeOf)` in the example below, does nothing.
 - **To see that yours is registered,** start the game in developer mode. As it finishes starting, Old Wounds puts a summary in the log, which names the mod each registered finder is from, in the order they're asked. A finder registered from your mod's constructor or from a `[StaticConstructorOnStartup]` class is in it.
 - **Give the object only if it holds the pawn now,** not because the pawn belongs to it, is on its way there or was there once. Otherwise give null.
 - **The first usable answer wins,** in the order the finders were registered. Usable means in the world, not destroyed, and on a tile the world has, and, for a pawn the game gives a tile, on that tile. A finder that gives anything else is passed over for the next.
-- **Leave the game as it is.** A finder runs while the game records a wound: change nothing, and don't use the game's random numbers. It runs only for a pawn the game places nowhere, which is rare, but keep it cheap.
+- **Leave the game as it is.** A finder runs while the game records a wound: change nothing, and don't use the game's random numbers. It runs only for a pawn on no map and in no caravan, which is rare, but keep it cheap.
 - **If your finder throws,** Old Wounds reports it once in the log, naming the finder, and asks the next one. The wound is recorded all the same.
 
 For example, a lodge of your mod's, which keeps the pawns staying there in a list of its own:

@@ -7,10 +7,11 @@
 	     For translators: TRANSLATING.md in the mod's repository on GitHub says how to make, check and send in a
 	     translation. Placeholders take the game's own grammar, as in its other texts, so a translation can ask for
 	     another form than English does, such as {TERRAIN_definite} where English has {TERRAIN}:
-	     - {NAME}, {DOCTOR}, {ANIMAL} and {PAWN} are a name ("Mara"), a name with a number ("Paramedic 1") or, for one
-	       without either, what it is ("paramedic"), with no article. {NAME_indefinite} and {NAME_definite} add the
-	       language's article to the last, "a paramedic", and leave the first two as they are, unless the language puts an
-	       article before names too. Use {NAME} alone where the language wants none.
+	     - {NAME}, {DOCTOR}, {PERFORMER} and {PAWN} are a name ("Mara"), a name with a number ("Paramedic 1") or, for one
+	       without either, what it is ("paramedic"), with no article. {ANIMAL} is always what it is ("porcupine").
+	       {NAME_indefinite} and {NAME_definite} add the language's article to what it is, "a paramedic", and leave a name
+	       as it is, with a number or without, unless the language puts an article before names too. Use {NAME} alone
+	       where the language wants none.
 	     - {NAME_gender ? he : she}, {NAME_gender} alone ("female"), {NAME_pronoun}, {NAME_possessive} and
 	       {NAME_objective} go by whether the one named is male or female, and for a label by the gender of the word, from
 	       the language's WordInfo. {PAWN} is still in the game, so it takes everything a pawn does in the game's texts,
@@ -147,6 +148,8 @@
 	<!-- Less than an hour ago. -->
 	<OldWounds.JustNow>just now</OldWounds.JustNow>
 	<OldWounds.Age>age {AGE}</OldWounds.Age>
+	<!-- {PLACE} is the name of a settlement, a caravan or another place, shown as it is, or what it is where it has no
+	     name, such as "Caravan". The language's own fixes still apply to the words beside it. -->
 	<OldWounds.Place>at {PLACE}</OldWounds.Place>
 	<OldWounds.Separator> · </OldWounds.Separator>
 

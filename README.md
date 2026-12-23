@@ -49,10 +49,10 @@ Some other conditions, such as psychic shock from a lance or dirt kicked into th
 In Options > Mod options > Old Wounds, the preview updates as you change the settings. Changes apply immediately to existing wounds too. RimWorld stores these settings separately from your saves.
 
 - **When, Age then and Where** can each be turned on or off. Use the arrows to change their order.
-- **When** can show the date, the time since the injury or both in either order. Injuries less than an hour old say "just now". If the game gives the pawn no world tile, Old Wounds can't calculate the local date. You can still see the time since the injury unless you chose "Date only". At an outpost in Vanilla Outposts Expanded or another mod using the same outpost system, the tooltip can show the outpost's name and the local date.
-- **Time since** can use two units ("1 year, 2 quadrums"), the largest unit ("1 year") or a decimal. The decimal option uses days for periods shorter than a year, such as "3.2 days".
+- **When** can show the date, the time since the injury or both in either order. Injuries less than an hour old say "just now". The local date needs a world tile for the pawn, from the game or from a mod that tells Old Wounds where its pawns are. Without one, you can still see the time since the injury unless you chose "Date only". At an outpost in Vanilla Outposts Expanded or another mod using the same outpost system, the tooltip can show the outpost's name and the local date.
+- **Time since** can use two units ("1 year, 2 quadrums"), the largest unit ("1 year") or a decimal. The decimal option uses days for periods shorter than a year, such as "3.2 days", and whole hours for less than a day.
 - **Between parts** sets the separator. The English default is " · ". You can enter up to 12 characters, including spaces.
-- **Highlight names** uses the game's name color in Old Wounds' own text. It skips unnamed attackers such as "a warg" and numbered names such as "Polar bear 12". RimWorld controls the colors in its own cause line.
+- **Highlight names** uses the game's name color in Old Wounds' own text. It skips unnamed attackers such as "a warg" and numbered names such as "Polar bear 12". It also keeps or removes the game's own colors in a battle log sentence that Old Wounds shows. RimWorld controls the colors in its own cause line.
 - **Highlight the time since** colors the elapsed time, including "just now". The date keeps its usual color.
 
 ## Adding and removing it
@@ -99,7 +99,7 @@ dotnet build Source/OldWounds -c Release -p:DeployToRimWorld=true
 
 It mirrors the `Old Wounds` folder into `Mods/OldWounds` (`-p:RimWorldModFolderName=Name` for another name), deleting anything else there, and stops before it copies or deletes anything unless that folder is missing, empty or a copy of this mod. After the first upload, it copies `About/PublishedFileId.txt` back, to be committed.
 
-`About/Manifest.xml` tells mod managers, such as Fluffy's Mod Manager, the mod's version and where to check for a newer one; the game itself doesn't read it. For a new version, change its `version` together with `modVersion` in `About/About.xml`.
+`About/Manifest.xml` tells mod managers, such as Fluffy's Mod Manager, the mod's version and where to check for a newer one; the game itself doesn't read it. For a new version, change its `version` together with `modVersion` in `About/About.xml` and `<Version>` in `Source/OldWounds/OldWounds.csproj`.
 
 `About/Preview.png` is the image the game's mod list and the Steam Workshop show. It is made from a scene in the game, as [Tests/InGame/README.md](Tests/InGame/README.md#the-workshop-preview) explains.
 
@@ -207,7 +207,7 @@ rumdl check .
 python3 .vale/lint.py
 ```
 
-rumdl's settings in `.rumdl.toml` keep its default rules except line length, as each paragraph and list item is kept on one line. `rumdl fmt` fixes what it can.
+rumdl's settings in `.rumdl.toml` keep its default rules except line length, as most docs here keep each paragraph and list item on one line. `rumdl fmt` fixes what it can.
 
 With no arguments, `.vale/lint.py` checks every Markdown, XML and C# file in the repository, new ones not yet added to git included, except what git ignores; name files to check only those. It prints one line per alert, `file:line:column: level: rule: message`, and exits 1 if any alert is an error. Vale reads only prose, so the script also scans every text file in the repository, or each file named, for curly quotes, and reports them as errors, including those in code, strings, scripts and XML comments. The rules are for English, so language files in other languages, such as `Languages/German`, are never checked, even when named. It needs Python 3.14 or newer and no extra packages. The script reads the C# comments itself, because Vale on its own skips the rest of a line after a `<see/>` or `<paramref/>` tag and all of `<param>` and `<returns>`. On Markdown and XML files, plain `vale` (`vale README.md`) works the same. For XML, Vale runs `xsltproc`, which macOS includes.
 

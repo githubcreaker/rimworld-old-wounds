@@ -66,7 +66,8 @@ namespace OldWounds
     /// <summary>
     /// Rich-text tags around parts of a text, as a name's color, kept out of the way of a language's grammar: a rule that
     /// looks at the letters next to each other, as French's "de Alix" to "d'Alix", or looks a word up, sees the plain text,
-    /// and the tags go back around the same words after.
+    /// and the tags go back around the same words after. A name to keep as it is, as a place the player named
+    /// (<see cref="Keep"/>), is marked like one: the rules see only its ends, which decide what the words beside it need.
     /// </summary>
     internal static class RichText
     {
@@ -78,17 +79,83 @@ namespace OldWounds
             internal int start;
         }
 
-        // Those the game's labels can hold: its other tags, "(*Name)", are in none of the texts built here.
-        private static readonly Regex Tag = new Regex("<(/?)(color|b|i|size)(?:=[^<>]*)?>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // Around a name to keep, and in the middle of what stands for one: three of the code points Unicode keeps for a
+        // program's own use, which no text has.
+        private const char KeepStart = '\uFDD2';
+        private const char KeepEnd = '\uFDD3';
+        private const char Kept = '\uFDD4';
+
+        // Those the game's labels can hold: its other tags, "(*Name)", are in none of the texts built here. And the marks
+        // around a name to keep.
+        private static readonly Regex Tag = new Regex("<(/?)(color|b|i|size)(?:=[^<>]*)?>|\uFDD2|\uFDD3", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly char[] TagStarts = { '<', KeepStart, KeepEnd };
+        private static readonly Regex KeptName = new Regex("\uFDD2([^\uFDD2\uFDD3]*)\uFDD3", RegexOptions.Compiled);
+
+        /// <summary>
+        /// A name for a text to show as it is, whatever the language would make of the letters in it: English writes "an"
+        /// for the A in "Sector A east", and every language makes one space of two.
+        /// </summary>
+        internal static string Keep(string name) => KeepStart + name + KeepEnd;
 
         /// <summary>The text without its tags.</summary>
-        internal static string Plain(string text) => text == null || text.IndexOf('<') < 0 ? text : Tag.Replace(text, "");
+        internal static string Plain(string text) => text == null || text.IndexOfAny(TagStarts) < 0 ? text : Tag.Replace(text, "");
 
         /// <summary>
         /// The text changed with its tags out of the way, then put back around the same words. Where that can't be done, as
-        /// where the change reaches into a tagged word, or tags are nested, the text is changed with its tags in it.
+        /// where the change reaches into a tagged word, or tags are nested, the text is changed with its tags in it. A name
+        /// to keep is out of the way too, with only its ends there; where the change reaches into those, the text stays as
+        /// it was.
         /// </summary>
         internal static string Through(string text, Func<string, string> change)
+        {
+            if (text == null || text.IndexOf(KeepStart) < 0)
+            {
+                return ThroughTags(text, change);
+            }
+            List<string> names = new List<string>();
+            string held = KeptName.Replace(text, name =>
+            {
+                names.Add(name.Groups[1].Value);
+                return Ends(name.Groups[1].Value);
+            });
+            return PutNames(ThroughTags(held, change), names) ?? PutNames(held, names);
+        }
+
+        /// <summary>
+        /// What stands for a name to keep while a language finishes the text: its first letter, for the word before it, as
+        /// French's "de" before a vowel, a mark, and its last two, for what follows, as a German "'s" or a Korean particle.
+        /// No space, which would join one beside the name.
+        /// </summary>
+        private static string Ends(string name)
+        {
+            string plain = Plain(name);
+            int last = plain.Length;
+            while (last > 0 && plain.Length - last < 2 && !char.IsWhiteSpace(plain[last - 1]))
+            {
+                last--;
+            }
+            return (plain.Length > 0 && !char.IsWhiteSpace(plain[0]) ? plain.Substring(0, 1) : "") + Kept + plain.Substring(last);
+        }
+
+        /// <summary>The names back in place of what stands for them, in order, or null where one of those was changed.</summary>
+        private static string PutNames(string text, List<string> names)
+        {
+            int from = 0;
+            foreach (string name in names)
+            {
+                string ends = Ends(name);
+                int at = text.IndexOf(ends, from, StringComparison.Ordinal);
+                if (at < 0)
+                {
+                    return null;
+                }
+                text = text.Substring(0, at) + name + text.Substring(at + ends.Length);
+                from = at + name.Length;
+            }
+            return text.IndexOf(Kept) < 0 ? text : null;
+        }
+
+        private static string ThroughTags(string text, Func<string, string> change)
         {
             if (text == null || text.IndexOf('<') < 0)
             {
@@ -155,7 +222,7 @@ namespace OldWounds
             int removed = 0;
             foreach (Match tag in Tag.Matches(text))
             {
-                bool closes = tag.Groups[1].Length > 0;
+                bool closes = tag.Groups[1].Length > 0 || tag.Value[0] == KeepEnd;
                 if (closes != (open != null) || closes && !string.Equals(tag.Groups[2].Value, open.Groups[2].Value, StringComparison.OrdinalIgnoreCase))
                 {
                     return false;

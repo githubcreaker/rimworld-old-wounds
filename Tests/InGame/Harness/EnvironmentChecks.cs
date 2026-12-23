@@ -126,14 +126,16 @@ namespace OWTest
         private void AdvanceBlast(Explosion blast, Pawn victim)
         {
             // The center is due immediately. Discard the outgoing wave before it reaches other tests.
+            Map map = blast.Map;
             blast.DoTick();
             if (!blast.Destroyed)
             {
                 blast.Destroy();
             }
-            // A fire can add a burn on the first tick after loading, before the snapshot comparison.
-            victim.GetAttachment(ThingDefOf.Fire)?.Destroy();
-            Check(!victim.IsBurning(), victim.LabelShort + " has no attached fire after the blast");
+            // A fire, on the victim or the ground beside them, can add a burn on the first tick after loading, before the
+            // snapshot comparison.
+            PutOutFires(map);
+            Check(!victim.IsBurning() && !map.listerThings.ThingsOfDef(ThingDefOf.Fire).Any(), victim.LabelShort + "'s blast leaves no fire, on them or on the ground");
         }
 
         private Pawn Strike(Map map, string name, Explosion blast)
@@ -196,6 +198,7 @@ namespace OWTest
             Pawn other = Strike(map, "Embers", plain);
             Check(ListedWounds(other).Count > 0 && ListedWounds(other).All(h => Cause(h)?.Evidence == Evidence.Unrecorded
                 && !Tip(h, other).Contains("Blast source:")), "a lookalike anonymous flame outside the strike gets no source");
+            StrangerBlastChecks(map, clearArea);
             var named = LightningAt(map, clearArea()).Single();
             named.instigator = attacker;
             Pawn target = Strike(map, "Spark", named);
@@ -216,6 +219,68 @@ namespace OWTest
             Check(ListedWounds(repeat).Count == 1 && Cause(ListedWounds(repeat)[0]) is WoundCause cause
                 && cause.Merges == 1 && cause.sourceId == first.thingIDNumber && cause.Last?.sourceId == second.thingIDNumber,
                 "separate lightning blasts in one tick count as two events");
+        }
+
+        private static Action insideStrike;
+
+        /// <summary>The test prefix, as another mod's that sets off explosions of its own as lightning strikes: once, inside Old Wounds' own.</summary>
+        private static void SetOff()
+        {
+            Action action = insideStrike;
+            insideStrike = null;
+            action?.Invoke();
+        }
+
+        /// <summary>
+        /// Another mod's explosions set off inside a lightning strike, before the strike's own: one wider, one of another
+        /// damage and one in another cell. None is taken for the lightning's, and the lightning's own still is.
+        /// </summary>
+        private void StrangerBlastChecks(Map map, Func<IntVec3> clearArea)
+        {
+            IntVec3 struck = clearArea(), aside = clearArea();
+            var scope = AccessTools.Field(typeof(BlastSource), "current");
+            bool open = false;
+            var harmony = new Harmony("owtest.strike");
+            var strike = AccessTools.Method(typeof(WeatherEvent_LightningStrike), nameof(WeatherEvent_LightningStrike.DoStrike));
+            List<Explosion> blasts;
+            try
+            {
+                // Old Wounds' prefix is of the last priority, and one added later at the same priority runs after it.
+                harmony.Patch(strike, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(SetOff)) { priority = Priority.Last });
+                insideStrike = () =>
+                {
+                    open = scope.GetValue(null) != null;
+                    GenExplosion.DoExplosion(struck, map, 2.9f, DamageDefOf.Flame, null);
+                    GenExplosion.DoExplosion(struck, map, 1.9f, DamageDefOf.Bomb, null);
+                    GenExplosion.DoExplosion(aside, map, 1.9f, DamageDefOf.Flame, null);
+                };
+                blasts = LightningAt(map, struck);
+            }
+            finally
+            {
+                insideStrike = null;
+                harmony.Unpatch(strike, HarmonyPatchType.Prefix, harmony.Id);
+            }
+            if (!Check(open && blasts.Count == 4 && scope.GetValue(null) == null, "a lightning strike with three other explosions set off inside it, before its own",
+                "inside " + open + ", " + blasts.Count + " blasts"))
+            {
+                return;
+            }
+            foreach (var (name, what, blast) in new[]
+            {
+                ("Soot", "a wider flame", blasts.Single(b => b.radius > 2f)),
+                ("Shard", "a bomb", blasts.Single(b => b.damType == DamageDefOf.Bomb)),
+                ("Haze", "a flame in another cell", blasts.Single(b => b.Position == aside)),
+            })
+            {
+                Pawn victim = Strike(map, name, blast);
+                Check(ListedWounds(victim).Count > 0 && ListedWounds(victim).All(h => Cause(h)?.Evidence == Evidence.Unrecorded
+                    && !Tip(h, victim).Contains("Blast source:")), what + " set off inside a lightning strike isn't taken for the lightning's",
+                    string.Join("; ", ListedWounds(victim).Select(Describe)));
+            }
+            Pawn hit = Strike(map, "Bolt", blasts.Single(b => b.radius < 2f && b.damType == DamageDefOf.Flame && b.Position == struck));
+            Check(ListedWounds(hit).Count > 0 && ListedWounds(hit).All(h => Cause(h)?.Context == WoundContext.Lightning),
+                "the strike's own blast, after those, is still the lightning's", string.Join("; ", ListedWounds(hit).Select(Describe)));
         }
 
         private static Pawn aimedVictim;

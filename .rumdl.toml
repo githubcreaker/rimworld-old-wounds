@@ -1,6 +1,6 @@
 # rumdl (Markdown linter) settings for this repository.
 
 [global]
-# MD013 (line length) is off: paragraphs and list items are kept on one line each,
-# so edits show up as small diffs.
+# MD013 (line length) is off: most docs here keep each paragraph and list item on one
+# line, however long. DESIGN.md is among those wrapped by hand.
 disable = ["MD013"]

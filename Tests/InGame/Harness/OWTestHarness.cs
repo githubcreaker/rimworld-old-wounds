@@ -819,6 +819,8 @@ namespace OWTest
             // A wound with no place on the planet, another mod's finders for one, the lookup of another mod's method, and a
             // duplicated pawn's wounds.
             NoPlaceCheck(map, zed);
+            CaravanCheck(map, zed);
+            PlaceNameChecks();
             FinderChecks(map, zed);
             OptionalChecks();
             DuplicateChecks(map, zed);
@@ -843,7 +845,8 @@ namespace OWTest
 
             EnvironmentChecks(map, zed);
 
-            // The colony is saved, with what load must find again.
+            // The colony is saved, with what load must find again, and no fire, which could burn someone before it looks.
+            PutOutFires(map);
             SaveColony(map);
         }
 
@@ -1910,7 +1913,7 @@ namespace OWTest
                         dealers[d] = kind;
                     }
                 }
-                List<string> unnamed = new List<string>(), threw = new List<string>();
+                List<string> unnamed = new List<string>(), threw = new List<string>(), ours = new List<string>();
                 int dealt = 0;
                 foreach (DamageDef damage in DefDatabase<DamageDef>.AllDefs.Where(d => Ours(d) && d.harmsHealth && d.workerClass != null
                     && !d.workerClass.Name.Contains("SwallowWhole")).OrderBy(d => d.defName, StringComparer.Ordinal))
@@ -1923,7 +1926,9 @@ namespace OWTest
                     }
                     catch (Exception e)
                     {
-                        threw.Add(damage.defName + " from a " + dealer.KindLabel + ": " + e.GetType().Name + " in " + e.TargetSite?.DeclaringType?.FullName);
+                        string failed = damage.defName + " from a " + dealer.KindLabel + ": " + e.GetType().Name + " in " + e.TargetSite?.DeclaringType?.FullName;
+                        // Thrown in Old Wounds' code, or in what it called.
+                        (e.ToString().Contains(" OldWounds.") ? ours : threw).Add(failed);
                     }
                     PutOutFires(map);
                     List<Hediff> left = kip.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
@@ -1936,6 +1941,7 @@ namespace OWTest
                 }
                 Check(dealt > 0 && unnamed.Count == 0, "each of Alpha Animals' kinds of damage that wounds Kip names the animal that dealt it, on each wound ("
                     + dealt + " kinds, " + dealers.Count(d => Ours(d.Key)) + " from an animal that attacks with it)", string.Join(" / ", unnamed));
+                Check(ours.Count == 0, "none of Alpha Animals' kinds of damage fails in Old Wounds' code", string.Join(" / ", ours));
                 if (threw.Count > 0)
                 {
                     Log.Message(P + "NOTE Alpha Animals' kinds of damage that fail in its own code or its framework's, dealt this way: " + string.Join(" / ", threw));
@@ -2854,28 +2860,39 @@ namespace OWTest
 
         private void PreExistingChecks(Faction enemy)
         {
+            // Old pawns, until one was made with a part missing. Only about one in a hundred is, as the game takes only fingers
+            // and toes from them, so the limit is high enough for chance alone never to reach it. The wounds are picked by the
+            // game's own list of missing parts, not by their having a cause: a missing part under an added one, as a peg leg's,
+            // isn't in it, and gets none (DESIGN.md, 4.4).
             Pawn old = null;
-            for (int i = 0; i < 40 && old == null; i++)
+            List<Hediff> wounds = null;
+            List<string> wrong = new List<string>();
+            int made = 0, all = 0, missing = 0;
+            while (made < 2000 && missing == 0)
             {
                 Pawn p = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
                     canGeneratePawnRelations: false, fixedBiologicalAge: 75f, fixedChronologicalAge: 80f));
-                // A wound that gets a cause: a missing part under an added one, as a peg leg's, gets none (DESIGN.md, 4.4).
-                if (p.health.hediffSet.hediffs.Any(h => h is Hediff_Injury || (h is Hediff_MissingPart && Cause(h) != null)))
+                made++;
+                List<Hediff> has = p.health.hediffSet.hediffs.OfType<Hediff_Injury>().Concat<Hediff>(p.health.hediffSet.GetMissingPartsCommonAncestors()).ToList();
+                all += has.Count;
+                missing += has.Count(h => h is Hediff_MissingPart);
+                wrong.AddRange(has.Where(h => !(Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting && c.Tick < 0)).Select(Describe));
+                if (old == null && has.Count > 0)
                 {
                     old = p;
+                    wounds = has;
                 }
                 else
                 {
                     Find.WorldPawns.PassToWorld(p, PawnDiscardDecideMode.Discard);
                 }
             }
-            if (!Check(old != null, "an old pawn is made with old wounds"))
+            if (!Check(old != null && missing > 0, "old pawns are made with old wounds, one with a part missing", made + " pawns, " + all + " wounds"))
             {
                 return;
             }
-            List<Hediff> wounds = old.health.hediffSet.hediffs.Where(h => h is Hediff_Injury || (h is Hediff_MissingPart && Cause(h) != null)).ToList();
-            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting && c.Tick < 0),
-                "each wound the pawn was made with is recorded as older than the pawn's arrival, with no time", string.Join("; ", wounds.Select(Describe)));
+            Check(wrong.Count == 0, "each wound the old pawns were made with, a missing part too, is recorded as older than their arrival, with no time",
+                string.Join("; ", wrong));
             string tip = wounds.Count > 0 ? Tip(wounds[0], old) : "";
             Check(tip.Contains("Cause: unknown, from before " + old.LabelShort + " was first seen") && !HasTimeSince(tip),
                 "its tooltip says the cause is unknown, without a date", tip);
@@ -3006,12 +3023,14 @@ namespace OWTest
                 + "<warg><attacker>a warg</attacker></warg>"
                 + "<vex><attacker>Vex</attacker><attackerNamed>True</attackerNamed><attackerDetails>pirate gunner, Red Fang Band</attackerDetails></vex>"
                 + "<medic><evidence>Contextual</evidence><context>Operation</context><operation>remove part</operation><doctor>a paramedic</doctor><doctorNamed>False</doctorNamed></medic>"
+                + "<mara><evidence>Contextual</evidence><context>Operation</context><operation>remove part</operation><doctor>Mara</doctor></mara>"
                 + "</causes>");
             Dictionary<string, string> read = new Dictionary<string, string>();
+            Dictionary<string, bool> doctorNamed = new Dictionary<string, bool>();
             try
             {
                 Scribe.loader.InitLoading(path);
-                foreach (string node in new[] { "gone", "warg", "vex", "medic" })
+                foreach (string node in new[] { "gone", "warg", "vex", "medic", "mara" })
                 {
                     if (Scribe.EnterNode(node))
                     {
@@ -3019,6 +3038,7 @@ namespace OWTest
                         cause.ExposeData();
                         Scribe.ExitNode();
                         read[node] = Strip(CauseText.Description(cause, null));
+                        doctorNamed[node] = cause.DoctorNamed;
                     }
                 }
             }
@@ -3028,8 +3048,132 @@ namespace OWTest
                 File.Delete(path);
             }
             string all = string.Join(" / ", read.Select(r => r.Key + ": " + r.Value));
-            Check(all == "gone: an old turret / warg: a warg / vex: Vex (pirate gunner, Red Fang Band) / medic: operation by a paramedic: remove part",
+            Check(all == "gone: an old turret / warg: a warg / vex: Vex (pirate gunner, Red Fang Band) / medic: operation by a paramedic: remove part"
+                + " / mara: operation by Mara: remove part",
                 "an attacker whose def is gone reads as saved, and causes a development build saved before read as they did", all);
+            Check(doctorNamed.TryGetValue("mara", out bool named) && named && doctorNamed.TryGetValue("medic", out named) && !named
+                && doctorNamed.TryGetValue("vex", out named) && !named && !new WoundCause().DoctorNamed,
+                "a doctor saved before it was noted whether they were named is taken for a name, and no doctor is not",
+                string.Join(", ", doctorNamed.Select(d => d.Key + " " + d.Value)));
+            SavedFormatChecks();
+        }
+
+        // A whole save node, as this version writes it: every field a cause has, each with a value of its own that isn't its
+        // default, so not a cause any wound could have. Never change one of these names or values: saves have them. Add a
+        // new field here, in SavedFields and in Fields.
+        private const string SavedNode = "<oldWounds><v>1</v><evidence>Contextual</evidence><context>Operation</context>"
+            + "<contextDef>OWTestContext</contextDef><contextLabel>test context</contextLabel>"
+            + "<performer>Sol</performer><performerNamed>True</performerNamed><performerIsLabel>muffalo</performerIsLabel>"
+            + "<performerIsKind>Muffalo</performerIsKind><performerIsGender>Female</performerIsGender><performerIsStage>2</performerIsStage>"
+            + "<tick>1201</tick><absTick>3601202</absTick><hasLongitude>True</hasLongitude><longitude>12.5</longitude><age>34</age>"
+            + "<place>Fort: alpha</place><tile>1204,0</tile>"
+            + "<attacker>Vex</attacker><attackerNamed>True</attackerNamed><attackerIsLabel>wooden spike trap</attackerIsLabel>"
+            + "<attackerIsThing>TrapSpike</attackerIsThing><attackerIsStuff>WoodLog</attackerIsStuff><attackerFaction>Red Fang Band</attackerFaction>"
+            + "<unseen>True</unseen><weaponDef>Gun_Revolver</weaponDef><weaponLabel>revolver</weaponLabel><quality>3</quality>"
+            + "<bodyWeapon>power claw</bodyWeapon><bodyWeaponHediff>PowerClaw</bodyWeaponHediff><bodyWeaponGroup>Teeth</bodyWeaponGroup>"
+            + "<damageDef>Bullet</damageDef><damageLabel>gunshot</damageLabel>"
+            + "<operation>amputate (left arm)</operation><operationRecipe>RemoveBodyPart</operationRecipe><operationBody>Human</operationBody>"
+            + "<operationIndex>22</operationIndex><operationPart>Arm</operationPart><operationSide>left arm</operationSide>"
+            + "<operationWording>Amputate</operationWording><operationImplant>BionicArm</operationImplant>"
+            + "<doctor>Paramedic 1</doctor><doctorNamed>False</doctorNamed><doctorIsLabel>paramedic</doctorIsLabel>"
+            + "<doctorIsGender>Male</doctorIsGender><doctorIsAnimal>True</doctorIsAnimal><failed>True</failed>"
+            + "<terrainDef>LavaShallow</terrainDef><terrainLabel>shallow lava</terrainLabel><merges>2</merges>"
+            + "<sharedMerges><li>701</li><li>702</li></sharedMerges>"
+            + "<last><v>1</v><evidence>Unrecorded</evidence><tick>1300</tick></last></oldWounds>";
+
+        // The least a node has: every other field at its default, which a save leaves out, so it can't change either.
+        private const string BareNode = "<oldWounds><v>1</v></oldWounds>";
+
+        // What Fields gives for that node, and for the whole one.
+        private static readonly string BareFields = string.Join("|", "Observed", "None", "-1", "-1", "False", "0", "-1", "", "",
+            "", "False", "", "", "False", "", "", "-1", "", "", "", "", "",
+            "", "", "True", "", "False", "", "", "", "", "", "False", "", "0", "-");
+
+        private static readonly string SavedFields = string.Join("|", "Contextual", "Operation", "1201", "3601202", "True", "12.5", "34", "Fort: alpha", "1204,0",
+            "Vex", "True", "wooden spike trap///-1/False/TrapSpike/WoodLog", "Red Fang Band", "True", "Gun_Revolver", "revolver", "3",
+            "power claw", "PowerClaw", "Teeth", "Bullet", "gunshot",
+            new SavedOperation("amputate (left arm)", "RemoveBodyPart", "Human", 22, "Arm", "left arm", "Amputate", "BionicArm"),
+            "Paramedic 1", "False", "paramedic//Male/-1/True//", "True", "LavaShallow", "shallow lava", "OWTestContext", "test context",
+            "Sol", "True", "muffalo/Muffalo/Female/2/False//", "2", "701,702")
+            + "|last:" + BareFields.Replace("Observed|None|-1|", "Unrecorded|None|1300|");
+
+        // The names a save has for a cause's evidence and its context, and for an explosion's.
+        private static readonly string[] SavedEvidence = { "Observed", "Contextual", "PreExisting", "Unrecorded", "Hidden", "BeforeMod", "Inferred" };
+        private static readonly string[] SavedContexts =
+        {
+            "None", "Operation", "Cold", "Heat", "BurningGround", "Vacuum", "Emergence", "Downed", "PorcupineDefense", "Blinding", "Scarification",
+            "FoundWounded", "Quest", "Disease", "PsychicRitual", "BioferriteExtraction", "Electroharvester", "OrganDecay", "CasketDestroyed",
+            "Fishing", "CorpseEaten", "Luciferium", "SkullExtraction", "Ripscanner", "PowerCellDepleted", "DeathAcidifier", "HarbingerTree",
+            "VoidAwakening", "RoofCollapse", "Lightning", "ShortCircuit", "BatteryExplosion", "SkyfallerImpact",
+        };
+
+        /// <summary>
+        /// The form a save has a cause in, against nodes written here once and for all, as a cause of this version read by a
+        /// later one: read as the game reads a wound, every field has its value or its default, and written again, the node is
+        /// the same, name for name. The other checks save and load with the same code, so a name changed in both would pass
+        /// them, and lose what players' saves have.
+        /// </summary>
+        private void SavedFormatChecks()
+        {
+            foreach ((string node, string fields, string what) in new[] { (SavedNode, SavedFields, "with every field"), (BareNode, BareFields, "with only its version") })
+            {
+                Hediff wound = new Hediff_Injury { def = HediffDefOf.Cut };
+                string written = Rewritten(node, () => WoundCauses.Expose(wound));
+                Check(Fields(Cause(wound)) == fields, "a cause saved " + what + " reads as it was saved", Fields(Cause(wound)) + " / expected " + fields);
+                Check(written == node, "and one saved " + what + " is written again as it was", written);
+                if (node == SavedNode && Cause(wound) is WoundCause cause)
+                {
+                    // A field added since, which the node here must have too. Those left out here are never saved.
+                    WoundCause none = new WoundCause();
+                    List<string> left = typeof(WoundCause).GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic
+                        | System.Reflection.BindingFlags.Public).Where(f => !f.Name.StartsWith("cached", StringComparison.Ordinal) && f.Name != nameof(WoundCause.sourceId)
+                        && f.Name != nameof(WoundCause.eventId) && Equals(f.GetValue(cause), f.GetValue(none))).Select(f => f.Name).ToList();
+                    Check(left.Count == 0, "the node with every field has every field a cause saves", string.Join(", ", left));
+                }
+            }
+            foreach (string node in new[]
+            {
+                "<oldWoundsBlast>Lightning</oldWoundsBlast>",
+                "<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast><oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>",
+            })
+            {
+                Explosion blast = (Explosion)ThingMaker.MakeThing(ThingDefOf.Explosion);
+                string written = Rewritten(node, () => BlastSource.Expose(blast));
+                Check(written == node, "an explosion's source is read and written as it was saved: " + Regex.Replace(node, "<[^>]+>", " ").Trim(), written);
+            }
+            string[] evidence = Enum.GetNames(typeof(Evidence)), contexts = Enum.GetNames(typeof(WoundContext));
+            Check(evidence.OrderBy(n => n).SequenceEqual(SavedEvidence.OrderBy(n => n)) && contexts.OrderBy(n => n).SequenceEqual(SavedContexts.OrderBy(n => n)),
+                "the kinds of evidence and context have the names saves have, with any new one added to the lists here",
+                string.Join(", ", evidence.Concat(contexts).Except(SavedEvidence.Concat(SavedContexts))) + " new; "
+                    + string.Join(", ", SavedEvidence.Concat(SavedContexts).Except(evidence.Concat(contexts))) + " gone");
+        }
+
+        /// <summary>
+        /// Reads these nodes as the game reads a save's, then writes what it read as it writes one, both with
+        /// <paramref name="expose"/>, and gives the nodes written.
+        /// </summary>
+        private static string Rewritten(string nodes, Action expose)
+        {
+            string path = Path.Combine(GenFilePaths.SaveDataFolderPath, "OWTestFormat.xml");
+            try
+            {
+                File.WriteAllText(path, "<saved>" + nodes + "</saved>");
+                Scribe.loader.InitLoading(path);
+                expose();
+                Scribe.loader.ForceStop();
+                Scribe.saver.InitSaving(path, "saved");
+                expose();
+                Scribe.saver.FinalizeSaving();
+                // It leaves out the lines and tabs the game puts between nodes.
+                XmlDocument saved = new XmlDocument();
+                saved.Load(path);
+                return saved.DocumentElement?.InnerXml;
+            }
+            finally
+            {
+                Scribe.ForceStop();
+                File.Delete(path);
+            }
         }
 
         // The pawns another mod would word the label of, for the checks.
@@ -3116,8 +3260,6 @@ namespace OWTest
                 && after.SequenceEqual(expected) && causes.Zip(loaded, (a, b) => Fields(a) == Fields(b)).All(same => same),
                 "a mech whose label another mod words is still of no gender, an animal so worded still an animal, and a trap's gender its word's, also after a save and a load",
                 string.Join(" / ", now) + " // " + string.Join(" / ", after) + " // " + mech + " " + animal);
-            Check(!new WoundCause().DoctorNamed && new WoundCause { doctor = "Mara" }.DoctorNamed && loaded[0].Doctor == "Sentry 1",
-                "a cause with no doctor doesn't say its doctor is named, and one saved before that was saved does");
             Find.WorldPawns.PassToWorld(lancer, PawnDiscardDecideMode.Discard);
             Find.WorldPawns.PassToWorld(cow, PawnDiscardDecideMode.Discard);
         }
@@ -3735,6 +3877,7 @@ namespace OWTest
                 Check(Cause(defense)?.Merges == 2 && defenseTip.Contains("2 more quills since, the last: " + defended),
                     "a third makes two more quills since the first", defenseTip);
                 Sample("a porcupine quill from its defense, with two more since", defenseTip);
+                QuillBeforeModCheck(map, porcupine, defended);
                 QuillUnseenCheck(map);
                 QuillOtherModChecks(map, porcupine, ivy, defended);
             }
@@ -3869,6 +4012,34 @@ namespace OWTest
             }
             WoundCauses.Set(back, cause.Copy());
             return back;
+        }
+
+        /// <summary>
+        /// Lena's quill, from before the mod, which has no cause: more from the porcupine's defense join it, and the tooltip
+        /// counts those the mod has seen. And a quill whose animal isn't known says so.
+        /// </summary>
+        private void QuillBeforeModCheck(Map map, Pawn porcupine, string defended)
+        {
+            Pawn lena = MakeColonist("Lena", map);
+            void Hit() => porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, lena));
+            Hit();
+            Hediff quill = lena.health.hediffSet.hediffs.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
+            if (!Check(quill != null, "the porcupine's defense leaves a quill in Lena"))
+            {
+                return;
+            }
+            WoundCauses.Remove(quill);
+            Hit();
+            string tip = Tip(quill, lena);
+            Check(Cause(quill) is WoundCause one && one.Evidence == Evidence.BeforeMod && one.Merges == 1 && tip.Contains("Cause: not recorded")
+                && tip.Contains("On record for") && tip.Contains("\nAnother quill: " + defended) && !tip.Contains("Further damage"),
+                "a quill from the defense joins Lena's, from before the mod, and the tooltip gives it as another quill", tip);
+            Hit();
+            tip = Tip(quill, lena);
+            Check(Cause(quill)?.Merges == 2 && tip.Contains("\n2 more quills recorded, the last: " + defended) && !tip.Contains("Further damage"),
+                "a second makes two more quills recorded", tip);
+            string unknown = CauseText.Description(new WoundCause { evidence = Evidence.Contextual, context = WoundContext.PorcupineDefense }, null);
+            Check(unknown == "injured by an animal's defensive quills", "a quill from an animal whose kind isn't known says only that", unknown);
         }
 
         /// <summary>
@@ -5070,6 +5241,147 @@ namespace OWTest
         }
 
         /// <summary>
+        /// A wound dealt to a pawn in a caravan, away from the colony: the caravan's name, its tile, and the date there. The
+        /// name is as the player wrote it, whatever the game's formatting or the language would make of it: a small first
+        /// letter, one after a colon, an "A" before a vowel, two spaces. A caravan without one is what it is, with a
+        /// capital. Rhea is back at the colony for the save, and her cuts still have the caravan's names.
+        /// </summary>
+        private void CaravanCheck(Map map, Pawn zed)
+        {
+            PlanetTile free = FreeTile(map);
+            if (!Check(free.Valid, "a free tile for the caravan"))
+            {
+                return;
+            }
+            Pawn rhea = MakeColonist("Rhea", map);
+            IntVec3 cell = rhea.Position;
+            rhea.DeSpawn();
+            Caravan caravan = CaravanMaker.MakeCaravan(new[] { rhea }, Faction.OfPlayer, free, addToWorldPawnsIfNotAlready: false);
+            try
+            {
+                caravan.Name = "Salt road: north";
+                if (!Check(rhea.GetCaravan() == caravan && rhea.MapHeld == null && rhea.Tile == free && free != map.Tile, "Rhea travels in a caravan, away from the colony",
+                    rhea.Tile + ", the colony on " + map.Tile))
+                {
+                    return;
+                }
+                Hediff_Injury cut = Wound(rhea, zed, "Leg");
+                float longitude = Find.WorldGrid.LongLatOf(free).x;
+                Check(Cause(cut) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.Tick == Find.TickManager.TicksGame
+                    && c.Place == "Salt road: north" && c.tile == free.ToString() && c.hasLongitude && c.longitude == longitude,
+                    "Rhea's cut in the caravan records Zed, the caravan's name and its tile", cut != null ? Describe(cut) : "no cut");
+                string tip = cut != null ? Tip(cut, rhea) : "";
+                string date = GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(free));
+                Check(tip.Contains(date) && tip.Contains(" · age " + Cause(cut)?.age + " · at Salt road: north"), "its tooltip gives the date there and the caravan's name, as the player wrote it", tip);
+                Sample("a wound dealt in a caravan", tip);
+                foreach ((string named, string part) in new[] { ("fort: alpha", "Arm"), ("Sector A east", "Hand"), ("Camp  Oak", "Foot") })
+                {
+                    caravan.Name = named;
+                    Hediff_Injury at = Wound(rhea, zed, part);
+                    string line = at != null ? Tip(at, rhea) : "no cut";
+                    Check(Cause(at)?.Place == named && (line + "\n").Contains(" · at " + named + "\n"),
+                        "a cut in a caravan the player named \"" + named + "\" records the name, and its tooltip shows it, as it is", Cause(at)?.Place + " / " + line);
+                }
+                caravan.Name = null;
+                string kind = caravan.def.label;
+                Hediff_Injury unnamed = Wound(rhea, zed, "Shoulder");
+                Check(!kind.NullOrEmpty() && char.IsLower(kind[0]) && Cause(unnamed)?.Place == char.ToUpperInvariant(kind[0]) + kind.Substring(1),
+                    "a cut in a caravan without a name records what it is, with a capital", Cause(unnamed)?.Place + ", for " + kind);
+            }
+            finally
+            {
+                caravan.RemovePawn(rhea);
+                caravan.Destroy();
+                GenSpawn.Spawn(rhea, cell, map);
+            }
+        }
+
+        // A world object with a label of its own that isn't a name.
+        private class LabeledObject : WorldObject
+        {
+            public override string Label => "old A outpost";
+        }
+
+        /// <summary>
+        /// What a wound calls each kind of place: a settlement, a caravan and a place in orbit by their names as they were
+        /// entered; one with no name, or with a label that isn't one, as the game labels it, with a capital.
+        /// </summary>
+        private void PlaceNameChecks()
+        {
+            const string named = "fort: A east";
+            string label = WorldObjectDefOf.AbandonedSettlement.label;
+            string capital = label.CapitalizeFirst();
+            WorldObject Made(WorldObject of) => WorldObjectMaker.MakeWorldObject(WorldObjectDefOf.AbandonedSettlement, of);
+            (string what, WorldObject at, string expected)[] places =
+            {
+                ("a named settlement", Made(new Settlement { Name = named }), named),
+                ("one without a name", Made(new Settlement()), capital),
+                ("a named caravan", Made(new Caravan { Name = named }), named),
+                ("one without a name", Made(new Caravan()), capital),
+                ("a named place in orbit", Made(new SpaceMapParent { Name = named }), named),
+                ("one without a name", Made(new SpaceMapParent()), capital),
+                ("a place whose label isn't a name", Made(new LabeledObject()), "Old A outpost"),
+            };
+            List<string> wrong = places.Where(p => OldWounds.Whereabouts.NameOf(p.at) != p.expected)
+                .Select(p => p.what + ": " + OldWounds.Whereabouts.NameOf(p.at) + ", not " + p.expected).ToList();
+            Check(char.IsLower(label[0]) && wrong.Count == 0, "a place is called by its name as it was entered, or, without one, by the game's label with a capital",
+                label + "; " + string.Join("; ", wrong));
+        }
+
+        /// <summary>
+        /// A place's name as it is in other languages too, where the words beside it still take the language's own fixes:
+        /// French's "de" before a vowel and before "Le", a German "'s" in a name and after one, a Korean particle after a
+        /// quotation mark. A translation that starts the line with the name leaves its small letter, and one that asks a
+        /// lookup table for another form of the place gets it.
+        /// </summary>
+        private void PlaceLanguageChecks()
+        {
+            OldWoundsSettings only = new OldWoundsSettings { showTime = false, showAge = false };
+            string At(string template, string place, OldWoundsSettings with = null) => WithTexts(new Dictionary<string, string> { ["OldWounds.Place"] = template },
+                () => TimeLine.Format(with ?? only, "date", 0, 34, place));
+            Dictionary<string, string[]> forms = new Dictionary<string, string[]> { ["caravan"] = new[] { "caravan", "caravane" } };
+            int errors = ErrorCount();
+            string[] french = WithLanguage(new LanguageWorker_French(), forms, () => new[]
+            {
+                At("près de {PLACE}", "Alix  de Anna"), At("près de {PLACE}", "Le Havre"), At("près de {PLACE}", "Camp de Alix"),
+            });
+            Check(french.SequenceEqual(new[] { "Près d'Alix  de Anna", "Près de Le Havre", "Près de Camp de Alix" }) && ErrorCount() == errors,
+                "in French, \"de\" before a place is shortened as the language wants, and the place's own name stays as it is", string.Join(" / ", french));
+            string[] german = WithLanguage(new LanguageWorker_German(), forms, () => new[]
+            {
+                At("bei {PLACE}", "Rowan's Rest"), At("bei {PLACE}", "Oscar's"), At("{PLACE}'s Lager", "Rowan's Rest"), At("{PLACE}'s Lager", "Camp Alice"), At("{PLACE}'s Lager", "Max"),
+            });
+            Check(german.SequenceEqual(new[] { "Bei Rowan's Rest", "Bei Oscar's", "Rowan's Rests Lager", "Camp Alice' Lager", "Max' Lager" }) && ErrorCount() == errors,
+                "in German, an \"'s\" after a place is written as the language wants, and one in its name stays", string.Join(" / ", german));
+            string[] korean = WithLanguage(new LanguageWorker_Korean(), forms, () => new[]
+            {
+                At("{PLACE}(으)로", "큰  산"), At("{PLACE}(으)로", "바다"), At("{PLACE}(으)로", "'산'"), At("{PLACE}(으)로", "산(을)를 바다"),
+            });
+            Check(korean.SequenceEqual(new[] { "큰  산으로", "바다로", "'산'으로", "산(을)를 바다로" }) && ErrorCount() == errors,
+                "in Korean, the particle after a place goes by its last letter, and one in its name stays", string.Join(" / ", korean));
+
+            OldWoundsSettings first = new OldWoundsSettings { showTime = false };
+            first.Move(2, -1);
+            string[] english =
+            {
+                At("{PLACE}", "fort: alpha", first), At("at {PLACE}", "fort: alpha", first), At("at {PLACE}", "a", first), At("{PLACE}", null, first),
+                At("{PLACE}", "<b>fort</b>: A east"), At("{PLACE} or {PLACE}", "a  A east"), At("at {PLACE} now", "Camp "),
+            };
+            Check(english.SequenceEqual(new[]
+                {
+                    "fort: alpha · age 34", "At fort: alpha · age 34", "At a · age 34", "Age 34", "<b>fort</b>: A east", "a  A east or a  A east", "At Camp  now",
+                }) && ErrorCount() == errors,
+                "a line that starts with a place's name keeps its small letter, and any other starts with a capital", string.Join(" / ", english));
+            string[] asked = WithLanguage(null, forms, () => new[]
+            {
+                At("in {lookup: {PLACE}; owtest; 1}", "caravan"), At("in {lookup: {PLACE}; owtest; 1}", "Sector A east"), At("in {PLACE_definite}", "sector A  east"),
+                At("in {replace: {PLACE}; \"east\"-\"west\"}", "Sector A east"),
+            });
+            Check(asked.SequenceEqual(new[] { "In caravane", "In Sector A east", "In the sector A  east", "In Sector A west" }) && ErrorCount() == errors,
+                "a form a translation asks for of a place is given, with nothing else of it changed", string.Join(" / ", asked));
+        }
+
+        /// <summary>
         /// A pawn duplicated as Anomaly's duplication does it (GameComponent_PawnDuplicator, which runs without Anomaly
         /// too): each copied wound keeps the original's cause, as its own object, with its date, not the copy's. Ora's
         /// cut from Zed; her burns from him an hour apart, one merged into the other; and a cut from before the mod, with
@@ -5857,6 +6169,7 @@ namespace OWTest
             PlaceholderNameChecks();
             SubSymbolChecks();
             NounChecks(map);
+            PlaceLanguageChecks();
             TokenChecks(map);
             UnknownQualityCheck(map);
 
@@ -5869,6 +6182,12 @@ namespace OWTest
             Expect(s, date, ago, 34, "Hope", date + " (1 year, 2 quadrums ago) · age 34 · at Hope", "as the mod ships");
             Expect(s, date, 600, 34, "Hope", date + " (just now) · age 34 · at Hope", "under an hour ago, as the mod ships");
             Expect(s, date, ago, -1, null, date + " (1 year, 2 quadrums ago)", "with no age or place known");
+            // The game's own formatting would make a capital of what follows the marks in these; its rules for English would
+            // write "an" for the A, make one space of two, and more.
+            foreach (string named in new[] { "Fort: alpha", "St. mary", "What? no", "Ho! there", "fort: alpha", "Sector A east", "Camp  Oak", "A east", "an unique a hour" })
+            {
+                Expect(s, date, ago, 34, named, date + " (1 year, 2 quadrums ago) · age 34 · at " + named, "a place the player named \"" + named + "\", as it is");
+            }
             s.timeStyle = TimeStyle.SinceAndDate;
             Expect(s, date, ago, 34, "Hope", "1 year, 2 quadrums ago (" + date + ") · age 34 · at Hope", "time since (date)");
             s.timeStyle = TimeStyle.DateOnly;
@@ -6614,8 +6933,12 @@ namespace OWTest
         {
             internal string control;
             internal string what;
+            // What to set first, with the page drawn again before the click.
+            internal Action prepare;
             // Null when the click did what it should, else what is wrong.
             internal Func<string> verify;
+            // The preview's first line once the page is drawn again after that.
+            internal string preview;
             // A screenshot to take after it, with -owtestshots.
             internal string shot;
         }
@@ -6624,28 +6947,58 @@ namespace OWTest
         {
             OldWoundsSettings s = OldWoundsMod.Settings;
             string date = GenDate.DateFullStringAt(SettingsWindow.SampleAbsTicks, Vector2.zero);
+            string since = Timed("1 year, 2 quadrums") + " ago";
             return new[]
             {
                 new PageClick
                 {
                     control = "down.0", what = "the first row's down arrow",
                     verify = () => s.order.SequenceEqual(new[] { TimeLinePart.Age, TimeLinePart.Time, TimeLinePart.Place }) ? null : string.Join(", ", s.order),
+                    preview = "Age 34 · " + date + " (" + since + ") · at New Hope",
+                },
+                new PageClick
+                {
+                    control = "up.1", what = "the second row's up arrow",
+                    verify = () => s.order.SequenceEqual(new[] { TimeLinePart.Time, TimeLinePart.Age, TimeLinePart.Place }) ? null : string.Join(", ", s.order),
+                },
+                new PageClick
+                {
+                    control = "up.2", what = "the last row's up arrow",
+                    verify = () => s.order.SequenceEqual(new[] { TimeLinePart.Time, TimeLinePart.Place, TimeLinePart.Age }) ? null : string.Join(", ", s.order),
+                    preview = date + " (" + since + ") · at New Hope · age 34",
+                },
+                new PageClick
+                {
+                    control = "separatorDefault", what = "the separator's default button, with a separator of the player's own", prepare = () => s.separator = " | ",
+                    verify = () => s.separator == null ? null : "still \"" + s.separator + "\"",
+                    preview = date + " (" + since + ") · at New Hope · age 34",
                 },
                 new PageClick
                 {
                     control = "show.Place", what = "the Where switch",
                     verify = () => !s.showPlace ? null : "still shown",
+                    preview = date + " (" + since + ") · age 34",
                 },
                 new PageClick
                 {
-                    control = "precision", what = "the time since button",
-                    verify = () => Find.WindowStack.WindowOfType<FloatMenu>() is FloatMenu ? null : "no menu opened",
+                    control = "show.Age", what = "the Age switch",
+                    verify = () => !s.showAge ? null : "still shown",
+                    preview = date + " (" + since + ")",
+                },
+                new PageClick
+                {
+                    control = "precision", what = "the time since button, then each choice in its menu,",
+                    verify = () => Choose(() => s.precision, SincePrecision.OneUnit, (SincePrecision.TwoUnits, "Two units, as \"1 year, 2 quadrums\""),
+                        (SincePrecision.OneUnit, "Largest unit only, as \"1 year\""), (SincePrecision.Decimal, "Decimal, as \"1.6 years\"")),
+                    preview = date + " (" + Timed("1 year") + " ago)",
                     shot = "settings-page-changed.png",
                 },
                 new PageClick
                 {
-                    control = "style", what = "the time style button",
-                    verify = () => Find.WindowStack.WindowOfType<FloatMenu>() is FloatMenu ? null : "no menu opened",
+                    control = "style", what = "the time style button, then each choice in its menu,",
+                    verify = () => Choose(() => s.timeStyle, TimeStyle.SinceAndDate, (TimeStyle.DateAndSince, "Date (time since)"),
+                        (TimeStyle.SinceAndDate, "Time since (date)"), (TimeStyle.DateOnly, "Date only"), (TimeStyle.SinceOnly, "Time since only")),
+                    preview = Timed("1 year") + " ago (" + date + ")",
                 },
                 new PageClick
                 {
@@ -6682,11 +7035,49 @@ namespace OWTest
             };
         }
 
+        /// <summary>
+        /// Takes each choice in the menu a click opened, as a click on it does: the one set already only once another is, so
+        /// that each has something to change, and <paramref name="last"/>, the one to leave set, at the end. Null when the
+        /// menu reads as expected, with every choice there is, and each set what its label says, else what is wrong.
+        /// </summary>
+        private static string Choose<T>(Func<T> chosen, T last, params (T choice, string label)[] expected) where T : struct, Enum
+        {
+            if (!(Find.WindowStack.WindowOfType<FloatMenu>() is FloatMenu menu))
+            {
+                return "no menu opened";
+            }
+            List<FloatMenuOption> options = (List<FloatMenuOption>)AccessTools.Field(typeof(FloatMenu), "options").GetValue(menu);
+            if (!expected.Select(e => e.choice).OrderBy(c => c).SequenceEqual(Enum.GetValues<T>().OrderBy(c => c)))
+            {
+                return "the check doesn't expect each choice there is: " + string.Join(", ", Enum.GetNames<T>());
+            }
+            if (!options.Select(o => o.Label).SequenceEqual(expected.Select(e => e.label)))
+            {
+                return "the menu reads " + string.Join(" / ", options.Select(o => o.Label)) + ", not " + string.Join(" / ", expected.Select(e => e.label));
+            }
+            T was = chosen();
+            foreach ((T choice, string label) in expected.OrderBy(e => e.choice.Equals(last) ? 2 : e.choice.Equals(was) ? 1 : 0))
+            {
+                T before = chosen();
+                if (before.Equals(choice))
+                {
+                    return label + " was set already, so picking it would show nothing";
+                }
+                options.Single(o => o.Label == label).Chosen(false, menu);
+                if (!chosen().Equals(choice))
+                {
+                    return label + ", picked with " + before + " set, left " + chosen() + ", not " + choice;
+                }
+            }
+            return null;
+        }
+
         // The clicks, one step a frame, through the game's own input, as a player's mouse gives it: the mouse goes to the
         // control's center and presses, then lets go. Each frame the engine runs what was posted to the main thread, then
         // reads the mouse's buttons, then updates the game, so each change is posted from here for the next frame. After
         // the release the page gets a few frames to take it and draw again. A menu a click opened is closed after its
-        // check, so it doesn't take the next click. Returns true once every click is done, or one wasn't taken.
+        // check, so it doesn't take the next click. Then the preview, drawn again, has to follow. Returns true once every
+        // click is done, or one wasn't taken.
         private bool ClickStep()
         {
             if (clickIndex >= clicks.Length)
@@ -6697,6 +7088,14 @@ namespace OWTest
             switch (clickPhase)
             {
                 case 0:
+                    if (click.prepare != null)
+                    {
+                        click.prepare();
+                        click.prepare = null;
+                        clickPhase = 5;
+                        frames = 0;
+                        return false;
+                    }
                     if (mainThread == null || !SettingsWindow.LastControls.TryGetValue(click.control, out Rect control))
                     {
                         Check(false, "the harness can click " + click.what, mainThread == null ? "no main-thread context to post to" : "the page drew no " + click.control);
@@ -6766,12 +7165,24 @@ namespace OWTest
                     clickPhase = 4;
                     frames = 0;
                     return false;
+                case 5:
+                    // The page draws what was set first, before the click.
+                    if (++frames >= 3)
+                    {
+                        clickPhase = 0;
+                    }
+                    return false;
                 default:
                     if (++frames < 3)
                     {
                         return false;
                     }
                     Find.WindowStack.TryRemove(typeof(FloatMenu), doCloseSound: false);
+                    if (click.preview != null)
+                    {
+                        string line = SettingsWindow.LastPreview.FirstOrDefault();
+                        Check(line == click.preview, "the page's preview follows " + click.what, line + " / expected " + click.preview);
+                    }
                     clickIndex++;
                     clickPhase = 0;
                     return false;

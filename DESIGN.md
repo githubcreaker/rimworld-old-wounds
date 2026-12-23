@@ -2,7 +2,9 @@
 
 Written 2026-12-13 against RimWorld **1.7.5028 rev893**, decompiled with
 `ilspycmd`. Class and method names below refer to that build's
-`Assembly-CSharp.dll`.
+`Assembly-CSharp.dll`. They are the same in 1.7.5041 rev1065, the build
+the sources of wounds were last reviewed against
+([INJURY-SOURCES.md](INJURY-SOURCES.md)).
 
 **Revision 4 (2026-12-13).** Phase 1 is built (`Source/OldWounds`) and has
 in-game tests (`Tests/InGame`). Where the build departs from the proposal,
@@ -19,10 +21,11 @@ Core only, all expansions, and each expansion alone.
 checked against the decompiled code and hold. Revision 3 makes several of
 them moot; [Appendix A](#appendix-a-review-disposition) says which.
 
-Use the shared, read-only decompile in `~/Developer/rimworld-decompiled`
-to check game code references. First compare the game version and Steam
-build ID in its `MANIFEST.md` with the installed game, as described in
-[AGENTS.md](AGENTS.md#check-the-version-first).
+To check game code references, use a decompile of the installed game. The
+maintainer's is shared and read-only, in `~/Developer/rimworld-decompiled`,
+and isn't published, as it holds the game's code. First compare the game
+version and Steam build ID in its `MANIFEST.md` with the installed game, as
+described in [AGENTS.md](AGENTS.md#check-the-version-first).
 
 ## 1. What "Who shot my leg off?" does
 
@@ -165,7 +168,9 @@ and a list view to read the result.
   the other recorded is a merge, its own unless it knows nothing of it, and
   its merges; and the latest of either wound's is shown. An injury that
   merged into both before they were copied (4.4) counts once.
-- Where: a place label, plus the tile and its layer when valid. Never the map
+- Where: a place label, plus the tile and its layer when valid. A name is
+  kept as it was entered, "fort: alpha", and a place without one has the
+  game's label for what it is, with a capital. Never the map
   the player happens to be viewing. For a pawn the game places nowhere, the
   world object a finder says it is at, as an outpost (4.4).
 - Who: an instigator snapshot (name, kind, faction at the time, each in a
@@ -338,8 +343,10 @@ throws, or run past its layer's tiles, for which the game logs an error
 and gives no center, so that the longitude reads 0. The tile's longitude
 is read under the same error handling, and a finder that throws is logged
 once and the next one asked, so that no finder, whatever it gives, can
-stop a wound being recorded. With none that knows, the wound has no place
-and no date (4.3). The tile the game gives the pawn is checked the same
+stop a wound being recorded. With none that knows, the wound has no place's
+name, and a date only where the game gives the pawn a tile. A date needs a
+valid longitude (4.3), from the game's tile for the pawn or else from the
+object a finder gives. The tile the game gives the pawn is checked the same
 way, as another mod's holder could give one the world doesn't have, and
 such a tile is taken for none. Finding the place is the last thing that
 could fail in a wound's capture, so it runs under its own error handling:
@@ -503,6 +510,17 @@ tests until the list is reviewed.
    description or battle log sentence without applying those rules again.
    A placeholder naming no argument of its text stays as written.
 
+   A place's name shows as it was recorded. The language's finishing touches
+   would change the letters in it: English writes "Sector An east", every
+   language makes one space of two, and German drops an apostrophe. They see
+   only its first letter and its last two, with a mark of the mod's own
+   between, so the words beside it still take the form it needs, as French's
+   "de" before a vowel. Where they change even those letters, that text stays
+   without them. A line that a translation starts with the place isn't
+   given a capital. A form a translation asks for, as `{lookup: {PLACE}; …}`,
+   is still given. The names of people and factions in the cause line take
+   the finishing touches whole, as in the game's own texts.
+
    Placeholders can be inside another's options or a function's arguments, as
    the game's own translations nest them. The game fills those in first and
    then splits the options at each colon, and a function's arguments at each
@@ -541,8 +559,10 @@ tests until the list is reviewed.
 
    Two texts are put together from more than one label: a weapon and its
    quality, and an attacker's kind and faction. Each has a key of its own,
-   so that a translation can order and punctuate them. Only the colon after
-   the game's own "Cause" is in the code, as it is in `Hediff.GetTooltip`.
+   so that a translation can order and punctuate them. So does the cause
+   line itself, `OldWounds.CauseLine`, "Cause: {CAUSE}". Only for a language
+   without a translation of it is the line put together in the code, from the
+   game's own word "Cause" and a colon, as `Hediff.GetTooltip` does.
 
    The display also reads vanilla's fields at draw time, so values set after the
    addition (a metalhorror's emergence fills the source fields after the
@@ -719,7 +739,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 0.1.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 42 method(s):` with their names, `Other mods:
+  line of its own, `Patched 51 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
@@ -895,10 +915,11 @@ vanilla's fields at draw time:
   about six times a frame, and the lines are kept until the tick moves
   (section 4.5), so a tooltip up adds about 10 µs a frame while the game runs,
   and 3 to 5 µs while it's paused.
-- RimWorld 1.7 runs on the Waylith engine and .NET 10. The build setup in
-  `~/Developer/rimworld-same-room-lovin` (`net10.0`, references to
-  `Assembly-CSharp`, `UnityStubs`, `Waylith` and Harmony's 1.7 `0Harmony.dll`)
-  carries over, and so can its `Tests/InGame` harness.
+- RimWorld 1.7 runs on the Waylith engine and .NET 10. The build setup of
+  [Same Room Lovin'](https://github.com/githubcreaker/rimworld-same-room-lovin)
+  (`net10.0`, references to `Assembly-CSharp`, `UnityStubs`, `Waylith` and
+  Harmony's 1.7 `0Harmony.dll`) carries over, and so can its `Tests/InGame`
+  harness.
 
 ## 5. Phases
 
@@ -1016,15 +1037,15 @@ shows. So there is no other way to do either. Everything else differs:
 
 | | "Who shot my leg off?" | Old Wounds |
 |---|---|---|
-| Cause shown | The game's battle log sentence, where the game wrote one | Its own record, taken as each wound is added, for combat, operations and exposure; the game's sentence where it exists |
-| Kept in the save | Nothing of its own | A cause in each wound's save data |
+| Cause shown | The game's battle log sentence, where the game wrote one | Its own record, taken as each wound is added, for combat, operations, exposure and the other sources in [INJURY-SOURCES.md](INJURY-SOURCES.md); the game's sentence where it exists |
+| Kept in the save | Nothing of its own | A cause in each wound's save data, and the source of an explosion that hasn't finished |
 | Time | How long ago, only with the game's sentence, on a row of the health tab that holds a single wound, and where the game recorded when it added the wound | The date, age and place, recorded when the wound happens; for wounds saved before the mod, how long the game has had them |
 | Conditions covered | Any with the game's sentence, such as psychic shock from a psychic shock lance, which it keeps showing | The same for the sentence, except a condition of a kind that can be hidden (4.6, item 6); a cause of its own only for wounds: injuries, scars, missing parts and Odyssey's porcupine quills (sections 4.4 and 4.5) |
 
 ## 8. Name
 
-**Old Wounds**, chosen 2026-12-13. Project folder:
-`~/Developer/rimworld-old-wounds`. `packageId`: `githubcreaker.OldWounds`,
+**Old Wounds**, chosen 2026-12-13. Repository: `rimworld-old-wounds`.
+`packageId`: `githubcreaker.OldWounds`,
 after the existing mods' ids; the Harmony id is the same.
 
 Also considered: Scar Tissue, Patient History, Wound Ledger.
@@ -1221,3 +1242,6 @@ reproduced these in the game. Each was checked against the build since.
 | The mod's name in Options and the title of its settings window were in the code (the same review) | **Fixed** (4.5): `OldWounds.Settings.Title`. The settings' file goes by the mod's folder and class, so it stays the same. Tested in English and in German. |
 | An escaped opening brace inside a function or a choice left the expression and later placeholders unresolved | **Fixed** (4.5). The same rule now finds the end of an escape at any depth, including when splitting arguments. |
 | The settings preview used a neuter pronoun for Vex | **Fixed** (4.5). The preview uses female forms even if a mod removes the gunner kind. Tests check both forms of gender choice, the pronoun and the German label for a female gunner. |
+| A place's name could still change: its first letter became a capital as the wound was recorded, and the language's finishing touches made "Sector A east" "Sector An east" and one space of two (a later review) | **Fixed** (4.3, 4.5): a name is recorded as it was entered, and those rules see only its ends. Tested with a caravan given each such name, with settlements and places in orbit, and with the game's English, French, German and Korean rules. |
+| The settings page's menu checks passed with two choices that did nothing and two wrong labels: the first choice was picked while it was set already, and labels weren't read (the same review) | **Fixed:** each choice is picked with another one set, and the menu has to read as the test expects. Tested with such choices and labels put in for a run. |
+| The benchmark's size of the cached texts left out a field whose type had changed, without a word (the same review) | **Fixed:** each field it reads has to be there and of its type, or the run fails. Tested with one of another type put in for a run. |

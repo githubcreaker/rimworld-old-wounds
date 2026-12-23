@@ -360,6 +360,21 @@ namespace OWTest
             {
                 patient.health.hediffSet.hediffs.Remove(hidden);
             }
+            var growth = new HediffDef { defName = "OWTest_Growth", label = "test growth", hediffClass = typeof(HediffWithComps), stages = cancer.stages };
+            Hediff second = HediffMaker.MakeHediff(growth, patient, kidney);
+            second.Severity = 1f;
+            HediffDef alone = OldWounds.Capture.PossibleDisease(patient.health.hediffSet, kidney);
+            patient.health.hediffSet.hediffs.Add(second);
+            try
+            {
+                Check(alone == cancer && second.CurStage.destroyPart && second.Visible
+                    && OldWounds.Capture.PossibleDisease(patient.health.hediffSet, kidney) == null,
+                    "with two diseases that would each destroy the kidney, neither is named, and with one, it is");
+            }
+            finally
+            {
+                patient.health.hediffSet.hediffs.Remove(second);
+            }
             condition.TickInterval(1);
             Hediff lost = MissingPart(patient, kidney);
             string tip = lost == null ? "" : Tip(lost, patient);

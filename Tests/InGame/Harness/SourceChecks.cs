@@ -335,9 +335,15 @@ namespace OWTest
             AccessTools.Method(typeof(MapGenUtility), "KillSpawnCorpse").Invoke(null,
                 new object[] { map, new FloatRange(3f, 4f), settler, root + IntVec3.West * 7 });
             Collect("settlement");
-            AccessTools.Method(typeof(GenStep_GravshipWreckage), "SpawnCorpses").Invoke(new GenStep_GravshipWreckage(),
-                new object[] { map, new GenStepParams(), root });
-            Collect("gravship");
+            // The game places no one at some wrecks: it can pick its group of centipedes alone, for points that pay for one
+            // while its limit for a single mech is about half that. About one wreck in ten, so more are made until one has
+            // victims, and 20 with none fail the check.
+            for (int i = 0; i < 20 && !generated.Any(g => g.source == "gravship"); i++)
+            {
+                AccessTools.Method(typeof(GenStep_GravshipWreckage), "SpawnCorpses").Invoke(new GenStep_GravshipWreckage(),
+                    new object[] { map, new GenStepParams(), root });
+                Collect("gravship");
+            }
             if (ModsConfig.AnomalyActive)
             {
                 Pawn beast = PawnGenerator.GeneratePawn(PawnKindDefOf.Fingerspike, Faction.OfEntities);

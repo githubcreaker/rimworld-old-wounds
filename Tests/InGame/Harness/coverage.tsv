@@ -1,5 +1,5 @@
 # The conditions Core and the expansions define, with how Old Wounds handles each: main's coverage check (README.md
-# beside this folder, "Scenarios") fails when the game's differ. Reviewed for RimWorld 1.7.5028 rev893.
+# beside this folder, "Scenarios") fails when the game's differ. Reviewed for RimWorld 1.7.5041 rev1065.
 #
 # Columns, tab-separated: package; defName; hediffClass; handling; "wound" where the game shows the condition as a
 # wound, else "-"; needs: "-", or the packages the def is loaded with only, any one of them, separated by |, from its

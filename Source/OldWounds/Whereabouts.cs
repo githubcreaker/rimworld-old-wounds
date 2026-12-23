@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using RimWorld;
 using RimWorld.Planet;
 using Verse;
 
@@ -30,7 +31,8 @@ namespace OldWounds
         /// <summary>
         /// Adds a finder for the pawns a world object of the calling mod's holds on no map and in no caravan: given a
         /// pawn, it gives the object the pawn is at, or null. Call it once, as the mod loads. It runs only for a wound
-        /// dealt to a pawn the game places nowhere, and must not change anything.
+        /// dealt to a pawn on no map and in no caravan, whether or not the game gives the pawn a tile, and must not change
+        /// anything.
         /// </summary>
         public static void Register(Func<Pawn, WorldObject> finder)
         {
@@ -153,7 +155,7 @@ namespace OldWounds
                     }
                     PlanetTile at = found.Tile;
                     float x = Find.WorldGrid.LongLatOf(at).x;
-                    label = found.LabelCap;
+                    label = NameOf(found);
                     longitude = x;
                     tile = at;
                     return true;
@@ -168,6 +170,17 @@ namespace OldWounds
             longitude = 0f;
             label = null;
             return false;
+        }
+
+        /// <summary>
+        /// What a wound calls the place: its name as it was entered, "fort: alpha", or, for one with no name, what it is,
+        /// with a capital, as the game labels it: "Caravan". The game's own <c>LabelCap</c> makes a capital of a name's
+        /// first letter too. A named place in orbit doesn't say it has a name, so its label is compared with its name.
+        /// </summary>
+        internal static string NameOf(WorldObject at)
+        {
+            string label = at.Label;
+            return at.HasName || at is INameableWorldObject named && !label.NullOrEmpty() && named.Name == label ? label : at.LabelCap;
         }
 
         /// <summary>

@@ -528,18 +528,32 @@ namespace OWTest
 
         /// <summary>
         /// The bytes of the texts Old Wounds' causes keep once shown, of each wound's cause and the latest merged into it:
-        /// the cause line, the date, the quality's label and the patient's name, each string counted once, at its size in
-        /// memory on a 64-bit runtime (22 bytes and two a character, to a multiple of 8). An estimate: the runtime's own
-        /// layout may differ.
+        /// the cause line, the date and the quality's label, each string counted once, at its size in memory on a 64-bit
+        /// runtime (22 bytes and two a character, to a multiple of 8). An estimate: the runtime's own layout may differ. -1,
+        /// and a failed check, where the mod no longer has one of the members read here, or has it as another type, whose
+        /// texts would go uncounted.
         /// </summary>
-        private static long CachedTextBytes()
+        private long CachedTextBytes()
         {
             MethodInfo tryGet = CausesMethod("TryGet");
             Type type = GenTypes.GetTypeInAnyAssembly("OldWounds.WoundCause");
-            FieldInfo[] fields = new[] { "cachedDescription", "cachedDate", "cachedQuality", "cachedPatient" }
-                .Select(f => type?.GetField(f, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)).ToArray();
-            FieldInfo lastField = type?.GetField("last", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
-            if (tryGet == null || fields.Any(f => f == null) || lastField == null)
+            List<string> wrong = new List<string>();
+            FieldInfo Field(string name, Type of)
+            {
+                FieldInfo field = type?.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (field == null || field.FieldType != of)
+                {
+                    wrong.Add(field == null ? "no " + name : name + " is a " + field.FieldType.Name + ", not a " + of.Name);
+                }
+                return field;
+            }
+            FieldInfo[] fields = new[] { "cachedDescription", "cachedDate", "cachedQuality" }.Select(name => Field(name, typeof(string))).ToArray();
+            FieldInfo lastField = Field("last", type);
+            if (tryGet == null)
+            {
+                wrong.Add("no TryGet");
+            }
+            if (!Check(wrong.Count == 0, "the causes have the members their cached texts are measured from, each of its type", string.Join(", ", wrong)))
             {
                 return -1;
             }

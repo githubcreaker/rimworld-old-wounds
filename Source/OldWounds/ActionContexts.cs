@@ -6,14 +6,14 @@ using Verse;
 namespace OldWounds
 {
     /// <summary>
-    /// The actions a wound can happen during (DESIGN.md, "Action contexts"): an operation, or exposure to cold, heat,
-    /// burning ground or vacuum; and the hits the game is applying to a pawn that name who or what dealt them. A patch
-    /// pushes a frame for its patient as the action starts and pops it, in a Harmony finalizer, as the action ends,
-    /// whether it returned or threw. The capture takes the innermost frame for the wounded pawn. The prefix gives the
-    /// finalizer a token, the frame's place counted from 1, as Harmony skips the prefix when another mod's prefix before
-    /// it skips the method, but runs the finalizer, which then gets 0: nothing to pop. Frames are structs in an array, as
-    /// the exposure frames are pushed for every pawn at every health interval, and a hit's for every hit: pushing and
-    /// popping one allocates nothing.
+    /// The actions a wound can happen during (DESIGN.md, "Action contexts"), such as an operation, exposure to cold, a
+    /// ritual, a quest or a blast reaching a pawn, each with its <see cref="WoundContext"/>; and the hits the game is
+    /// applying to a pawn that name who or what dealt them. A patch pushes a frame for its patient as the action starts
+    /// and pops it, in a Harmony finalizer, as the action ends, whether it returned or threw. The capture takes the
+    /// innermost frame for the wounded pawn. The prefix gives the finalizer a token, the frame's place counted from 1,
+    /// as Harmony skips the prefix when another mod's prefix before it skips the method, but runs the finalizer, which
+    /// then gets 0: nothing to pop. Frames are structs in an array, as the exposure frames are pushed for every pawn at
+    /// every health interval, and a hit's for every hit: pushing and popping one allocates nothing.
     /// </summary>
     internal static class ActionContexts
     {

@@ -487,11 +487,11 @@ namespace OldWounds
             Map map = origin ?? pawn.MapHeld;
             if (map?.Parent != null)
             {
-                cause.place = map.Parent.LabelCap;
+                cause.place = Whereabouts.NameOf(map.Parent);
             }
             else if (pawn.GetCaravan() is Caravan caravan)
             {
-                cause.place = caravan.LabelCap;
+                cause.place = Whereabouts.NameOf(caravan);
             }
             // On no map and in no caravan, as at another mod's outpost: the world object a finder says it is at, if one
             // does. On no tile either, the object's tile and longitude, which the finders' own lookup checks and reads;

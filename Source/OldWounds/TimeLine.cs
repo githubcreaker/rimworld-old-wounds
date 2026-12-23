@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using RimWorld;
 using UnityEngine;
@@ -9,8 +10,10 @@ namespace OldWounds
     /// The line under a wound's cause that says when and where it happened, as the settings have it: "12th of Septober,
     /// 5502 (1 year, 2 quadrums ago) · age 34 · at New Hope" as the mod ships, with how long ago in the game's color for
     /// times. Built from plain values, so that the settings page can show it without a game. Translations are taken with
-    /// their raw text: turned into a string the usual way, the game strips every tag, colors included. Those with a time in
-    /// them are filled as a cause's are (<see cref="CauseText.Fill"/>), so that its color is put on last.
+    /// their raw text: turned into a string the usual way, the game strips every tag, colors included. Those with a
+    /// placeholder are filled as a cause's are (<see cref="CauseText.Fill"/>), so that a time's color is put on last. A
+    /// place reads as it was recorded, whatever the game's formatting or the language would make of it: "Fort: alpha",
+    /// "Sector A east" (<see cref="RichText.Keep"/>).
     /// </summary>
     internal static class TimeLine
     {
@@ -31,6 +34,7 @@ namespace OldWounds
         internal static string Format(OldWoundsSettings settings, string date, int ticksAgo, int age, string place, bool since = true)
         {
             List<string> parts = new List<string>(3);
+            bool placeStarts = false;
             foreach (TimeLinePart part in settings.order)
             {
                 if (!settings.Shows(part))
@@ -44,19 +48,27 @@ namespace OldWounds
                         text = since ? Time(settings, date, ticksAgo) : settings.timeStyle == TimeStyle.SinceOnly ? null : date;
                         break;
                     case TimeLinePart.Age:
-                        text = age >= 0 ? "OldWounds.Age".Translate(age.Named("AGE")).RawText : null;
+                        text = age >= 0 ? CauseText.Fill("OldWounds.Age", age.Named("AGE")) : null;
                         break;
                     default:
-                        text = place.NullOrEmpty() ? null : "OldWounds.Place".Translate(place.Named("PLACE")).RawText;
+                        text = place.NullOrEmpty() ? null : CauseText.Fill("OldWounds.Place", RichText.Keep(place).Named("PLACE"));
                         break;
                 }
                 if (!text.NullOrEmpty())
                 {
+                    placeStarts |= parts.Count == 0 && part == TimeLinePart.Place
+                        && "OldWounds.Place".Translate().RawText.StartsWith("{PLACE}", StringComparison.Ordinal);
                     parts.Add(text);
                 }
             }
-            // The first part starts the line, whichever it is: "Age 34 · at New Hope".
-            return parts.Count == 0 ? null : string.Join(settings.Separator, parts).CapitalizeFirst();
+            if (parts.Count == 0)
+            {
+                return null;
+            }
+            // The first part starts the line, whichever it is: "Age 34 · at New Hope". A translation can start it with the
+            // place itself, which stays as it is.
+            string line = string.Join(settings.Separator, parts);
+            return placeStarts ? line : line.CapitalizeFirst();
         }
 
         /// <summary>
