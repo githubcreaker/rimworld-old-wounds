@@ -6,6 +6,10 @@ Instructions for AI coding agents working in this repository. Claude Code reads 
 
 When changing how a wound is acquired, recorded, merged, copied, saved or shown, update the affected rows in [INJURY-SOURCES.md](INJURY-SOURCES.md) in the same change. Include the entry point, expected behavior, limits for other mods and the regression check or review status. Run `python3 -IB -m unittest discover -s Tests/Runner` and the relevant game scenarios. Review changes to existing methods by hand as well, since the automated checks compare names and lists.
 
+## Text players see
+
+Before changing text players see, the code that shows it or a test that depends on the language, read [Changing the mod's text](TRANSLATING.md#changing-the-mods-text).
+
 ## RimWorld's own code
 
 To see how the game does something, read the local decompile in `~/Developer/rimworld-decompiled`. Don't decompile the game again. It holds the whole game, decompiled with `ilspycmd`, one git commit and tag per game version.

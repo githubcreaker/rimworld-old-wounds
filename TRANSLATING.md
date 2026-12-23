@@ -4,7 +4,7 @@ Every text of Old Wounds' own is in one file, [`Old Wounds/Languages/English/Key
 
 ## Making the file
 
-1. In `Old Wounds/Languages`, make a folder with the name the game gives the language in its own `Data/Core/Languages` (most are `.tar` files there), without the part in brackets: `French` for `French (Français)`, `PortugueseBrazilian` for `PortugueseBrazilian (Português Brasileiro)`. The full name works too. Keep all files for a language in the same folder.
+1. In `Old Wounds/Languages`, make a folder with the name the game gives the language in its own `Data/Core/Languages` (most are `.tar` files there), without the part in brackets: `French` for `French (Français)`, `PortugueseBrazilian` for `PortugueseBrazilian (Português Brasileiro)`. The full name works too. Match the spelling and capitals, because the game treats any other name as a separate language. Keep all files for a language in the same folder. If the mod has both `French` and `French (Français)`, the game reads only the full name.
 2. Copy the English file into a `Keyed` folder there, under the same name: `Old Wounds/Languages/French/Keyed/OldWounds.xml`.
 3. Translate what is between the tags, and keep the tags and the file's encoding, UTF-8, as they are. Leave out any text you haven't translated, including its tags. Most missing texts appear in English. Developer mode adds accents to help you spot them.
 
@@ -22,7 +22,7 @@ A word in braces, such as `{DOCTOR}`, is filled in by the mod. Keep each one the
 
 - **Put them in any order,** and use one more than once: `{OPERATION}: {DOCTOR}`.
 - **Ask for another form** than English does: `{TERRAIN_definite}` or `{TERRAIN_indefinite}` for the language's article, where English has `{TERRAIN}`, or `{DOCTOR}` with no article where English has `{DOCTOR_indefinite}`.
-- **Choose words by one:** `{COUNT_multiple ? times : time}`, or by the language's own plural forms, `{COUNT_numCase ? … : … : …}`, which also writes the number. Another placeholder can go inside the choices. A colon in the choices' own words would end a choice, as in the game's texts, but one in what a placeholder holds doesn't.
+- **Choose words by one:** `{COUNT_multiple ? times : time}`, or by the language's own plural forms, `{COUNT_numCase ? … : … : …}`, which also writes the number. The game supports `_numCase` in Russian only. In any other language it logs an error and leaves the word out. Another placeholder can go inside the choices. A colon in the choices' own words would end a choice, as in the game's texts, but one in what a placeholder holds doesn't.
 - **Use the language's functions:** `{lookup: {WEAPON}; Case; 1}` takes another form of a word from the game's word lists for the language, and `{replace: {WEAPON}; "old"-"new"}` changes part of one.
 
 An escape starts with `{{` and ends at the first `}`. For example, `{{X}` displays `{X`. This works inside choices and functions too.
@@ -40,7 +40,7 @@ The colors for names and times are put on after all of that, so leave them out o
 | `{OPERATION}` | The operation as the bill named it, often with a part in brackets: "remove part (left arm)". | As a whole phrase. |
 | `{OUTCOME}` | The game's translated fishing letter title, such as "Flying frostfish". | Use the whole title in `OldWounds.FishingNamed`. Give `OldWounds.Fishing` a complete phrase for accidents with no known title. |
 | `{DATE}`, `{SINCE}`, `{PERIOD}`, `{EXAMPLE}`, `{AGE}`, `{PLACE}`, `{MOD}` | A date, a time, an age or a name, ready to show. | As a whole phrase. |
-| `{COUNT}` | A whole number, 2 or more. | `_multiple` and `_numCase`. |
+| `{COUNT}` | A whole number, 2 or more. | `_multiple`, and `_numCase` in Russian. |
 
 Which text makes which phrase is in the comments: `{ATTACKER}`, for one, is `OldWounds.Attacker` or `OldWounds.AttackerDetails`, and `{DETAILS}` in the latter is `OldWounds.KindAndFaction`, or the kind or the faction alone where only one is known.
 
@@ -81,3 +81,26 @@ A pull request also adds the file to `files` under `[mod]` in [`Tests/Release/re
 You can also publish a separate translation mod with the same `Languages` directory layout and load it after Old Wounds.
 
 When a later version changes an English text, its translation stays as it was until someone changes it, and a new text shows in English.
+
+## Changing the mod's text
+
+This part is for anyone who changes Old Wounds' own texts, the code that shows them or the tests. Most of these rules come from mistakes that reviews found in Same Room Lovin'. Old Wounds already follows them.
+
+### Texts and code
+
+- **Give every text players see a key.** This includes the title in Options. The game names the settings file after the mod's folder and class, so a translated title leaves saved settings alone.
+- **Use the game's own words where it has them,** as for weapons, diseases, dates and units of time. Players then see those words in their language even if Old Wounds has no translation. If the game's text has a placeholder, check what it would name where you show it.
+- **Look up a text when you show it.** A change of language loads every def again but doesn't run startup code again. A text copied at startup, or a def kept from before, stays in the old language. Save a def's name, as `SavedLabel` does, and drop cached texts when the language changes, as `CauseText.CacheLanguage` does.
+- **Keep a sentence in one text.** Pieces joined in the code force English word order on every language.
+- **Pass a number as a number.** `{COUNT_multiple ? … : …}` fails if the code has already turned the number into text. Many languages need a different word after 2 than after 5, but the game's `_numCase` works in Russian only. Choose English wording that lets a translator keep the count apart from the word, as in "Days: {COUNT}".
+- **Fill cause texts with `CauseText.Fill`.** The game's `Translate` capitalizes the letter after a colon, a period or a line break in a text it fills in.
+- **Leave room for longer words.** A translation can take half as much space again as English. The settings page widens its labels and buttons to fit and scrolls when it must, so size new controls the same way. Some of the game's controls, such as `Listing_Standard.RadioButton`, allow one line for a label of any length.
+- **Write `\n` for a line break.** If you break the line in the XML file instead, the game also shows the spaces that indent it.
+- **Explain each new text in a comment above it.** Say where it shows and what its placeholders hold. Name the words that should match the game's translation and those that must stay as they are, such as a file name. Avoid words that a translator could read in two ways.
+- **Add each new key to the [list the game tests use](Tests/InGame/Harness/Translations/TranslationKeys.cs).** The tests compare it with the English file in both directions.
+
+### Tests
+
+- **Never count on a text staying untranslated.** A real German translation would then fail the tests. `GermanChecks` first sets aside any German text that isn't the tests' own. Run new checks after that step.
+- **Check the game's language first.** If the game can't find the language it was asked for, it uses English and logs no error. A test that accepts whichever language loaded would still pass.
+- **Keep rules for English away from translations.** `.vale/lint.py` skips the files that match `TRANSLATION`, and `.vale.ini` turns the rules off for plain `vale`. Give any new spelling or wording check the same exception. The XML check still covers every language.
