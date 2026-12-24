@@ -4067,7 +4067,7 @@ namespace OWTest
                 }
                 Pawn jun = MakeColonist("Jun", map);
                 List<Hediff> before = jun.health.hediffSet.hediffs.ToList();
-                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
+                HitPorcupine(porcupine, new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
                 List<Hediff> added = jun.health.hediffSet.hediffs.Where(h => !before.Contains(h)).ToList();
                 Hediff defense = added.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
                 string defenseTip = defense != null ? Tip(defense, jun) : "";
@@ -4081,12 +4081,12 @@ namespace OWTest
                 Sample("a porcupine quill from its defense", defenseTip);
                 Check(!Log.Messages.Any(m => m.text.StartsWith("[Old Wounds] No cause recorded for " + HediffDefOf.PorcupineQuill.defName, StringComparison.Ordinal)),
                     "no quill is logged as a wound without a cause");
-                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
+                HitPorcupine(porcupine, new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
                 defenseTip = defense != null ? Tip(defense, jun) : "";
                 Check(defense != null && jun.health.hediffSet.hediffs.Count(h => h.def == HediffDefOf.PorcupineQuill) == 1 && Cause(defense)?.Merges == 1
                     && defenseTip.Contains("Another quill since: " + defended) && !defenseTip.Contains("Made worse"),
                     "a second quill from the defense joins Jun's first, and the tooltip counts it as another quill, not as worse", defenseTip);
-                porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
+                HitPorcupine(porcupine, new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, jun));
                 defenseTip = defense != null ? Tip(defense, jun) : "";
                 Check(Cause(defense)?.Merges == 2 && defenseTip.Contains("2 more quills since, the last: " + defended),
                     "a third makes two more quills since the first", defenseTip);
@@ -4099,6 +4099,16 @@ namespace OWTest
             {
                 porcupine.Destroy();
             }
+        }
+
+        /// <summary>
+        /// The porcupine takes this damage, unhurt until then: the checks hit one porcupine many times, which can kill one the game
+        /// made with a bad wound already, and the game ignores a hit on a dead one, whose defense then leaves no quill.
+        /// </summary>
+        private static void HitPorcupine(Pawn porcupine, DamageInfo dinfo)
+        {
+            porcupine.health.Reset();
+            porcupine.TakeDamage(dinfo);
         }
 
         private static Pawn armTarget;
@@ -4235,7 +4245,7 @@ namespace OWTest
         private void QuillBeforeModCheck(Map map, Pawn porcupine, string defended)
         {
             Pawn lena = MakeColonist("Lena", map);
-            void Hit() => porcupine.TakeDamage(new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, lena));
+            void Hit() => HitPorcupine(porcupine, new DamageInfo(DamageDefOf.Cut, 1f, 0f, -1f, lena));
             Hit();
             Hediff quill = lena.health.hediffSet.hediffs.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
             if (!Check(quill != null, "the porcupine's defense leaves a quill in Lena"))
@@ -4325,7 +4335,7 @@ namespace OWTest
                 harmony.Patch(method, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(OtherModQuills))));
                 otherModTarget = (Pawn)dinfo.Instigator;
                 otherModAdds = adds;
-                porcupine.TakeDamage(dinfo);
+                HitPorcupine(porcupine, dinfo);
             }
             finally
             {
