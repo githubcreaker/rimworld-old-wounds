@@ -30,7 +30,7 @@ perf_load_report() {
     # A measure with Old Wounds and without: the medians, the difference and the ranges.
     function compare(name, on, off,   a, z, ra, rz, share) {
       a = median(on); ra = sprintf("%.1f to %.1f", lo, hi); z = median(off); rz = sprintf("%.1f to %.1f", lo, hi)
-      share = ""; if (z != 0) share = sprintf(" (%+.1f%%)", 100 * (a - z) / z)
+      share = ""; if (z > 0) share = sprintf(" (%+.1f%%)", 100 * (a - z) / z)
       printf "  %-22s %12.2f %12.2f %+12.2f%-9s  %-20s %s\n", name, a, z, a - z, share, ra, rz
     }
     { sub(/^.*\[OWTEST\] /, ""); delete f; for (i = 2; i <= NF; i++) { k = index($i, "="); if (k) f[substr($i, 1, k - 1)] = substr($i, k + 1) } }
@@ -113,8 +113,10 @@ perf_report() {
       # The battle to compare on: the one played most often both ways.
       for (b in on) if (b in off) { s = (on[b] < off[b] ? on[b] : off[b]) * 1000 + on[b] + off[b]; if (s > best) { best = s; chosen = b } }
       for (i = 1; i <= n; i++) if (run[i, "battle"] == chosen) { split(run[i, "trace"], chosenTrace, ","); break }
-      split("wall_ms cpu_ms alloc_mb heap_start_mb heap_growth_mb heap_end_mb working_set_start_mb peak_rss_mb save_kb save_ms", keys, " ")
+      nk = split("wall_ms cpu_ms alloc_mb heap_start_mb heap_growth_mb heap_end_mb working_set_start_mb peak_rss_mb save_kb save_ms " \
+        "tps tick_p50_ms tick_p95_ms tick_p99_ms tick_max_ms slow_ticks", keys, " ")
       printf "\nBenchmark (%s): %s fighters, %s ticks\n", config, run[1, "fighters"], run[1, "ticks"]
+      if (run[1, "colonists"] != "") printf "  %s of the fighters are colonists, and the fighting went on for %s ticks\n", run[1, "colonists"], run[1, "fought_ticks"]
       printf "  %-10s %-5s %8s %8s %9s %8s %9s %8s %8s %8s %7s  %s\n", "run", "OW", "wall ms", "cpu ms", "alloc MB", "heap MB", "start MB", "peak MB", "causes", "held KB", "save KB", "battle"
       for (i = 1; i <= n; i++) {
         mode = run[i, "oldwounds"]; same = run[i, "battle"] == chosen; note = ""
@@ -126,7 +128,7 @@ perf_report() {
           run[i, "alloc_mb"], run[i, "heap_end_mb"], run[i, "working_set_start_mb"], run[i, "peak_rss_mb"], run[i, "causes"], run[i, "causes_kb"],
           run[i, "save_kb"], run[i, "battle"], note
         if (!same || mode == "probe") { if (mode != "probe") left++; continue }
-        for (k = 1; k <= 10; k++) values[mode, keys[k]] = values[mode, keys[k]] " " run[i, keys[k]]
+        for (k = 1; k <= nk; k++) values[mode, keys[k]] = values[mode, keys[k]] " " run[i, keys[k]]
         count[mode]++
         if (mode == "on") { causes = run[i, "causes"]; held = run[i, "causes_kb"]; insave = run[i, "save_causes_kb"] }
       }
@@ -135,9 +137,15 @@ perf_report() {
       printf "\n  Medians of the %d runs with Old Wounds and %d without that played the same battle", count["on"], count["off"]
       print left ? " (" left " that played another are left out):" : ":"
       printf "  %-22s %12s %12s %21s  %-22s %s\n", "", "with OW", "without", "difference", "range with OW", "range without"
-      for (k = 1; k <= 10; k++) {
+      for (k = 1; k <= nk; k++) {
         a = median(values["on", keys[k]]); ra = range(lo, hi); z = median(values["off", keys[k]]); rz = range(lo, hi)
-        share = ""; if (z != 0) share = sprintf(" (%+.1f%%)", 100 * (a - z) / z)
+        share = ""; if (z > 0) share = sprintf(" (%+.1f%%)", 100 * (a - z) / z)
+        # A tick takes a few milliseconds, so its times need more digits.
+        if (keys[k] ~ /^tick_/) {
+          a = median(values["on", keys[k]]); ra = sprintf("%.2f to %.2f", lo, hi); z = median(values["off", keys[k]]); rz = sprintf("%.2f to %.2f", lo, hi)
+          printf "  %-22s %12.2f %12.2f %+12.2f%-9s  %-22s %s\n", keys[k], a, z, a - z, share, ra, rz
+          continue
+        }
         printf "  %-22s %12.1f %12.1f %+12.1f%-9s  %-22s %s\n", keys[k], a, z, a - z, share, ra, rz
       }
       printf "\n  Old Wounds kept %s causes, holding %s KB of memory and %s KB of the save.\n", causes, held, insave
@@ -148,6 +156,9 @@ perf_report() {
           pw ? 100 * total["ticks_ms"] / pw : 0, total["calls"]
         printf "  about %s ms of it the timers\047 own; and %s ms of the save\047s %s ms. By patch method:\n", total["timer_cost_ms"], total["save_ms"], ps
         for (i = 1; i <= np; i++) print probes[i]
+        if ("own_tick_max_ms" in total)
+          printf "  In one tick, its code took %s ms at the median, %s ms at the 99th percentile and %s ms at most.\n", total["own_tick_p50_ms"],
+            total["own_tick_p99_ms"], total["own_tick_max_ms"]
       }
     }'
 }

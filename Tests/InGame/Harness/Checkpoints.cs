@@ -222,7 +222,7 @@ namespace OWTest
             Check(!darkness.sentence.NullOrEmpty() && wound != null && wound.combatLogEntry?.Target == null && !Find.BattleLog.AnyEntryConcerns(victim)
                 && Fields(Cause(wound)) == darkness.cause && Strip(wound.combatLogText) == darkness.sentence
                 && CountOf(tip, "Cause:") == 1 && CountOf(tip, darkness.sentence) == 1 && tip.Contains(darkness.date)
-                && (WhoShotLoaded ? CountOf(tip, "Occurred ") == 1 && !HasTimeSince(tip) : HasTimeSince(tip)),
+                && HasOneTimeSince(tip),
                 "after expiry and reload Lark's wound keeps the original darkness sentence once and its date", tip);
             Sample("unnatural darkness after expiry and reload", tip);
         }
@@ -302,7 +302,7 @@ namespace OWTest
                 && AllTestPawns(map).All(p => p.thingIDNumber != expiredShooterId) && Strip(wound.combatLogText) == expiredSentence
                 && Cause(wound)?.Attacker == "Ted" && Fields(Cause(wound)) == expiredCause
                 && CountOf(tip, "Cause:") == 1 && CountOf(tip, expiredSentence) == 1 && tip.Contains(expiredDate)
-                && (WhoShotLoaded ? CountOf(tip, "Occurred ") == 1 && !HasTimeSince(tip) : HasTimeSince(tip)),
+                && HasOneTimeSince(tip),
                 "after natural battle log expiry and a reload Joy's tooltip keeps the sentence once, the shooter and the original date", tip);
         }
     }

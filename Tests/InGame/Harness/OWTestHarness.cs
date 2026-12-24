@@ -26,7 +26,8 @@ namespace OWTest
     /// and the tooltips, saves the colony, then checks the time line's settings and clicks the settings page. load checks
     /// that every cause came back as saved, then loads each stage of Bob's arm and checks a fight the battle log dropped.
     /// german loads it in a game in German, with a few of the mod's texts translated, and checks the tooltips and the
-    /// settings page. language switches from English to German before loading the same save. reinstall loads the colony that the loader without the mod (Tests/InGame/Plain) saved again, and checks the
+    /// settings page. language switches from English to German before loading the same save, or with other mods loaded
+    /// makes the checks that need no colony and stops at the menu. reinstall loads the colony that the loader without the mod (Tests/InGame/Plain) saved again, and checks the
     /// fallback for wounds saved without the mod. Each check is logged as "[OWTEST] PASS ..." or, as a warning,
     /// "[OWTEST] FAIL ...", then one "[OWTEST] RESULT" line, and the game quits.
     /// </summary>
@@ -135,13 +136,7 @@ namespace OWTest
                             Find.TickManager.DoSingleTick();
                         }
                         string run = TestBatch.RunId("owtest");
-                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions() + " mods=" + ActiveMods()
-                            + " oldwounds=" + OldWoundsDll());
-                        // Errors from here on are the tests'. The runner also counts those the game logged as it started.
-                        errorsBefore = ErrorCount();
-                        CheckLanguage(TestLanguage.Active(P, run, scenario == "german" || scenario == "language" ? "German (Deutsch)" : "English"),
-                            "the game runs in the expected language with its own texts");
-                        StartupChecks();
+                        Begin(run);
                         switch (scenario)
                         {
                             case "main":
@@ -397,6 +392,17 @@ namespace OWTest
 
         // ----- In every scenario
 
+        private void Begin(string run)
+        {
+            Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions() + " mods=" + ActiveMods()
+                + " oldwounds=" + OldWoundsDll());
+            // Errors from here on are the tests'. The runner also counts those the game logged as it started.
+            errorsBefore = ErrorCount();
+            CheckLanguage(TestLanguage.Active(P, run, scenario == "german" || scenario == "language" ? "German (Deutsch)" : "English"),
+                "the game runs in the expected language with its own texts");
+            StartupChecks();
+        }
+
         private void StartupChecks()
         {
             Check(LoadedModManager.RunningModsListForReading.Any(m => string.Equals(m.PackageId, "githubcreaker.OldWounds", StringComparison.OrdinalIgnoreCase)),
@@ -575,6 +581,16 @@ namespace OWTest
             else
             {
                 WhoShotChecks(map, vex, rifle);
+            }
+            // No release group loads these mods, so no SKIP line says that they aren't loaded: release.toml can list one only
+            // for a mod that a group loads.
+            if (ModLister.GetActiveModWithIdentifier(TestRaceId, ignorePostfix: true) != null)
+            {
+                CustomRaceChecks(map, zed, vex, rifle, mara, enemy);
+            }
+            if (ModLister.GetActiveModWithIdentifier(SameRoomLovinId, ignorePostfix: true) != null)
+            {
+                SameRoomLovinChecks(map, zed);
             }
             if (OutpostDef() != null)
             {
@@ -1788,6 +1804,203 @@ namespace OWTest
                 "a cut with no log entry, which the game has no sentence for, has Old Wounds' own cause and time since, as without that mod", shown);
         }
 
+        // The tests' own race (Race/), a mod that builds on Humanoid Alien Races.
+        private const string TestRaceId = "owtest.race";
+
+        /// <summary>
+        /// Humanoid Alien Races, which race mods build on, with a race the tests bring: the tarrik, who have four arms, a
+        /// head of their own def and a tail they fight with, parts no human has. Xil, one of them, takes a cut and a shot on
+        /// the tail, and loses two of the four arms, one to a shot and one to Mara's operation, each named and recorded as the
+        /// arm it is. Orrik dies of losing the head. Skorr, an enemy, strikes a human, Bix, with the tail. The framework
+        /// makes humans of its own class too, so the rest of main covers it as well. Load checks them again (CustomRaceReload).
+        /// </summary>
+        private void CustomRaceChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle, Pawn mara, Faction enemy)
+        {
+            Type raceClass = AccessTools.TypeByName("AlienRace.ThingDef_AlienRace");
+            PawnKindDef kind = DefDatabase<PawnKindDef>.GetNamedSilentFail("OWTest_TarrikSettler");
+            if (!Check(raceClass != null && raceClass.IsInstanceOfType(ThingDefOf.Human) && kind != null && raceClass.IsInstanceOfType(kind.race),
+                "with Humanoid Alien Races, humans and the tests' tarrik are both races of its class",
+                "class " + (raceClass != null ? "found" : "not found") + ", humans " + ThingDefOf.Human.GetType().FullName + ", tarrik " + (kind?.race?.GetType().FullName ?? "none")))
+            {
+                return;
+            }
+            Pawn Make(string name, Faction faction)
+            {
+                Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(kind, faction, forceGenerateNewPawn: true,
+                    canGeneratePawnRelations: false, mustBeCapableOfViolence: true, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f, forceNoGear: true));
+                pawn.Name = new NameTriple(name, name, LastName);
+                pawn.health.Reset();
+                GenSpawn.Spawn(pawn, CellFinder.RandomClosewalkCellNear(map.Center, map, 10), map);
+                return pawn;
+            }
+            BodyPartRecord Labelled(Pawn pawn, string label) => pawn.RaceProps.body.AllParts.Single(p => p.Label == label);
+            // The parts under a lost one, which the health tab doesn't list: each missing, with no cause.
+            bool NothingUnder(Pawn pawn, BodyPartRecord lost)
+            {
+                List<Hediff> under = pawn.health.hediffSet.hediffs.Where(h => h is Hediff_MissingPart && h.Part != lost && IsUnder(h.Part, lost)).ToList();
+                return under.Count > 0 && under.All(h => Cause(h) == null);
+            }
+
+            Pawn xil = Make("Xil", Faction.OfPlayer);
+            BodyPartRecord tail = Labelled(xil, "tail");
+            xil.TakeDamage(Plain(DamageDefOf.Cut, 4f, zed, tail));
+            Hediff_Injury cut = xil.health.hediffSet.hediffs.OfType<Hediff_Injury>().FirstOrDefault(h => h.Part == tail);
+            string tip = cut != null ? Tip(cut, xil) : "";
+            Check(cut != null && Cause(cut)?.Evidence == Evidence.Observed && Cause(cut).Attacker == "Zed" && CountOf(tip, "Cause:") == 1
+                && tip.Contains("Cause: Zed (") && HasTimeSince(tip), "Zed's cut on Xil's tail, a part no human has, records Zed", Describe(cut) + "\n" + tip);
+            Hediff_MissingPart lostTail = ShootOff(xil, tail, vex, rifle);
+            tip = lostTail != null ? Tip(lostTail, xil) : "";
+            Check(lostTail != null && Cause(lostTail)?.Attacker == "Vex" && Cause(lostTail).WeaponDef == rifle.defName && CountOf(tip, "Cause:") == 1
+                && NothingUnder(xil, tail) && !xil.health.hediffSet.hediffs.Contains(cut),
+                "Vex's shot takes the tail off: its loss records Vex and the rifle, the tail tip under it records nothing, and Zed's cut goes with it",
+                Parts(xil, tail) + "\n" + tip);
+            Sample("a tarrik's lost tail", tip);
+
+            // The four arms share one def, so only the part itself says which was lost.
+            BodyPartRecord lowerRight = Labelled(xil, "lower right arm"), lowerLeft = Labelled(xil, "lower left arm");
+            Hediff_MissingPart lostArm = ShootOff(xil, lowerRight, vex, rifle);
+            Check(lostArm != null && Cause(lostArm)?.Attacker == "Vex" && NothingUnder(xil, lowerRight)
+                && xil.health.hediffSet.hediffs.OfType<Hediff_MissingPart>().Count(h => h.Part.def == lowerRight.def) == 1,
+                "Vex's shot takes off Xil's lower right arm, and only that arm of the four, and records Vex", Parts(xil, lowerRight));
+            // The game offers to amputate a part with a bad condition other than a fresh wound, so a scar.
+            xil.TakeDamage(Plain(DamageDefOf.Cut, 4f, zed, lowerLeft));
+            Hediff_Injury scar = xil.health.hediffSet.hediffs.OfType<Hediff_Injury>().FirstOrDefault(h => h.Part == lowerLeft);
+            if (Check(scar?.TryGetComp<HediffComp_GetsPermanent>() != null, "Zed's cut on Xil's lower left arm can scar", Parts(xil, lowerLeft)))
+            {
+                scar.TryGetComp<HediffComp_GetsPermanent>().IsPermanent = true;
+                string label = null;
+                Operate(xil, mara, RecipeDefOf.RemoveBodyPart, lowerLeft, null, bill => label = bill.Label);
+                Hediff_MissingPart amputated = MissingPart(xil, lowerLeft);
+                WoundCause cause = Cause(amputated);
+                tip = amputated != null ? Tip(amputated, xil) : "";
+                Check(cause != null && cause.Context == WoundContext.Operation && cause.Doctor == "Mara" && !cause.Failed && label != null && label.Contains("lower left arm")
+                    && cause.Operation == label && cause.operation.Body == xil.RaceProps.body.defName && cause.operation.Index == lowerLeft.Index
+                    && cause.operation.Now == label && tip.Contains("Cause: operation by Mara: " + Strip(label)) && NothingUnder(xil, lowerLeft),
+                    "Mara's amputation of the lower left arm records the operation and which of the four arms", Describe(amputated) + " | " + cause?.operation + "\n" + tip);
+                Sample("a tarrik's amputated lower left arm", tip);
+            }
+
+            Pawn orrik = Make("Orrik", Faction.OfPlayer);
+            BodyPartRecord head = Labelled(orrik, "crested head");
+            Hediff_MissingPart lostHead = ShootOff(orrik, head, vex, rifle);
+            tip = lostHead != null ? Tip(lostHead, orrik) : "";
+            Check(orrik.Dead && lostHead != null && Cause(lostHead)?.Attacker == "Vex" && CountOf(tip, "Cause:") == 1 && NothingUnder(orrik, head),
+                "a shot that takes off Orrik's head, of the race's own def, kills, and the loss records Vex", (orrik.Dead ? "dead; " : "alive; ") + Parts(orrik, head) + "\n" + tip);
+
+            Pawn skorr = Make("Skorr", enemy);
+            try
+            {
+                bool Open(IntVec3 c) => c.InBounds(map) && c.Standable(map) && c.GetFirstPawn(map) == null;
+                IEnumerable<IntVec3> cells = GenRadial.RadialCellsAround(map.Center, 25f, useCenter: true).Concat(map.AllCells);
+                Verb strike = skorr.meleeVerbs.GetUpdatedAvailableVerbsList(terrainTools: false).Select(e => e.verb).FirstOrDefault(v => v.tool?.label == "tail");
+                if (Check(strike != null, "Skorr can strike with the tail", string.Join(", ", skorr.meleeVerbs.GetUpdatedAvailableVerbsList(terrainTools: false).Select(e => e.verb.tool?.label)))
+                    && Check(TryFindMeleeCells(cells, Open, out IntVec3 target, out IntVec3 beside), "the map has two open cells side by side for Bix and Skorr", "map " + map.Size))
+                {
+                    Pawn bix = MakeColonist("Bix", map, position: target);
+                    List<Hediff> hits = AnimalAttack(skorr, bix, map, beside, strike);
+                    Hediff hit = hits.FirstOrDefault();
+                    tip = hit != null ? Tip(hit, bix) : "";
+                    Check(hit != null && Cause(hit) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Skorr" && c.AttackerNamed
+                        && c.attackerIs?.Now == skorr.KindLabel && c.attackerFaction == enemy.Name && c.bodyWeapon == "tail" && CountOf(tip, "Cause:") == 1,
+                        "Skorr's tail strikes Bix, a human, and the wound records Skorr, what Skorr is and the tail", hit != null ? string.Join("; ", hits.Select(Describe))
+                        + " with " + Cause(hit)?.bodyWeapon + "\n" + tip : "no wound");
+                    Sample("a strike from a tarrik's tail", tip);
+                }
+            }
+            finally
+            {
+                // Off the map, so that no one fights an enemy there, and kept, as the other attackers are.
+                skorr.DeSpawn();
+                Find.WorldPawns.PassToWorld(skorr, PawnDiscardDecideMode.KeepForever);
+            }
+        }
+
+        /// <summary>
+        /// After a load, with the tests' race: Xil's lost tail and lower right arm still show Vex, the amputated lower left arm
+        /// still shows Mara's operation and names that arm, found again by its place in the race's own body, and Orrik's lost
+        /// head, on the corpse, shows Vex.
+        /// </summary>
+        private void CustomRaceReload(Map map)
+        {
+            if (ModLister.GetActiveModWithIdentifier(TestRaceId, ignorePostfix: true) == null)
+            {
+                return;
+            }
+            string Lost(string name, string part)
+            {
+                Pawn pawn = AllTestPawns(map).SingleOrDefault(p => ((NameTriple)p.Name).Nick == name);
+                Hediff_MissingPart lost = pawn?.health.hediffSet.hediffs.OfType<Hediff_MissingPart>().SingleOrDefault(h => h.Part.Label == part);
+                return pawn == null ? "no " + name : lost == null ? name + " has not lost the " + part : Tip(lost, pawn);
+            }
+            string tail = Lost("Xil", "tail"), right = Lost("Xil", "lower right arm"), left = Lost("Xil", "lower left arm"), head = Lost("Orrik", "crested head");
+            Check(new[] { tail, right, head }.All(t => CountOf(t, "Cause:") == 1 && t.Contains("Vex") && HasTimeSince(t)),
+                "Xil's lost tail and lower right arm, and Orrik's head, still show Vex after the load", string.Join(" / ", tail, right, head));
+            Check(CountOf(left, "Cause:") == 1 && left.Contains("Cause: operation by Mara: ") && left.Contains("(lower left arm)") && HasTimeSince(left),
+                "Xil's amputated lower left arm still shows Mara's operation on that arm after the load", left);
+        }
+
+        private const string SameRoomLovinId = "githubcreaker.SameRoomLovin";
+
+        /// <summary>
+        /// Same Room Lovin', whose lovin' ends, with Biotech, in a pregnancy roll of its own: the pregnancy is a condition the
+        /// health tab shows and no wound, so Old Wounds gives it nothing, while a cut Nora has keeps its cause. Load and
+        /// reinstall check the pregnancy again (LovinReload). Without Biotech the lovin' adds no condition.
+        /// </summary>
+        private void SameRoomLovinChecks(Map map, Pawn zed)
+        {
+            System.Reflection.MethodInfo outcome = EditorMethod("SameRoomLovin.SRL_LovinUtility", "ApplyLovinOutcome", true, typeof(void), typeof(Pawn), typeof(Pawn));
+            if (!Check(outcome != null, "Same Room Lovin' has ApplyLovinOutcome(Pawn, Pawn), which the tests use", "not found"))
+            {
+                return;
+            }
+            Pawn Make(string name, Gender gender)
+            {
+                Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Colonist, Faction.OfPlayer, forceGenerateNewPawn: true,
+                    canGeneratePawnRelations: false, fixedBiologicalAge: 25f, fixedChronologicalAge: 25f, fixedGender: gender,
+                    forcedXenotype: ModsConfig.BiotechActive ? XenotypeDefOf.Baseliner : null, forceNoGear: true));
+                pawn.Name = new NameTriple(name, name, LastName);
+                pawn.health.Reset();
+                GenSpawn.Spawn(pawn, CellFinder.RandomClosewalkCellNear(map.Center, map, 10), map);
+                return pawn;
+            }
+            Pawn nora = Make("Nora", Gender.Female), hugo = Make("Hugo", Gender.Male);
+            nora.relations.AddDirectRelation(PawnRelationDefOf.Lover, hugo);
+            Hediff_Injury cut = Wound(nora, zed, "Leg");
+            List<Hediff> before = nora.health.hediffSet.hediffs.Concat(hugo.health.hediffSet.hediffs).ToList();
+            List<Hediff> Added() => nora.health.hediffSet.hediffs.Concat(hugo.health.hediffSet.hediffs).Where(h => !before.Contains(h)).ToList();
+            // It rolls about one chance in twenty each time.
+            int times = 0;
+            while (times < (ModsConfig.BiotechActive ? 1000 : 1) && Added().Count == 0)
+            {
+                times++;
+                outcome.Invoke(null, new object[] { nora, hugo });
+            }
+            List<Hediff> added = Added();
+            if (!ModsConfig.BiotechActive)
+            {
+                Check(added.Count == 0, "without Biotech, Same Room Lovin's lovin' adds no condition", string.Join("; ", added.Select(Describe)));
+                return;
+            }
+            Hediff pregnancy = added.FirstOrDefault(h => h.def == HediffDefOf.PregnantHuman && h.pawn == nora);
+            Check(pregnancy != null && added.Count == 1, "Same Room Lovin's lovin' makes Nora pregnant (rolls: " + times + ")", string.Join("; ", added.Select(Describe)));
+            LovinReload(map);
+            Check(cut != null && Cause(cut)?.Attacker == "Zed", "Nora's cut from before still records Zed", Describe(cut));
+        }
+
+        /// <summary>Nora's pregnancy from Same Room Lovin', with that mod and Biotech, gets nothing from Old Wounds: no cause, no time.</summary>
+        private void LovinReload(Map map)
+        {
+            if (ModLister.GetActiveModWithIdentifier(SameRoomLovinId, ignorePostfix: true) == null || !ModsConfig.BiotechActive)
+            {
+                return;
+            }
+            Pawn nora = TestPawn(map, "Nora");
+            Hediff pregnancy = nora?.health.hediffSet.GetFirstHediffOfDef(HediffDefOf.PregnantHuman);
+            string tip = pregnancy != null ? Tip(pregnancy, nora) : "";
+            Check(pregnancy != null && Cause(pregnancy) == null && !OldWounds.Capture.Eligible(pregnancy) && !tip.Contains("Cause:") && !tip.Contains("On record for")
+                && !HasTimeSince(tip), "Nora's pregnancy from Same Room Lovin' gets nothing from Old Wounds", pregnancy != null ? Describe(pregnancy) + "\n" + tip : "no pregnancy");
+        }
+
         private const string AlphaAnimalsId = "sarg.alphaanimals";
 
         /// <summary>
@@ -1994,9 +2207,9 @@ namespace OWTest
 
         /// <summary>
         /// The animal's melee attack on the target, on map, from beside it, as a surprise, which always lands; the new
-        /// wounds. The map is given, as a target the attack kills is on none.
+        /// wounds. With the attack given, or the game's choice. The map is given, as a target the attack kills is on none.
         /// </summary>
-        private static List<Hediff> AnimalAttack(Pawn beast, Pawn target, Map map, IntVec3 beside)
+        private static List<Hediff> AnimalAttack(Pawn beast, Pawn target, Map map, IntVec3 beside, Verb with = null)
         {
             beast.Position = beside;
             beast.Notify_Teleported();
@@ -2004,7 +2217,7 @@ namespace OWTest
             for (int i = 0; i < 10 && !target.Dead && target.health.hediffSet.hediffs.All(h => before.Contains(h) || !OldWounds.Capture.Eligible(h)); i++)
             {
                 beast.stances.SetStance(new Stance_Mobile());
-                beast.meleeVerbs.TryMeleeAttack(target, null, surpriseAttack: true);
+                beast.meleeVerbs.TryMeleeAttack(target, with, surpriseAttack: true);
             }
             PutOutFires(map);
             return target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
@@ -3845,9 +4058,8 @@ namespace OWTest
                 {
                     quill.combatLogEntry = null;
                     string tip = Tip(quill, ivy);
-                    // With "Who shot my leg off?", that mod's line says how long ago, in place of Old Wounds' time since.
                     Check(CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence) && !tip.Contains("On record for")
-                        && (WhoShotLoaded ? CountOf(tip, "Occurred ") == 1 && !HasTimeSince(tip) : HasTimeSince(tip))
+                        && HasOneTimeSince(tip)
                         && Cause(quill) is WoundCause qc && qc.Evidence == Evidence.Observed && qc.Attacker.IndexOf("porcupine", StringComparison.OrdinalIgnoreCase) >= 0,
                         "the quill from the scratch is the porcupine's, dated, and still shows the game's sentence once the log drops it",
                         Describe(quill) + "\n" + tip);
@@ -7523,6 +7735,8 @@ namespace OWTest
             Check(tip.Contains("Made worse since: Zed ("), "Cal's merged burn still shows Zed as the latest", tip);
             List<string> ahead = DatedAfterClock(map);
             Check(ahead.Count == 0, "no test wound is dated after the loaded clock", string.Join("; ", ahead));
+            CustomRaceReload(map);
+            LovinReload(map);
             OraFallbackCheck(map);
             SharedEventReloadCheck(map);
             NewWoundCheck(map);
@@ -7545,6 +7759,37 @@ namespace OWTest
         private void GermanChecks()
         {
             Check(LoadedFromMenu.Done, "the colony was loaded from the main menu");
+            GermanTextChecks();
+            GermanWoundChecks();
+        }
+
+        /// <summary>
+        /// language with other mods loaded, at the main menu: every check that needs no colony. Many mods set themselves
+        /// up once, as the game starts, so a language change leaves them incomplete until a restart. A colony loaded then tests
+        /// those mods, not Old Wounds: with Character Editor the save names a def that is gone, and with Vanilla Psycasts
+        /// Expanded the game can fail to make an attacker.
+        /// </summary>
+        internal void MenuLanguageChecks()
+        {
+            try
+            {
+                Begin(TestBatch.RunId("owtest"));
+                Check(GenScene.InEntryScene && Current.Game == null, "with other mods loaded, the checks are made at the main menu");
+                GermanTextChecks();
+                string preview = LoadedFromMenu.Preview();
+                Check(preview.StartsWith("Ursache: ", StringComparison.Ordinal) && preview.Contains("Sturmgewehr") && preview != LoadedFromMenu.EnglishPreview,
+                    "the settings page's sample cause is in German after the change", preview);
+                Finish(null);
+            }
+            catch (Exception e)
+            {
+                Finish("exception: " + e);
+            }
+            Root.Shutdown();
+        }
+
+        private void GermanTextChecks()
+        {
             // As players have it: with developer mode on, the game puts accents on a text it shows in English.
             Prefs.DevMode = false;
             LoadedLanguage german = LanguageDatabase.activeLanguage;
@@ -7571,7 +7816,6 @@ namespace OWTest
             Check(untranslated.Count > 0 && wrong.Count == 0, "the " + untranslated.Count + " texts with no German read in English", string.Join(", ", wrong));
 
             GermanSettingsChecks(german);
-            GermanWoundChecks();
         }
 
         /// <summary>The mod's name in Options, and that the settings' file doesn't go by it.</summary>
@@ -7739,6 +7983,7 @@ namespace OWTest
             string sentence = gunshot != null ? Strip(gunshot.combatLogText) : null;
             tip = gunshot != null ? Tip(gunshot, dee) : "";
             Check(gunshot != null && CountOf(tip, "Cause:") == 1 && tip.Contains("Cause: " + sentence), "Dee's gunshot still shows the game's sentence, once", tip);
+            LovinReload(map);
             OraFallbackCheck(map);
             NewWoundCheck(map);
         }
@@ -8066,6 +8311,13 @@ namespace OWTest
 
         private static readonly string TimeHex = "#" + ColorUtility.ToHtmlStringRGBA(ColoredText.DateTimeColor);
 
+        /// <summary>
+        /// The time since, once, on a wound with the game's sentence: Old Wounds' own, or with "Who shot my leg off?" loaded
+        /// that mod's line in its place.
+        /// </summary>
+        private static bool HasOneTimeSince(string tip) =>
+            WhoShotLoaded ? CountOf(tip, "Occurred ") == 1 && !HasTimeSince(tip) : HasTimeSince(tip);
+
         // Whether a tooltip says how long ago, as the mod ships: "(just now)" or "(... ago)".
         private static bool HasTimeSince(string tip) => tip != null && Regex.IsMatch(tip, @"\((just now|[^()]+ ago)\)");
 
@@ -8195,6 +8447,9 @@ namespace OWTest
         /// <summary>Whether the harness loaded the colony from the main menu, with no game running, as after a restart.</summary>
         public static bool Done { get; private set; }
 
+        // What every launch of the harness loads besides the game and its expansions.
+        private static readonly string[] Ours = { "brrainz.harmony", "githubcreaker.OldWounds", "owtest.harness" };
+
         internal static HediffDef Before { get; private set; }
         internal static bool HiddenBefore { get; private set; }
         internal static bool EnglishAtMenu { get; private set; }
@@ -8218,13 +8473,26 @@ namespace OWTest
             // Exercise the visibility cache and settings preview before the game replaces every definition.
             Before = DefDatabase<HediffDef>.GetNamed("Cut");
             HiddenBefore = OldWounds.Capture.CanBeHidden(Before);
-            EnglishPreview = (string)AccessTools.Method(typeof(SettingsWindow), "SampleCauseLine").Invoke(null, null);
+            EnglishPreview = Preview();
             EnglishAtMenu = GenScene.InEntryScene && Current.Game == null && LanguageDatabase.activeLanguage.folderName == "English"
                 && LoadedModManager.GetMod<OldWoundsMod>().SettingsCategory() == "Old Wounds" && EnglishPreview.Contains("assault rifle");
             Log.Message(OWTestComponent.P + "switching from " + LanguageDatabase.activeLanguage.folderName + " to German at the menu, preview: " + EnglishPreview);
             LanguageDatabase.SelectLanguage(LanguageDatabase.AllLoadedLanguages.Single(l => l.folderName == "German (Deutsch)"));
-            LongEventHandler.QueueLongEvent(() => Load(OWTestComponent.SaveName), "LoadingLongEvent", false, AbortSwitch);
+            bool others = ModsConfig.ActiveModsInLoadOrder.Any(m => !m.Official && !Ours.Any(id => m.SamePackageId(id, ignorePostfix: true)));
+            LongEventHandler.QueueLongEvent(() =>
+            {
+                if (others)
+                {
+                    new OWTestComponent(null).MenuLanguageChecks();
+                }
+                else
+                {
+                    Load(OWTestComponent.SaveName);
+                }
+            }, "LoadingLongEvent", false, AbortSwitch);
         }
+
+        internal static string Preview() => (string)AccessTools.Method(typeof(SettingsWindow), "SampleCauseLine").Invoke(null, null);
 
         private static void AbortSwitch(Exception error)
         {

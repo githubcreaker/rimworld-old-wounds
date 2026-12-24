@@ -1,0 +1,388 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The tarrik, made up for the tests: a people with a body no human has. Four arms, so that parts share a def and differ
+  only by place; two hearts; a head of its own def, which Humanoid Alien Races is told about; and a tail, with a tip
+  under it, that it also fights with. Everything else, it takes from humans, as many race mods do.
+-->
+<Defs>
+
+  <BodyPartGroupDef>
+    <defName>OWTest_TailAttack</defName>
+    <label>tail</label>
+    <listOrder>50</listOrder>
+  </BodyPartGroupDef>
+
+  <BodyPartDef>
+    <defName>OWTest_TarrikHead</defName>
+    <label>crested head</label>
+    <hitPoints>28</hitPoints>
+    <skinCovered>true</skinCovered>
+    <canSuggestAmputation>false</canSuggestAmputation>
+  </BodyPartDef>
+
+  <BodyPartDef>
+    <defName>OWTest_Tail</defName>
+    <label>tail</label>
+    <hitPoints>24</hitPoints>
+    <skinCovered>true</skinCovered>
+    <canScarify>true</canScarify>
+  </BodyPartDef>
+
+  <BodyPartDef>
+    <defName>OWTest_TailTip</defName>
+    <label>tail tip</label>
+    <hitPoints>9</hitPoints>
+    <skinCovered>true</skinCovered>
+  </BodyPartDef>
+
+  <BodyDef>
+    <defName>OWTest_Tarrik</defName>
+    <label>tarrik</label>
+    <corePart>
+      <def>Torso</def>
+      <height>Middle</height>
+      <depth>Outside</depth>
+      <groups><li>Torso</li></groups>
+      <parts>
+        <li>
+          <def>Spine</def>
+          <coverage>0.02</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Ribcage</def>
+          <coverage>0.03</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Pelvis</def>
+          <coverage>0.02</coverage>
+          <height>Bottom</height>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Heart</def>
+          <customLabel>left heart</customLabel>
+          <coverage>0.015</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Heart</def>
+          <customLabel>right heart</customLabel>
+          <coverage>0.015</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Lung</def>
+          <customLabel>left lung</customLabel>
+          <coverage>0.02</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Lung</def>
+          <customLabel>right lung</customLabel>
+          <coverage>0.02</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Kidney</def>
+          <customLabel>left kidney</customLabel>
+          <coverage>0.01</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Kidney</def>
+          <customLabel>right kidney</customLabel>
+          <coverage>0.01</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Liver</def>
+          <coverage>0.02</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Stomach</def>
+          <coverage>0.02</coverage>
+          <depth>Inside</depth>
+        </li>
+        <li>
+          <def>Neck</def>
+          <coverage>0.08</coverage>
+          <height>Top</height>
+          <groups><li>Neck</li></groups>
+          <parts>
+            <li>
+              <def>OWTest_TarrikHead</def>
+              <coverage>0.8</coverage>
+              <height>Top</height>
+              <groups>
+                <li>UpperHead</li>
+                <li>FullHead</li>
+                <li>HeadAttackTool</li>
+              </groups>
+              <parts>
+                <li>
+                  <def>Skull</def>
+                  <coverage>0.2</coverage>
+                  <height>Top</height>
+                  <depth>Inside</depth>
+                  <groups>
+                    <li>UpperHead</li>
+                    <li>FullHead</li>
+                  </groups>
+                  <parts>
+                    <li>
+                      <def>Brain</def>
+                      <coverage>0.7</coverage>
+                      <height>Top</height>
+                      <depth>Inside</depth>
+                      <groups>
+                        <li>UpperHead</li>
+                        <li>FullHead</li>
+                      </groups>
+                    </li>
+                  </parts>
+                </li>
+                <li>
+                  <def>Eye</def>
+                  <customLabel>left eye</customLabel>
+                  <coverage>0.06</coverage>
+                  <height>Top</height>
+                  <groups>
+                    <li>FullHead</li>
+                    <li>Eyes</li>
+                  </groups>
+                </li>
+                <li>
+                  <def>Eye</def>
+                  <customLabel>right eye</customLabel>
+                  <coverage>0.06</coverage>
+                  <height>Top</height>
+                  <groups>
+                    <li>FullHead</li>
+                    <li>Eyes</li>
+                  </groups>
+                </li>
+                <li>
+                  <def>Ear</def>
+                  <customLabel>left ear</customLabel>
+                  <coverage>0.06</coverage>
+                  <height>Top</height>
+                  <groups>
+                    <li>UpperHead</li>
+                    <li>FullHead</li>
+                  </groups>
+                </li>
+                <li>
+                  <def>Ear</def>
+                  <customLabel>right ear</customLabel>
+                  <coverage>0.06</coverage>
+                  <height>Top</height>
+                  <groups>
+                    <li>UpperHead</li>
+                    <li>FullHead</li>
+                  </groups>
+                </li>
+                <li>
+                  <def>Jaw</def>
+                  <coverage>0.14</coverage>
+                  <height>Top</height>
+                  <groups>
+                    <li>Teeth</li>
+                    <li>FullHead</li>
+                    <li>Mouth</li>
+                  </groups>
+                </li>
+              </parts>
+            </li>
+          </parts>
+        </li>
+        <li>
+          <def>Shoulder</def>
+          <customLabel>upper left shoulder</customLabel>
+          <coverage>0.08</coverage>
+          <groups><li>Shoulders</li></groups>
+          <parts>
+            <li>
+              <def>Arm</def>
+              <customLabel>upper left arm</customLabel>
+              <coverage>0.75</coverage>
+              <groups><li>Arms</li></groups>
+              <parts>
+                <li>
+                  <def>Hand</def>
+                  <customLabel>upper left hand</customLabel>
+                  <coverage>0.2</coverage>
+                  <groups>
+                    <li>Hands</li>
+                    <li>LeftHand</li>
+                  </groups>
+                </li>
+              </parts>
+            </li>
+          </parts>
+        </li>
+        <li>
+          <def>Shoulder</def>
+          <customLabel>upper right shoulder</customLabel>
+          <coverage>0.08</coverage>
+          <groups><li>Shoulders</li></groups>
+          <parts>
+            <li>
+              <def>Arm</def>
+              <customLabel>upper right arm</customLabel>
+              <coverage>0.75</coverage>
+              <groups><li>Arms</li></groups>
+              <parts>
+                <li>
+                  <def>Hand</def>
+                  <customLabel>upper right hand</customLabel>
+                  <coverage>0.2</coverage>
+                  <groups>
+                    <li>Hands</li>
+                    <li>RightHand</li>
+                  </groups>
+                </li>
+              </parts>
+            </li>
+          </parts>
+        </li>
+        <li>
+          <def>Shoulder</def>
+          <customLabel>lower left shoulder</customLabel>
+          <coverage>0.07</coverage>
+          <groups><li>Shoulders</li></groups>
+          <parts>
+            <li>
+              <def>Arm</def>
+              <customLabel>lower left arm</customLabel>
+              <coverage>0.75</coverage>
+              <groups><li>Arms</li></groups>
+              <parts>
+                <li>
+                  <def>Hand</def>
+                  <customLabel>lower left hand</customLabel>
+                  <coverage>0.2</coverage>
+                  <groups>
+                    <li>Hands</li>
+                    <li>LeftHand</li>
+                  </groups>
+                </li>
+              </parts>
+            </li>
+          </parts>
+        </li>
+        <li>
+          <def>Shoulder</def>
+          <customLabel>lower right shoulder</customLabel>
+          <coverage>0.07</coverage>
+          <groups><li>Shoulders</li></groups>
+          <parts>
+            <li>
+              <def>Arm</def>
+              <customLabel>lower right arm</customLabel>
+              <coverage>0.75</coverage>
+              <groups><li>Arms</li></groups>
+              <parts>
+                <li>
+                  <def>Hand</def>
+                  <customLabel>lower right hand</customLabel>
+                  <coverage>0.2</coverage>
+                  <groups>
+                    <li>Hands</li>
+                    <li>RightHand</li>
+                  </groups>
+                </li>
+              </parts>
+            </li>
+          </parts>
+        </li>
+        <li>
+          <def>Leg</def>
+          <customLabel>left leg</customLabel>
+          <coverage>0.12</coverage>
+          <height>Bottom</height>
+          <groups><li>Legs</li></groups>
+          <parts>
+            <li>
+              <def>Foot</def>
+              <customLabel>left foot</customLabel>
+              <coverage>0.1</coverage>
+              <height>Bottom</height>
+              <groups><li>Feet</li></groups>
+            </li>
+          </parts>
+        </li>
+        <li>
+          <def>Leg</def>
+          <customLabel>right leg</customLabel>
+          <coverage>0.12</coverage>
+          <height>Bottom</height>
+          <groups><li>Legs</li></groups>
+          <parts>
+            <li>
+              <def>Foot</def>
+              <customLabel>right foot</customLabel>
+              <coverage>0.1</coverage>
+              <height>Bottom</height>
+              <groups><li>Feet</li></groups>
+            </li>
+          </parts>
+        </li>
+        <li>
+          <def>OWTest_Tail</def>
+          <coverage>0.06</coverage>
+          <height>Bottom</height>
+          <groups><li>OWTest_TailAttack</li></groups>
+          <parts>
+            <li>
+              <def>OWTest_TailTip</def>
+              <coverage>0.25</coverage>
+              <height>Bottom</height>
+            </li>
+          </parts>
+        </li>
+      </parts>
+    </corePart>
+  </BodyDef>
+
+  <!-- Humanoid Alien Races makes the game's human a race of its own class too, so this one can take the rest from it. -->
+  <AlienRace.ThingDef_AlienRace ParentName="Human">
+    <defName>OWTest_Tarrik</defName>
+    <label>tarrik</label>
+    <description>A people of the Old Wounds tests, with four arms, two hearts and a tail.</description>
+    <tools>
+      <li>
+        <label>tail</label>
+        <capacities>
+          <li>Blunt</li>
+        </capacities>
+        <power>9</power>
+        <cooldownTime>2</cooldownTime>
+        <linkedBodyPartsGroup>OWTest_TailAttack</linkedBodyPartsGroup>
+      </li>
+    </tools>
+    <race>
+      <body>OWTest_Tarrik</body>
+      <useMeatFrom>Human</useMeatFrom>
+    </race>
+    <alienRace>
+      <generalSettings>
+        <alienPartGenerator>
+          <headBodyPartDef>OWTest_TarrikHead</headBodyPartDef>
+        </alienPartGenerator>
+      </generalSettings>
+    </alienRace>
+  </AlienRace.ThingDef_AlienRace>
+
+  <PawnKindDef ParentName="BasePlayerPawnKind">
+    <defName>OWTest_TarrikSettler</defName>
+    <label>tarrik settler</label>
+    <race>OWTest_Tarrik</race>
+    <defaultFactionDef>PlayerColony</defaultFactionDef>
+    <apparelMoney>0</apparelMoney>
+    <initialResistanceRange>13~21</initialResistanceRange>
+  </PawnKindDef>
+
+</Defs>

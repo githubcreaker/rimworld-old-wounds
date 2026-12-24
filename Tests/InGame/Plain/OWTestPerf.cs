@@ -35,7 +35,8 @@ namespace OWTest
     /// -owtest=perf-load-probe does the same with Old Wounds' patch methods timed from before the load.
     /// </para>
     /// Names nothing from Old Wounds, so the game can run it without the mod; it finds Old Wounds' causes by reflection.
-    /// The sizes come from -owperfcolonists, -owperfraiders and -owperfticks, which the runner passes on.
+    /// The sizes come from -owperfcolonists, -owperfraiders and -owperfticks, which the runner passes on: 40 colonists
+    /// against 80 raiders unless it names others, and 100 against 200 for game --perf --large.
     /// </summary>
     public class OWPerfComponent : GameComponent
     {
@@ -46,6 +47,8 @@ namespace OWTest
         private const int Seed = 20261214;
         // The ticks timed together, for the time each part of the battle takes.
         private const int Chunk = 500;
+        // What a tick may take at normal speed, 60 ticks a second, before the game falls behind.
+        private const double TickBudgetMs = 1000.0 / 60;
         private static readonly string[] Guns = { "Gun_AssaultRifle", "Gun_BoltActionRifle", "Gun_PumpShotgun", "Gun_HeavySMG", "Gun_ChainShotgun" };
 
         private readonly string scenario;
@@ -187,9 +190,12 @@ namespace OWTest
                 pawn.equipment.DestroyAllEquipment();
                 ThingDef gun = guns[i % guns.Count];
                 pawn.equipment.AddEquipment((ThingWithComps)ThingMaker.MakeThing(gun, GenStuff.DefaultStuffFor(gun)));
-                GenSpawn.Spawn(pawn, Near(map, home, home, 10), map);
+                GenSpawn.Spawn(pawn, Near(map, home, home, Spread(colonists, 10)), map);
                 pawn.drafter.Drafted = true;
             }
+
+            Check(map.mapPawns.FreeColonistsSpawnedCount >= colonists, "the colony has at least the " + colonists + " colonists asked for",
+                map.mapPawns.FreeColonistsSpawnedCount.ToString());
 
             // The raid, about 45 cells off, on open ground from which the raiders can walk to the colonists.
             IntVec3 front = FindFront(map, home);
@@ -210,7 +216,7 @@ namespace OWTest
                     ThingDef rifle = DefDatabase<ThingDef>.GetNamed("Gun_AssaultRifle");
                     pawn.equipment.AddEquipment((ThingWithComps)ThingMaker.MakeThing(rifle, GenStuff.DefaultStuffFor(rifle)));
                 }
-                GenSpawn.Spawn(pawn, Near(map, front, home, 12), map);
+                GenSpawn.Spawn(pawn, Near(map, front, home, Spread(raiders, 12)), map);
                 raid.Add(pawn);
             }
             // To the end: no kidnapping, stealing or fleeing, so the battle is all fighting.
@@ -243,7 +249,15 @@ namespace OWTest
             }
             Map map = Find.CurrentMap;
             List<Pawn> fighters = Fighters(map);
+            int colonists = map.mapPawns.FreeColonistsSpawnedCount;
             int ticks = Arg("owperfticks", 5000);
+            // How long each tick takes, and in the probe run how much of it is Old Wounds' own code. Made before the
+            // allocations are counted.
+            long[] tickTimes = new long[ticks];
+            long[] ownTimes = new long[probe ? ticks : 0];
+            // The last tick by which the battle log had grown: how long the fighting went on.
+            int foughtTicks = 0;
+            int entriesSeen = Find.BattleLog.Battles.Sum(b => b.Entries.Count);
             int startTick = Find.TickManager.TicksGame;
             int entriesBefore = Find.BattleLog.Battles.Sum(b => b.Entries.Count);
 
@@ -268,14 +282,29 @@ namespace OWTest
                 {
                     long before = watch.ElapsedMilliseconds;
                     watch.Start();
-                    for (int i = 0; i < Chunk && done + i < ticks; i++)
+                    long tickStart = Stopwatch.GetTimestamp();
+                    for (int i = done; i < done + Chunk && i < ticks; i++)
                     {
+                        long ownStart = PerfProbe.Elapsed;
                         Find.TickManager.DoSingleTick();
+                        long tickEnd = Stopwatch.GetTimestamp();
+                        tickTimes[i] = tickEnd - tickStart;
+                        tickStart = tickEnd;
+                        if (probe)
+                        {
+                            ownTimes[i] = PerfProbe.Elapsed - ownStart;
+                        }
                     }
                     watch.Stop();
                     chunks.Add(watch.ElapsedMilliseconds - before);
                     long traceStart = GC.GetTotalAllocatedBytes(true);
                     trace.Add(Fingerprint(map));
+                    int entriesNow = Find.BattleLog.Battles.Sum(b => b.Entries.Count);
+                    if (entriesNow > entriesSeen)
+                    {
+                        foughtTicks = Math.Min(done + Chunk, ticks);
+                    }
+                    entriesSeen = entriesNow;
                     traceAllocated += GC.GetTotalAllocatedBytes(true) - traceStart;
                 }
             }
@@ -338,9 +367,12 @@ namespace OWTest
                     Log.Message(P + "PROBE " + line);
                 }
                 Log.Message(P + "PROBE total ticks_ms=" + Ms(probeTicks) + " save_ms=" + Ms(probeSaveTicks) + " calls=" + PerfProbe.Calls(m => true)
-                    + " timer_cost_ms=" + Math.Round(timerMs * PerfProbe.Calls(m => true), 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    + " timer_cost_ms=" + Math.Round(timerMs * PerfProbe.Calls(m => true), 1).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + TickTimes("own_tick", ownTimes));
             }
             Log.Message(P + "PERF scenario=" + scenario + " oldwounds=" + (probe ? "probe" : withMod ? "on" : "off") + " fighters=" + fighters.Count
+                + " colonists=" + colonists + " fought_ticks=" + foughtTicks + " tps=" + Number(ticks * 1000.0 / watch.Elapsed.TotalMilliseconds, 1)
+                + TickTimes("tick", tickTimes) + " slow_ticks=" + tickTimes.Count(t => t * 1000.0 / Stopwatch.Frequency > TickBudgetMs)
                 + " ticks=" + ticks + " wall_ms=" + watch.ElapsedMilliseconds + " cpu_ms=" + Math.Round(cpuMs)
                 + " alloc_mb=" + Mb(allocated) + " gc=" + string.Join("/", collections)
                 + " heap_start_mb=" + Mb(heapStart) + " heap_end_mb=" + Mb(heapEnd) + " heap_growth_mb=" + Mb(heapEnd - heapStart)
@@ -640,6 +672,19 @@ namespace OWTest
 
         private static int[] Collections() => new[] { GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2) };
 
+        // How the time of a tick spreads over the battle: half the ticks took no longer than the first, 99 in 100 no
+        // longer than the third, and none longer than the last.
+        private static string TickTimes(string name, long[] times)
+        {
+            long[] sorted = times.OrderBy(t => t).ToArray();
+            string At(double share) => Number(sorted[Math.Max(0, (int)Math.Ceiling(share * sorted.Length) - 1)] * 1000.0 / Stopwatch.Frequency, 3);
+            return " " + name + "_p50_ms=" + At(0.5) + " " + name + "_p95_ms=" + At(0.95) + " " + name + "_p99_ms=" + At(0.99)
+                + " " + name + "_max_ms=" + At(1);
+        }
+
+        private static string Number(double value, int digits) =>
+            Math.Round(value, digits).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
         private static string Ms(long timestamps) =>
             Math.Round(timestamps * 1000.0 / Stopwatch.Frequency, 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -693,6 +738,9 @@ namespace OWTest
             }
             return (float)open / all;
         }
+
+        // How far from their field's middle the fighters stand: farther in a large battle, so that there is room for all.
+        private static int Spread(int fighters, int least) => Math.Max(least, (int)Math.Ceiling(1.1 * Math.Sqrt(fighters)));
 
         // A free cell of open ground near a spot, from which the colonists' field can be walked to.
         private static IntVec3 Near(Map map, IntVec3 spot, IntVec3 home, int radius) =>

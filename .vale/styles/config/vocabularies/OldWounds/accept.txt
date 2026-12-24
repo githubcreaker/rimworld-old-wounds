@@ -47,6 +47,7 @@
 Andreas
 Ari('s)?
 Bea('s)?
+Bix('s)?
 Bryn('s)?
 Cy('s)?
 Dax('s)?
@@ -60,7 +61,7 @@ Horaxian
 ILSpy
 Jas('s)?
 Kai
-Lovin('s)?
+[Ll]ovin('s)?
 Ludeon
 MSBuild
 mech('s|s)?
@@ -71,6 +72,7 @@ Nia
 Noa('s)?
 Oda('s)?
 Ola('s)?
+Orrik('s)?
 Pardeike
 Pia
 Quin
@@ -80,6 +82,7 @@ Ren('s)?
 Rio('s)?
 Rook('s)?
 Septober
+Skorr('s)?
 Tixiv('s)?
 Uma('s)?
 URLs
@@ -87,7 +90,9 @@ Vex('s)?
 Waylith
 Wes
 Wyn('s)?
+Xil('s)?
 Yan('s)?
 Yara('s)?
 Yul('s)?
 gladius
+tarrik

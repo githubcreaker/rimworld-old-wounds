@@ -49,6 +49,39 @@ class BenchmarkReport(unittest.TestCase):
         self.assertRegex(result, r"wall_ms\s+13\.0\s+10\.0\s+\+3\.0")
         self.assertRegex(result, r"peak_rss_mb\s+3\.0\s+3\.0")
 
+    def test_reports_ticks_per_second_and_the_slowest_ticks(self):
+        result = report(
+            {
+                "on-1": "PERF oldwounds=on battle=A fighters=303 colonists=103"
+                " fought_ticks=4500 ticks=5000 tps=98.5 tick_p50_ms=8.125"
+                " tick_max_ms=60.5 slow_ticks=40",
+                "off-1": "PERF oldwounds=off battle=A tps=100 tick_p50_ms=8"
+                " tick_max_ms=62 slow_ticks=41",
+                "probe": "PROBE total ticks_ms=80 own_tick_p50_ms=0.01"
+                " own_tick_p99_ms=0.2 own_tick_max_ms=0.9",
+            }
+        )
+        self.assertIn("303 fighters, 5000 ticks", result)
+        self.assertIn("103 of the fighters are colonists", result)
+        self.assertIn("went on for 4500 ticks", result)
+        self.assertRegex(result, r"tps\s+98\.5\s+100\.0\s+-1\.5 \(-1\.5%\)")
+        self.assertRegex(result, r"tick_p50_ms\s+8\.1[23]\s+8\.00\s+\+0\.1[23]")
+        self.assertRegex(result, r"slow_ticks\s+40\.0\s+41\.0")
+        self.assertIn(
+            "0.01 ms at the median, 0.2 ms at the 99th percentile and 0.9 ms", result
+        )
+
+    def test_no_percentage_of_a_heap_that_shrank(self):
+        result = report(
+            {
+                "on-1": "PERF oldwounds=on battle=A heap_growth_mb=20",
+                "off-1": "PERF oldwounds=off battle=A heap_growth_mb=-50",
+            }
+        )
+        self.assertRegex(
+            result, r"heap_growth_mb\s+20\.0\s+-50\.0\s+\+70\.0\s+20\.0 to"
+        )
+
     def test_missing_and_different_battles_do_not_create_a_comparison(self):
         result = report(
             {

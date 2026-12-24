@@ -89,6 +89,30 @@ class Hooks(unittest.TestCase):
         hooks["prepare"](run)
         self.assertEqual(int(run.timeout), 1200)
 
+    def test_large_benchmark_has_a_colony_of_at_least_100(self):
+        run = self.runplan
+        os.environ.pop("OW_TEST_TIMEOUT", None)
+        run.args = arguments("--perf", "1")
+        hooks["prepare"](run)
+        # The loader's own sizes, 40 colonists against 80 raiders.
+        self.assertEqual(run.scenarios["perf-setup"].args, [])
+        run.args = arguments("--perf", "1", "--large")
+        hooks["prepare"](run)
+        self.assertEqual(int(run.timeout), 1800)
+        for name in ("perf-setup", "perf-on-1", "perf-off-1", "perf-probe"):
+            self.assertEqual(
+                run.scenarios[name].args,
+                ["-owperfcolonists=100", "-owperfraiders=200", "-owperfticks=5000"],
+            )
+        with patch.dict(os.environ, OW_PERF_COLONISTS="150"):
+            hooks["prepare"](run)
+            self.assertIn("-owperfcolonists=150", run.scenarios["perf-setup"].args)
+        with (
+            patch.dict(os.environ, OW_PERF_COLONISTS="99"),
+            self.assertRaisesRegex(ValueError, "at least 100 colonists"),
+        ):
+            hooks["prepare"](run)
+
     def test_missing_battle_logs_leave_no_pair(self):
         self.runplan.args = arguments("--perf", "2")
         self.assertEqual(hooks["matching_saves"](self.runplan, "core"), {})
@@ -107,6 +131,8 @@ class Hooks(unittest.TestCase):
             (["--preview", "shots", "--headless"], "needs graphics"),
             (["--perf", "0"], "1 through 99"),
             (["--perf", "1", "--window"], "without --window"),
+            (["--large"], "--large with --perf"),
+            (["--large", "--preview", "shots"], "--large with --perf"),
             (["--perf", "1", "--without-dlc", "Biotech"], "--without-dlc"),
             (["--preview", "shots", "--without-dlc", "Biotech"], "--without-dlc"),
         ):

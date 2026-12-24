@@ -412,7 +412,7 @@ namespace OWTest
             Check(affected.Any(h => !h.combatLogText.NullOrEmpty()) && affected.All(h => Cause(h) is WoundCause c && c.Context == context && c.ContextDef == def
                 && c.Evidence == Evidence.Contextual && c.Attacker == null && c.WeaponDef == null && c.Merges == 0
                 && c.Place == victim.MapHeld.Parent.LabelCap && c.Tick >= 0 && c.hasLongitude
-                && Tip(h, victim) is string tip && CountOf(tip, "Cause:") == 1 && HasTimeSince(tip)
+                && Tip(h, victim) is string tip && CountOf(tip, "Cause:") == 1 && (h.combatLogText.NullOrEmpty() ? HasTimeSince(tip) : HasOneTimeSince(tip))
                 && tip.Contains(GenDate.DateFullStringAt(c.absTick, Find.WorldGrid.LongLatOf(victim.MapHeld.Tile)))
                 && (h.combatLogText.NullOrEmpty() ? tip.Contains("Cause: " + label)
                     : CountOf(tip, Strip(h.combatLogText)) == 1 && CountOf(tip, "Blast source: " + label) == 1)),

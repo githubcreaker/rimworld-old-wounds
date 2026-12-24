@@ -10,12 +10,18 @@ from plan import Scenario, require
 # The scenarios that take screenshots.
 SHOTS = ("main", "german", "language", "preview")
 
+# The battle of --perf --large. OW_PERF_COLONISTS, OW_PERF_RAIDERS and OW_PERF_TICKS
+# still change it, but it keeps a colony of at least LARGE_COLONY.
+LARGE = {"COLONISTS": "100", "RAIDERS": "200", "TICKS": "5000"}
+LARGE_COLONY = 100
+
 
 def options(parser):
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--preview", type=Path)
     modes.add_argument("--shots", type=Path)
     modes.add_argument("--perf", type=int, metavar="N")
+    parser.add_argument("--large", action="store_true")
     parser.add_argument("--mouse", metavar="X,Y")
     parser.add_argument("--grouped", action="store_true")
 
@@ -27,6 +33,7 @@ def prepare(run):
             a.preview and (not a.mouse or re.fullmatch(r"\d+,\d+", a.mouse)),
             "Use --mouse X,Y and --grouped with --preview",
         )
+    require(not a.large or a.perf is not None, "Use --large with --perf")
     if run.extras:
         run.scenarios["remove"].mods.insert(0, "brrainz.harmony")
     if not a.preview and a.perf is None:
@@ -49,11 +56,15 @@ def prepare(run):
         not a.window and 1 <= a.perf <= 99, "Use --perf 1 through 99 without --window"
     )
     a.headless = True
-    run.timeout = os.environ.get("OW_TEST_TIMEOUT") or 900
+    run.timeout = os.environ.get("OW_TEST_TIMEOUT") or (1800 if a.large else 900)
     args = []
-    for key in ("COLONISTS", "RAIDERS", "TICKS"):
-        if value := os.environ.get("OW_PERF_" + key):
+    for key, large in LARGE.items():
+        if value := os.environ.get("OW_PERF_" + key) or (a.large and large):
             require(re.fullmatch("[1-9][0-9]*", value), f"Invalid OW_PERF_{key}")
+            require(
+                not a.large or key != "COLONISTS" or int(value) >= LARGE_COLONY,
+                f"--large needs at least {LARGE_COLONY} colonists",
+            )
             args.append(f"-owperf{key.lower()}={value}")
     names = ["perf-setup"]
     for kind in ("", "load-"):

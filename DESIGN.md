@@ -425,7 +425,7 @@ over the surgical inspection that made it emerge.
 | Include | Exclude |
 |---|---|
 | Visible `Hediff_Injury`, temporary or permanent | Implants, prosthetics, psylinks, mechlinks: not wounds |
-| Visible top-level `Hediff_MissingPart` | Diseases, drugs, pregnancy (a Same Room Lovin' pregnancy must stay out) |
+| Visible top-level `Hediff_MissingPart` | Diseases, drugs, pregnancy (a Same Room Lovin' pregnancy stays out: tested, 4.8) |
 | `VacuumBurn`, explicitly, though it can't scar | Any hediff while it is not `Visible` (section 4.6) |
 | Odyssey's `Hediff_PorcupineQuill`, which doesn't heal on its own and usually takes surgery to remove | Other conditions: no cause. One with vanilla's sentence is shown as a wound from before the mod (4.5) |
 | | Any of the kinds at left whose def the game doesn't count as bad (`HediffDef.isBad`), as the injury Vanilla Psycasts Expanded puts on a part growing back, which no one dealt. None of the game's own is one |
@@ -877,6 +877,31 @@ vanilla's fields at draw time:
   does taking out the one put in its place. None of its conditions is a
   wound, as the reviewed list says, and it replaces eight of the game's
   prostheses with its own, which the check of the game's conditions logs.
+  Humanoid Alien Races (`erdelf.HumanoidAlienRaces`), which race mods build
+  on, with a race the tests bring, as it comes with none (`Race/`): `core`
+  and `all` pass as without them, its changes to humans included, and `main`
+  wounds the test race, whose people have four arms, two hearts, a head of
+  their own kind and a tail they fight with. A cut on the tail and the shot
+  that takes it off record their attackers. A lost arm is recorded as the
+  one of the four it is, and an amputation names that arm, also after a
+  load. A shot that takes off the head records who fired it, on the corpse,
+  and a strike from the tail names the attacker and the tail. No race mod
+  has been tested. The game offers skull extraction only on its own kind of
+  head, so a race with another never has that cause. Same Room Lovin'
+  (`githubcreaker.SameRoomLovin`), whose lovin' can make a pregnancy:
+  `Biotech` and `all` pass as without it, and `main` has its lovin' make one.
+  It gets nothing from Old Wounds, also after a load and once Old Wounds is
+  back after a save made without it, and it leaves the cause of the mother's
+  earlier cut as it was.
+  RimHUD (`Jaxe.RimHUD`), which shows a pawn's details in a taller pane of
+  its own: `core` and `all` pass as without it, and in the preview scene the
+  health tab's tooltips for the missing leg and the three cut scars each have
+  their own cause, date and time since, once. The tooltip of the health bar
+  in RimHUD's own pane lists each part and condition in a line and isn't the
+  wound's tooltip, so it has no causes. These three were tested on
+  2026-12-23, when Compact Hediffs, with its 1.7 fix, and Nice Health Tab,
+  with the list in each of its three designs, were tested again, with `main`
+  and `load`, and gave the same results as before.
 - **"Who shot my leg off?"** (`packageId` `Tixiv.WhoShotMyLegOff`), and its
   1.7 port (Workshop 3852896621), which keeps that package ID. As their
   Workshop pages say, they
@@ -914,7 +939,11 @@ vanilla's fields at draw time:
   the time since is built for it; the game asks for a shown tooltip's text
   about six times a frame, and the lines are kept until the tick moves
   (section 4.5), so a tooltip up adds about 10 µs a frame while the game runs,
-  and 3 to 5 µs while it's paused.
+  and 3 to 5 µs while it's paused. A larger battle, 103 colonists against 200
+  raiders (`--perf 3 --large`, on 2026-12-23), gave much the same: 0.48% of the
+  battle's time, 0.025 ms a tick on average. Its 1,876 causes held 1.5 MB of
+  memory and 1.5 MB of a 27 MB save. Loading them took 0.3 s of 10.5 s, about
+  170 µs each on a busy Mac, a larger share than before.
 - RimWorld 1.7 runs on the Waylith engine and .NET 10. The build setup of
   [Same Room Lovin'](https://github.com/githubcreaker/rimworld-same-room-lovin)
   (`net10.0`, references to `Assembly-CSharp`, `UnityStubs`, `Waylith` and
@@ -1119,7 +1148,7 @@ off?" (4.8), in place of declaring the two incompatible.
 | "Negligible" cost is unmeasured | **Accepted**, and since measured: section 4.8. |
 | Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labeled as inferred. |
 | Run all 32 DLC configurations | **Replaced:** Core, all, and each expansion alone. |
-| Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. As of 2026-12-15, from their Workshop pages: Combat Extended has no release for 1.7, only unofficial ports with many problems reported, where a failure couldn't be told from one of Old Wounds'; Multiplayer has none either, only 1.5 and 1.6; Surgery Improved has none yet. Medical System Expansion 2 and Character Editor have since been tested (4.8). |
+| Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. As of 2026-12-15, from their Workshop pages: Combat Extended has no release for 1.7, only unofficial ports with many problems reported, where a failure couldn't be told from one of Old Wounds'; Multiplayer has none either, only 1.5 and 1.6; Surgery Improved has none yet. Medical System Expansion 2 and Character Editor have since been tested (4.8). Checked again on 2026-12-23: none of the other three has an official 1.7 release. |
 
 ## Appendix B: implementation review
 
