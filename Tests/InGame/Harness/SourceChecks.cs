@@ -24,7 +24,7 @@ namespace OWTest
             {
                 foreach (DestroyMode mode in new[] { DestroyMode.Deconstruct, DestroyMode.KillFinalize })
                 {
-                    IntVec3 cell = GenRadial.RadialCellsAround(map.Center, 48f, true).First(c =>
+                    IntVec3 cell = MiddleFirst(map, 48f).First(c =>
                         CellRect.CenteredOn(c, 2).Cells.All(t => t.InBounds(map) && t.Standable(map) && t.GetFirstPawn(map) == null && t.GetEdifice(map) == null));
                     var casket = (Building_CryptosleepCasket)GenSpawn.Spawn(ThingDef.Named("CryptosleepCasket"), cell, map);
                     casket.SetFaction(Faction.OfPlayer);
@@ -165,7 +165,7 @@ namespace OWTest
                 var driver = new JobDriver_Fish { pawn = pawn, job = JobMaker.MakeJob(JobDefOf.Fish, map.Center, pawn.Position) };
                 var finish = (Toil)AccessTools.Method(typeof(JobDriver_Fish), "CompleteFishingToil").Invoke(driver, null);
                 finish.actor = pawn;
-                finish.initAction();
+                PastArmor(pawn, finish.initAction);
                 driver.ClearToils();
             }
         }

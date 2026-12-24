@@ -80,7 +80,7 @@ namespace OWTest
 
         private void CaptiveChecks(Map map, Pawn worker, Pawn attacker)
         {
-            IntVec3 cell = GenRadial.RadialCellsAround(map.Center, 60f, true).FirstOrDefault(c =>
+            IntVec3 cell = MiddleFirst(map, 60f).FirstOrDefault(c =>
                 CellRect.CenteredOn(c, 3).Cells.All(t => t.InBounds(map) && t.Standable(map) && t.GetFirstPawn(map) == null && t.GetEdifice(map) == null));
             if (!Check(cell != default, "space for a holding platform and electroharvester"))
             {
@@ -133,7 +133,7 @@ namespace OWTest
             before = wounds.ToList();
             // With this seed the platform's own roll triggers the rare burn on the first tick.
             Rand.PushState(67224);
-            try { platform.DoTick(); }
+            try { PastArmor(captive, platform.DoTick); }
             finally { Rand.PopState(); }
             CheckNewWounds(WoundContext.Electroharvester, burn, "electroharvester");
             foreach (var (action, kind) in new[] { (WoundContext.BioferriteExtraction, cut), (WoundContext.Electroharvester, burn) })
@@ -202,7 +202,7 @@ namespace OWTest
         private void DevourerCheck(Map map)
         {
             // Leave room to drop the victim away from the rest of the test colony.
-            IntVec3 site = GenRadial.RadialCellsAround(map.Center, 45f, true).FirstOrDefault(c =>
+            IntVec3 site = MiddleFirst(map, 45f).FirstOrDefault(c =>
                 CellRect.CenteredOn(c, 2).Cells.All(t => t.InBounds(map) && t.Standable(map) && t.GetFirstPawn(map) == null));
             if (!Check(site != default, "the devourer has room to release Elva"))
             {
@@ -224,7 +224,7 @@ namespace OWTest
             {
                 stomach.CompTick();
             }
-            beast.jobs.EndCurrentJob(JobCondition.InterruptForced, startNewJob: false);
+            PastArmor(victim, () => beast.jobs.EndCurrentJob(JobCondition.InterruptForced, startNewJob: false));
             Check(victim.Spawned && !victim.Dead && !stomach.Digesting, "the devourer releases Elva alive");
             AcidWounds(victim, beast, beast.KindLabel, "interrupted digestion");
         }
@@ -232,7 +232,7 @@ namespace OWTest
         private void CorrosiveSprayCheck(Map map)
         {
             bool Open(IntVec3 cell) => cell.InBounds(map) && cell.Standable(map) && cell.GetThingList(map).Count == 0;
-            if (!Check(TryFindMeleeCells(GenRadial.RadialCellsAround(map.Center, 35f, true), Open, out IntVec3 target, out IntVec3 from),
+            if (!Check(TryFindMeleeCells(MiddleFirst(map, 35f), Open, out IntVec3 target, out IntVec3 from),
                     "two empty cells for the corrosive spray projectile"))
             {
                 return;
@@ -244,10 +244,13 @@ namespace OWTest
             // The spray targets cells. A direct hit on a pawn would exclude it from the liquid's splash.
             var fluid = (Projectile_Liquid)GenSpawn.Spawn(ThingDef.Named("Proj_CorrosiveFluid"), from, map);
             fluid.Launch(launcher, target, target, ProjectileHitFlags.IntendedTarget);
-            for (int i = 0; i < 120 && fluid.Spawned; i++)
+            PastArmor(victim, () =>
             {
-                fluid.DoTick();
-            }
+                for (int i = 0; i < 120 && fluid.Spawned; i++)
+                {
+                    fluid.DoTick();
+                }
+            });
             Check(fluid.Destroyed, "the corrosive fluid reaches Nila's cell");
             AcidWounds(victim, launcher, "Fenn", "corrosive spray");
         }

@@ -178,7 +178,7 @@ namespace OWTest
 
         private void RipscannerCheck(Map map)
         {
-            IntVec3 cell = GenRadial.RadialCellsAround(map.Center, 55f, true).First(c =>
+            IntVec3 cell = MiddleFirst(map, 55f).First(c =>
                 CellRect.CenteredOn(c, 3).Cells.All(t => t.InBounds(map) && t.Standable(map) && t.GetFirstPawn(map) == null && t.GetEdifice(map) == null));
             var scanner = (Building_SubcoreScanner)GenSpawn.Spawn(ThingDef.Named("SubcoreRipscanner"), cell, map);
             scanner.SetFaction(Faction.OfPlayer);

@@ -740,7 +740,7 @@ namespace OWTest
                 ground.burnDamage = 5;
                 ground.burnIntervalTicks = 0.001f;
                 ground.ignitePawnsIntervalTicks = 0f;
-                new HediffGiver_Terrain().OnIntervalPassed(eve, null);
+                PastArmor(eve, () => new HediffGiver_Terrain().OnIntervalPassed(eve, null));
             }
             finally
             {
@@ -1406,6 +1406,13 @@ namespace OWTest
             ada.drafter.Drafted = false;
         }
 
+        /// <summary>
+        /// Every cell of the map, those within the radius of its middle first, nearest first. The game makes a new map for each
+        /// launch, and the middle of a mountainous one can lack the room a check needs.
+        /// </summary>
+        private static IEnumerable<IntVec3> MiddleFirst(Map map, float radius) =>
+            GenRadial.RadialCellsAround(map.Center, radius, useCenter: true).Concat(map.AllCells);
+
         private static void PutOutFires(Map map)
         {
             foreach (Thing fire in map.listerThings.ThingsOfDef(ThingDefOf.Fire).ToList())
@@ -1529,7 +1536,7 @@ namespace OWTest
         {
             const int Flight = 28, Along = 15, Aside = 3;
             bool Open(IntVec3 c) => c.InBounds(map) && c.Standable(map) && c.GetFirstPawn(map) == null;
-            IntVec3 from = GenRadial.RadialCellsAround(map.Center, 25f, true).FirstOrDefault(c =>
+            IntVec3 from = MiddleFirst(map, 25f).FirstOrDefault(c =>
                 Enumerable.Range(0, Flight + 2).All(i => Open(c + IntVec3.East * i)) && Open(c + new IntVec3(Along, 0, Aside)));
             if (!Check(from.IsValid && from != default(IntVec3), "the map has a line of open ground for ball lightning"))
             {
@@ -1895,7 +1902,7 @@ namespace OWTest
             try
             {
                 bool Open(IntVec3 c) => c.InBounds(map) && c.Standable(map) && c.GetFirstPawn(map) == null;
-                IEnumerable<IntVec3> cells = GenRadial.RadialCellsAround(map.Center, 25f, useCenter: true).Concat(map.AllCells);
+                IEnumerable<IntVec3> cells = MiddleFirst(map, 25f);
                 Verb strike = skorr.meleeVerbs.GetUpdatedAvailableVerbsList(terrainTools: false).Select(e => e.verb).FirstOrDefault(v => v.tool?.label == "tail");
                 if (Check(strike != null, "Skorr can strike with the tail", string.Join(", ", skorr.meleeVerbs.GetUpdatedAvailableVerbsList(terrainTools: false).Select(e => e.verb.tool?.label)))
                     && Check(TryFindMeleeCells(cells, Open, out IntVec3 target, out IntVec3 beside), "the map has two open cells side by side for Bix and Skorr", "map " + map.Size))
@@ -2084,7 +2091,7 @@ namespace OWTest
                 Check(!TryFindMeleeCells(sample, c => c == lone, out _, out _), "animal attacks require two open cells side by side");
 
                 bool Open(IntVec3 c) => c.InBounds(map) && c.Standable(map) && c.GetFirstPawn(map) == null;
-                IEnumerable<IntVec3> cells = GenRadial.RadialCellsAround(map.Center, 25f, useCenter: true).Concat(map.AllCells);
+                IEnumerable<IntVec3> cells = MiddleFirst(map, 25f);
                 Pawn wild = Make(biter, null, map.Center);
                 Pawn tame = Make(biter, Faction.OfPlayer, map.Center);
                 if (tame.Name == null)
@@ -2559,7 +2566,7 @@ namespace OWTest
         /// </summary>
         private static bool TryFindLane(Map map, List<IntVec3> used, int length, out IntVec3 from, out IntVec3 to)
         {
-            foreach (IntVec3 start in GenRadial.RadialCellsAround(map.Center, 50f, useCenter: false))
+            foreach (IntVec3 start in MiddleFirst(map, 50f))
             {
                 IntVec3 end = start + new IntVec3(length, 0, 0);
                 if (start.DistanceTo(map.Center) < 22f || end.DistanceTo(map.Center) < 22f || used.Any(u => u.DistanceTo(start) < 20f)
@@ -4053,7 +4060,9 @@ namespace OWTest
                 BattleLogEntry_MeleeCombat entry = new BattleLogEntry_MeleeCombat(scratch.combatLogRulesHit, true, porcupine, ivy,
                     ImplementOwnerTypeDefOf.Bodypart, "left claw", null, null, scratch.logEntryDef);
                 Find.BattleLog.Add(entry);
-                DamageWorker.DamageResult result = ivy.TakeDamage(new DamageInfo(DefDatabase<DamageDef>.GetNamed("PorcupineScratch"), 2f, 0f, -1f, porcupine, leg));
+                DamageInfo scratched = new DamageInfo(DefDatabase<DamageDef>.GetNamed("PorcupineScratch"), 2f, 0f, -1f, porcupine, leg);
+                scratched.SetIgnoreArmor(ignoreArmor: true);
+                DamageWorker.DamageResult result = ivy.TakeDamage(scratched);
                 result.AssociateWithLog(entry);
                 Hediff quill = result.hediffs?.FirstOrDefault(h => h.def == HediffDefOf.PorcupineQuill);
                 string sentence = quill != null ? Strip(quill.combatLogText) : null;
@@ -4570,8 +4579,7 @@ namespace OWTest
         private void ExposureChecks(Map map, Pawn zed)
         {
             Pawn oz = MakeColonist("Oz", map);
-            // A role can give Oz clothing even with forceNoGear. The heat giver hits a random outside part,
-            // so even a hat can stop the one burn this test needs.
+            // The game can dress Oz even with forceNoGear, and warm enough clothes would keep the cold out.
             oz.apparel.DestroyAll();
             List<HediffGiver> givers = oz.RaceProps.hediffGiverSets.SelectMany(s => s.hediffGivers).ToList();
             HediffGiver_Hypothermia cold = givers.OfType<HediffGiver_Hypothermia>().FirstOrDefault();
@@ -4629,7 +4637,7 @@ namespace OWTest
                 harmony.Patch(heatGiver, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(HitInHeat))));
                 inHeatOf = oz;
                 inHeatAttacker = zed;
-                heat.OnIntervalPassed(oz, null);
+                PastArmor(oz, () => heat.OnIntervalPassed(oz, null));
                 List<Hediff> added = oz.health.hediffSet.hediffs.Where(h => !before.Contains(h) && h is Hediff_Injury).ToList();
                 burns = added.Where(h => h.def == DamageDefOf.Burn.hediff).ToList();
                 zedsCut = added.FirstOrDefault(h => h.def == DamageDefOf.Cut.hediff && h.Part?.def.defName == "Arm");
@@ -8175,6 +8183,39 @@ namespace OWTest
             dinfo.SetAllowDamagePropagation(false);
             dinfo.SetIgnoreArmor(ignoreArmor: true);
             return dinfo;
+        }
+
+        private static Pawn unarmored;
+
+        // Keep everything else about the hit as the game deals it.
+        private static void IgnoreArmor(Thing __instance, ref DamageInfo dinfo)
+        {
+            if (__instance == unarmored)
+            {
+                dinfo.SetIgnoreArmor(ignoreArmor: true);
+            }
+        }
+
+        /// <summary>
+        /// Runs an action in which the game itself hits the victim, with that hit going past armor. The game can dress a
+        /// colonist even with forceNoGear, and a gene can harden the skin: either can stop the hit, which then leaves no
+        /// wound to check. The victim stays dressed.
+        /// </summary>
+        private static void PastArmor(Pawn victim, Action action)
+        {
+            var harmony = new Harmony("owtest.armor");
+            var hit = AccessTools.Method(typeof(Thing), nameof(Thing.TakeDamage));
+            unarmored = victim;
+            try
+            {
+                harmony.Patch(hit, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(IgnoreArmor)) { priority = Priority.First });
+                action();
+            }
+            finally
+            {
+                harmony.Unpatch(hit, HarmonyPatchType.Prefix, harmony.Id);
+                unarmored = null;
+            }
         }
 
         private sealed class CustomBill : Bill_Medical

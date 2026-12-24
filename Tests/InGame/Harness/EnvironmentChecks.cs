@@ -127,7 +127,7 @@ namespace OWTest
         {
             // The center is due immediately. Discard the outgoing wave before it reaches other tests.
             Map map = blast.Map;
-            blast.DoTick();
+            PastArmor(victim, blast.DoTick);
             if (!blast.Destroyed)
             {
                 blast.Destroy();
@@ -331,7 +331,7 @@ namespace OWTest
 
             Pawn fresh = MakeColonist("Rafter", map, position: clearArea());
             map.roofGrid.SetRoof(fresh.Position, RoofDefOf.RoofRockThin);
-            RoofCollapserImmediate.DropRoofInCells(fresh.Position, map);
+            PastArmor(fresh, () => RoofCollapserImmediate.DropRoofInCells(fresh.Position, map));
             Check(ListedWounds(fresh).Count > 0 && ListedWounds(fresh).All(h => Cause(h)?.Context == WoundContext.RoofCollapse)
                 && ListedWounds(fresh).Any(h => !h.combatLogText.NullOrEmpty() && CountOf(Tip(h, fresh), Strip(h.combatLogText)) == 1),
                 "a thin roof gives a roof cause and the original battle sentence once");
@@ -345,6 +345,7 @@ namespace OWTest
             Pawn control = MakeColonist("Gable", map, position: clearArea());
             var crush = new DamageInfo(DamageDefOf.Crush, 1f, hitPart: PartNamed(control, "Kidney"),
                 category: DamageInfo.SourceCategory.Collapse);
+            crush.SetIgnoreArmor(true);
             control.TakeDamage(crush);
             Check(ListedWounds(control).Count > 0 && ListedWounds(control).All(h => Cause(h)?.Evidence == Evidence.Unrecorded),
                 "the collapse category alone cannot turn a blocked landing into roof damage");
