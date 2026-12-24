@@ -1582,8 +1582,12 @@ namespace OWTest
                 Sample("a zap of Vanilla Psycasts Expanded's ball lightning", tip);
             }
             // Off the map, kept with the world's pawns, as the attackers are, so that Dax doesn't fight on through the rest.
-            dax.DeSpawn();
-            Find.WorldPawns.PassToWorld(dax, PawnDiscardDecideMode.KeepForever);
+            // A zap to the brain can kill Dax, whom the game has then taken off the map itself: the corpse stays there.
+            if (dax.Spawned)
+            {
+                dax.DeSpawn();
+                Find.WorldPawns.PassToWorld(dax, PawnDiscardDecideMode.KeepForever);
+            }
         }
 
         /// <summary>
