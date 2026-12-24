@@ -97,9 +97,35 @@ The shared runner takes `--package`, `--inventory` and `--work` as described in 
 | `epoe-ebf` | `core`, `all` | Elite Bionics Framework, Expanded Prosthetics and Organ Engineering - Forked |
 | `weapons` | `core`, `all` | Vanilla Expanded Framework, Vanilla Weapons Expanded, Vanilla Weapons Expanded - Heavy Weapons |
 
-All 180 scenario results must pass. The runner pairs `main` and `load` in 28 of the 30 group and configuration combinations for 152 launches. The baseline keeps six separate starts each for `core` and `all`. Add `--standalone` to `release qualify` for 180 fresh starts. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the weapon color checks in `quality-colors` or the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
+Each of the 180 scenario results must pass, in one run or [over several of the same download](#when-a-test-fails-by-chance). The runner pairs `main` and `load` in 28 of the 30 group and configuration combinations for 152 launches. The baseline keeps six separate starts each for `core` and `all`. Add `--standalone` to `release qualify` for 180 fresh starts. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the weapon color checks in `quality-colors` or the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
 
 `qualify` lists the steps for publishing on the Steam Workshop. Check the preview image, the mod icon and the wording of the changelog by hand.
+
+## When a test fails by chance
+
+Each launch has a new map and new colonists, so a test can fail although nothing is wrong with the mod. That doesn't need another full run. A fix that changes only the tests leaves the download the same, and the results it already has still count.
+
+1. Let the run finish, so that it finds every failure. Then find the cause of each in `DIR/tests/<group>/results`. If the mod is at fault, fix it: the download changes, so its earlier results no longer count.
+
+2. Fix the test, commit, and run only what failed again, into a new folder.
+
+   ```bash
+   python3 -I Tests/run.py release qualify --only GROUP --config NAME --out NEW_DIR
+   ```
+
+3. Write down the cause of every failure in `causes-X.Y.Z.toml`, beside this page. A failure with no cause blocks the release.
+
+4. Tag the release commit and verify all the reports of the download together, those with failures too. For 1.0.0:
+
+   ```bash
+   python3 -I Tests/run.py release verify \
+       --report ~/OldWounds-release/1.0.0/release-report.json \
+       --report ~/OldWounds-release/1.0.0-7a1d32b/release-report.json \
+       --report ~/OldWounds-release/1.0.0-59e4589/release-report.json \
+       --explained Tests/Release/causes-1.0.0.toml
+   ```
+
+[causes-1.0.0.toml](causes-1.0.0.toml) explains the 16 failures in those three reports. The shared guide has [the rules for several reports](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md#several-reports).
 
 ## Adding and removing a mod
 
@@ -134,9 +160,9 @@ Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers w
 
    It warns too about a subscribed Workshop item with the package ID of a tested one, which makes the game log an error: unsubscribe from it. If anything differs, run with `--record-mods`, with RimWorld closed, each group that loads it, or every group when the game or Harmony differs, as [Tests/InGame/README.md](../InGame/README.md#the-versions-of-the-game-and-the-mods) says, and fix what fails. Once they pass, `Tests/InGame/tested-mods.tsv` lists the new versions, and it goes in the commit. Then commit, without pushing.
 
-2. Run `qualify --out DIR` on that commit, with RimWorld closed. Each group's log warns about anything that differs from the versions `tested-mods.tsv` lists, and `DIR/tests/<group>/results/mods.tsv` lists the versions of the game and the mods it tested with.
+2. Run `qualify --out DIR` on that commit, with RimWorld closed. Each group's log warns about anything that differs from the versions `tested-mods.tsv` lists, and `DIR/tests/<group>/results/mods.tsv` lists the versions of the game and the mods it tested with. If a test fails by chance, [run only that part again](#when-a-test-fails-by-chance).
 
-3. Tag the commit with an annotated tag, as `git tag -a v1.0.0 -m "Old Wounds 1.0.0"`, without pushing it, then run `verify --report DIR/release-report.json`.
+3. Tag the commit with an annotated tag, as `git tag -a v1.0.0 -m "Old Wounds 1.0.0"`, without pushing it, then run `verify --report DIR/release-report.json`. With several reports, give each of them and the causes, here and in the next step. If none is of the tagged commit, also run `release check --commit v1.0.0`.
 
 4. Copy `DIR/extracted/OldWounds` into RimWorld's `Mods` folder, in place of the copy a deploy put there. For an update, copy the committed `About/PublishedFileId.txt` into it too, or the game makes a new Workshop item. Then check that folder, here with Steam's folder for the game on macOS:
 
