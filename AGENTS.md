@@ -46,6 +46,8 @@ The game code this mod works with most, and why, in [DESIGN.md](DESIGN.md): sect
 - Saving and copying: `Hediff.ExposeData`, and `Hediff.CopyFrom` with `GameComponent_PawnDuplicator.CopyHediffs` for Anomaly's duplication.
 - The tooltip: `Hediff.GetTooltip`, `HealthCardUtility.GetCombatLogInfo`, which decides when the game shows its own cause line, and `GrammarResolverSimple`, which fills a translation's placeholders.
 
+[INJURY-SOURCES.md](INJURY-SOURCES.md) has the full list: every game method the mod patches, by the kind of injury.
+
 ### Searching it
 
 Search with `rg`, giving the path:
@@ -56,12 +58,12 @@ rg -F 'RimWorld.HealthCardUtility' ~/Developer/rimworld-decompiled/names/Assembl
 rg -l '<defName>Burn</defName>' ~/Developer/rimworld-decompiled/data
 ```
 
-- To read a lambda's body, decompile its type to IL from the DLL archived for that version, `dlls/<tag>/`, as the decompiled C# doesn't show it under its own name:
+- To read a lambda's body, decompile its type to IL from the DLL archived for that version, `dlls/<tag>/`, as the decompiled C# doesn't show it under its own name. This takes the newest version's:
 
   ```bash
   ~/.dotnet/tools/ilspycmd --disable-updatecheck -il -t RimWorld.HealthCardUtility \
     -r ~/Library/Application\ Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS \
-    ~/Developer/rimworld-decompiled/dlls/1.7.5028-rev893/Assembly-CSharp.dll
+    ~/Developer/rimworld-decompiled/dlls/"$(git -C ~/Developer/rimworld-decompiled describe --tags --abbrev=0)"/Assembly-CSharp.dll
   ```
 
 - To see what a game update changed, list the versions with `git -C ~/Developer/rimworld-decompiled tag`, then diff two of them, such as `git -C ~/Developer/rimworld-decompiled diff <old tag> <new tag> -- names/` for renamed lambdas, or `-- src/Assembly-CSharp/Verse/HediffSet.cs` for one file.

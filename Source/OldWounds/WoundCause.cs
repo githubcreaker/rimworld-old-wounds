@@ -191,6 +191,9 @@ namespace OldWounds
         /// <summary>Who ate a body part, extracted a skull or bioferrite, blinded or scarified a pawn, if known and visible.</summary>
         public string Performer => performer ?? performerIs?.Now;
 
+        /// <summary>Whether <see cref="Performer"/> is a pawn's name; false for no performer.</summary>
+        public bool PerformerNamed => performerNamed && performer != null;
+
         /// <summary>The game tick the wound happened at, or -1 where that isn't known.</summary>
         public int Tick => tick;
 

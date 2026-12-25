@@ -324,8 +324,8 @@ namespace OWTest
         /// one with its hidden marker, one saved without the mod. The hand is lost an hour later, under the game's own
         /// condition, which can't be hidden. Neither the sentence nor the time of the hidden losses may show on that, also
         /// once its marker is gone, as after a save made without the mod: only the time since the hand went. With Anomaly
-        /// the same for a hand lost hidden, whose fingers show once the arm above it and the hand grow back. The def is the
-        /// test's own, and gone with the hand and the arm.
+        /// the same for a hand lost hidden, whose fingers show once the arm above it and the hand grow back, and for one that
+        /// grows back with no arm lost. The def is the test's own, and gone with the hand and the arm.
         /// </summary>
         private void HiddenLossCheck(Map map, Pawn attacker)
         {
@@ -376,6 +376,31 @@ namespace OWTest
                 && after.All(h => ShowsNoOnset(h, grower, armTick) && Cause(h)?.Evidence == Evidence.Hidden),
                 "the fingers lost with a hand whose condition was hidden say nothing of it once it is back", string.Join("\n", after.Select(h => Read(h, grower))));
             CheckWithoutRecords(after, grower, armTick, "with their records gone, those fingers say only how long ago the arm was lost");
+
+            // The hand alone, from before the mod. The game gave its fingers the hand's condition, not its own, so they may
+            // have been hidden as well. Shown since, they say nothing of when, and nor do the game's own conditions once the
+            // hand is lost again.
+            Pawn again = MakeColonist("Madder", map);
+            again.health.AddHediff(HediffDefOf.VoidTouched);
+            hand = PartNamed(again, "Arm").parts.First(p => p.def.defName == "Hand");
+            lostHand = LoseHidden(again, hand);
+            OldWounds.WoundCauses.Remove(MissingPart(again, hand));
+            int onset = Find.TickManager.TicksGame;
+            PassHour();
+            GrowUntilBack(again, hand);
+            StopRegenerating(again);
+            after = hand.parts.Select(p => MissingPart(again, p)).ToList();
+            after.ForEach(h => h.Severity = 0.6f);
+            Check(lostHand != null && MissingPart(again, hand) == null && after.All(h => h.def == shy && h.Visible && h.tickAdded == onset
+                && h.combatLogText.NullOrEmpty() && DatesIn(Tip(h, again)) == 0 && !Tip(h, again).Contains("On record for")),
+                "the fingers of a hand that was lost hidden and grew back say nothing of when", string.Join("\n", after.Select(h => Read(h, again))));
+            ShootOff(again, hand, attacker, rifle);
+            handTick = Find.TickManager.TicksGame;
+            PassHour();
+            after = hand.parts.Select(p => MissingPart(again, p)).ToList();
+            Check(after.All(h => ShowsNoOnset(h, again, handTick) && !Tip(h, again).Contains("On record for")),
+                "nor once that hand is lost again", string.Join("\n", after.Select(h => Read(h, again))));
+            CheckWithoutRecords(after, again, handTick, "with their records gone, those fingers say only how long ago the hand was lost again");
 
             // Hidden when it is added and when the game's sentence is written, and shown since.
             Hediff LoseHidden(Pawn pawn, BodyPartRecord part)

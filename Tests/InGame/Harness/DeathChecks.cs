@@ -77,6 +77,27 @@ namespace OWTest
             Check(OldWounds.Capture.Record(victim, missing, null, false).Context == WoundContext.None,
                 "a bite on a corpse outside feeding does not identify an eater");
 
+            // Performer reads as a name, a number or a kind. PerformerNamed tells other mods which of them is a name.
+            Name moss = eater.Name;
+            var eaters = new List<string>();
+            foreach (Name name in new[] { moss, new NameSingle("Warg 3", numerical: true), null })
+            {
+                eater.Name = name;
+                token = ActionContexts.Push(WoundContext.CorpseEaten, victim, source: eater);
+                try
+                {
+                    WoundCause eaten = OldWounds.Capture.Record(victim, missing, null, false);
+                    eaters.Add(eaten.Performer + " " + eaten.PerformerNamed);
+                }
+                finally
+                {
+                    ActionContexts.PopTo(token);
+                    eater.Name = moss;
+                }
+            }
+            Check(string.Join(", ", eaters) == "Moss True, Warg 3 False, warg False" && !new WoundCause { performerNamed = true }.PerformerNamed,
+                "only an eater with a name of its own counts as named, and no performer does not", string.Join(", ", eaters));
+
             if (ModsConfig.AnomalyActive)
             {
                 Pawn hidden = MakeAttacker("Shade", attacker.Faction);
@@ -315,7 +336,7 @@ namespace OWTest
                 var matches = wounds.Where(expected).ToList();
                 Check(victim?.Dead == true && matches.Count > 0 && matches.All(h =>
                     Cause(h) is WoundCause c && c.Evidence == Evidence.Contextual && c.Context == context
-                    && c.Attacker == null && c.Doctor == null && c.Performer == performer && c.damageDef == damage
+                    && c.Attacker == null && c.Doctor == null && c.Performer == performer && c.PerformerNamed == (performer != null) && c.damageDef == damage
                     && (performer != null || c.performerIs == null && c.sourceId == -1)
                     && c.Tick >= 0 && (reload || c.Tick == Find.TickManager.TicksGame) && c.Place == map.Parent.LabelCap
                     && c.hasLongitude && Tip(h, victim) is string tip && CountOf(tip, "Cause:") == 1 && tip.Split('\n').Contains("Cause: " + line)

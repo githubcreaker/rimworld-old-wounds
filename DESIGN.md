@@ -562,8 +562,9 @@ tests until the list is reviewed.
    At any depth, the first closing brace ends an escape that starts with
    `{{`. The next separator belongs to the surrounding text.
 
-   An attacker, a doctor, a porcupine and the patient are put in as nouns,
-   plain text that knows whether it is a name. `{NAME}` is the text alone,
+   An attacker, a doctor, a performer (who ate a part, extracted a skull or
+   bioferrite, blinded or scarified), a porcupine and the patient are put in
+   as nouns, plain text that knows whether it is a name. `{NAME}` is the text alone,
    and `{NAME_indefinite}` and `{NAME_definite}` add the language's article
    to a label ("a warg") and treat a name or a number as the game treats a
    name. So the text decides the article, and a language with none, or one
@@ -621,12 +622,15 @@ tests until the list is reviewed.
    as vanilla writes them elsewhere ("1.6 years", "3.2 days", no
    quadrums); under an hour it is "just now", where vanilla would write "0
    hours". "On record for" follows the time since. The line's first letter
-   is made a capital, whichever part comes first.
+   is made a capital, whichever part comes first. The exception is a
+   translation whose place text starts with the place itself: where that
+   part comes first, the name stays as it is.
 
    Two switches, both on as the mod ships, color text as vanilla does.
-   Names: a named attacker or doctor and the patient of a pre-existing
-   wound in vanilla's name color, and vanilla's battle log sentence with
-   the colors vanilla gave its names; an attacker or doctor without a name,
+   Names: a named attacker, doctor or performer, and the patient of a
+   pre-existing wound or of a part destroyed when they were downed, in
+   vanilla's name color, and vanilla's battle log sentence with the colors
+   vanilla gave its names; an attacker, doctor or performer without a name,
    "a warg" or "Paramedic 1", stays gray, which is why a cause records
    whether each is a name. A cause saved before it recorded the doctor's
    counts its doctor as named, as all were taken to be then. The time since: the period, or "just now", in vanilla's color
@@ -1001,7 +1005,7 @@ vanilla's fields at draw time:
 Configurations: **Core only, all five expansions, and each expansion
 alone** (seven in all). `python3 -I Tests/run.py game` runs the
 [Old Wounds harness](Tests/InGame/README.md) with the pinned shared runner.
-The guide lists what each scenario checks, one of them in a game in German. The
+The guide lists what each scenario checks, two of them in a game in German. The
 review's [32-configuration matrix](Old-Wounds-DLC-matrix.md) stays a reference if a bug points at a
 specific combination.
 
