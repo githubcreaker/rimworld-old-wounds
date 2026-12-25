@@ -77,10 +77,11 @@ namespace OWTest
             Check(OldWounds.Capture.Record(victim, missing, null, false).Context == WoundContext.None,
                 "a bite on a corpse outside feeding does not identify an eater");
 
-            // Performer reads as a name, a number or a kind. PerformerNamed tells other mods which of them is a name.
+            // Performer reads as a name, a number or a kind. PerformerNamed tells other mods which of them is a name, also
+            // where a name reads like a number. Another mod can relabel the kind.
             Name moss = eater.Name;
             var eaters = new List<string>();
-            foreach (Name name in new[] { moss, new NameSingle("Warg 3", numerical: true), null })
+            foreach (Name name in new[] { moss, new NameSingle("Warg 3", numerical: true), new NameSingle("Warg 3"), null })
             {
                 eater.Name = name;
                 token = ActionContexts.Push(WoundContext.CorpseEaten, victim, source: eater);
@@ -95,7 +96,8 @@ namespace OWTest
                     eater.Name = moss;
                 }
             }
-            Check(string.Join(", ", eaters) == "Moss True, Warg 3 False, warg False" && !new WoundCause { performerNamed = true }.PerformerNamed,
+            Check(eaters.SequenceEqual(new[] { "Moss True", "Warg 3 False", "Warg 3 True", eater.KindLabel + " False" })
+                && !new WoundCause { performerNamed = true }.PerformerNamed,
                 "only an eater with a name of its own counts as named, and no performer does not", string.Join(", ", eaters));
 
             if (ModsConfig.AnomalyActive)

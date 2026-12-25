@@ -56,7 +56,7 @@ A `WoundCause` is read only. Its `Evidence` says how the cause is known, and whi
 | `Evidence` | Meaning | Values |
 | --- | --- | --- |
 | `Observed` | From the damage: who dealt it, and with what. Damage that names no one, which a mod deals the pawn while the game applies a hit to them that names its attacker, as extra damage from a damage worker, is that hit's. | `Tick`, `Place`, `Attacker`, `AttackerNamed`, `Unseen`, `WeaponDef` |
-| `Contextual` | An action matched the wound. | `Tick`, `Place` and `Context`. Operations add `Operation`, `Doctor`, `DoctorNamed` and `Failed`. Rituals can add `Performer` or `ContextDef`. A fishing accident and a falling object can add `ContextDef`. Bioferrite extraction, skull extraction and feeding on a corpse can add `Performer`. A brain destroyed during downing can have the same attacker fields as `Observed`. Defensive quills have the porcupine's race in `WeaponDef`, or `Unseen` where the player couldn't see it. |
+| `Contextual` | An action matched the wound. | `Tick`, `Place` and `Context`. Operations add `Operation`, `Doctor`, `DoctorNamed` and `Failed`. Blinding and scarification can add `Performer` and `PerformerNamed`, and a psychic ritual `ContextDef`. A fishing accident and a falling object can add `ContextDef`. Bioferrite extraction, skull extraction and feeding on a corpse can add `Performer` and `PerformerNamed`. A brain destroyed during downing can have the same attacker fields as `Observed`. Defensive quills have the porcupine's race in `WeaponDef`, or `Unseen` where the player couldn't see it. |
 | `PreExisting` | Present when the pawn was generated, restored from a preset or found wounded. | `Context` can be `FoundWounded` or `Quest`. The time and place are unknown. |
 | `Inferred` | A visible condition could have destroyed the part. Keep the uncertainty when displaying it. | `Tick`, `Place`, `Context` set to `Disease`, `ContextDef` |
 | `Unrecorded` | Added with nothing that says why. Also a lost part whose condition the game has replaced, where the old one had no record and may have been hidden. | `Tick`, `Place`; neither for the lost part |
@@ -117,9 +117,13 @@ namespace MyMod
                     return cause.Unseen ? "an unseen attacker" : cause.Attacker;
                 case Evidence.Contextual when cause.Context == WoundContext.Operation:
                     return cause.Doctor;
+                case Evidence.Contextual:
+                    // Who ate the part, extracted a skull or bioferrite, or blinded or scarified the pawn. Null for the other
+                    // actions, as exposure to cold.
+                    return cause.Performer;
                 default:
-                    // No one to name: another action, as exposure to cold, a probable disease, a wound the pawn arrived
-                    // with, one from before Old Wounds, or one not recorded. Or a hidden one, to say nothing about.
+                    // No one to name: a probable disease, a wound the pawn arrived with, one from before Old Wounds, or one
+                    // not recorded. Or a hidden one, to say nothing about.
                     return null;
             }
         }

@@ -343,7 +343,7 @@ namespace OWTest
             Pawn patient = MakeColonist("Vetch", map);
             BodyPartRecord hand = PartNamed(patient, "Arm").parts.First(p => p.def.defName == "Hand");
             var losses = hand.parts.Take(2).Select(p => LoseHidden(patient, p)).ToList();
-            OldWounds.WoundCauses.Remove(losses[1]);
+            Forget(losses[1]);
             PassHour();
             ShootOff(patient, hand, attacker, rifle);
             int handTick = Find.TickManager.TicksGame;
@@ -371,11 +371,13 @@ namespace OWTest
             GrowUntilBack(grower, arm);
             GrowUntilBack(grower, hand);
             StopRegenerating(grower);
-            after = hand.parts.Select(p => MissingPart(grower, p)).ToList();
-            Check(lostHand != null && lostHand.Visible && MissingPart(grower, hand) == null
-                && after.All(h => ShowsNoOnset(h, grower, armTick) && Cause(h)?.Evidence == Evidence.Hidden),
-                "the fingers lost with a hand whose condition was hidden say nothing of it once it is back", string.Join("\n", after.Select(h => Read(h, grower))));
-            CheckWithoutRecords(after, grower, armTick, "with their records gone, those fingers say only how long ago the arm was lost");
+            if (FingersStillMissing(grower))
+            {
+                Check(lostHand != null && lostHand.Visible && MissingPart(grower, hand) == null
+                    && after.All(h => ShowsNoOnset(h, grower, armTick) && Cause(h)?.Evidence == Evidence.Hidden),
+                    "the fingers lost with a hand whose condition was hidden say nothing of it once it is back", string.Join("\n", after.Select(h => Read(h, grower))));
+                CheckWithoutRecords(after, grower, armTick, "with their records gone, those fingers say only how long ago the arm was lost");
+            }
 
             // The hand alone, from before the mod. The game gave its fingers the hand's condition, not its own, so they may
             // have been hidden as well. Shown since, they say nothing of when, and nor do the game's own conditions once the
@@ -384,17 +386,25 @@ namespace OWTest
             again.health.AddHediff(HediffDefOf.VoidTouched);
             hand = PartNamed(again, "Arm").parts.First(p => p.def.defName == "Hand");
             lostHand = LoseHidden(again, hand);
-            OldWounds.WoundCauses.Remove(MissingPart(again, hand));
+            Forget(MissingPart(again, hand));
             int onset = Find.TickManager.TicksGame;
             PassHour();
             GrowUntilBack(again, hand);
             StopRegenerating(again);
-            after = hand.parts.Select(p => MissingPart(again, p)).ToList();
-            after.ForEach(h => h.Severity = 0.6f);
-            Check(lostHand != null && MissingPart(again, hand) == null && after.All(h => h.def == shy && h.Visible && h.tickAdded == onset
-                && h.combatLogText.NullOrEmpty() && DatesIn(Tip(h, again)) == 0 && !Tip(h, again).Contains("On record for")),
-                "the fingers of a hand that was lost hidden and grew back say nothing of when", string.Join("\n", after.Select(h => Read(h, again))));
+            bool stillMissing = FingersStillMissing(again);
+            if (stillMissing)
+            {
+                after.ForEach(h => h.Severity = 0.6f);
+                Check(lostHand != null && MissingPart(again, hand) == null && after.All(h => h.def == shy && h.Visible && h.tickAdded == onset
+                    && h.combatLogText.NullOrEmpty() && DatesIn(Tip(h, again)) == 0 && !Tip(h, again).Contains("On record for")),
+                    "the fingers of a hand that was lost hidden and grew back say nothing of when", string.Join("\n", after.Select(h => Read(h, again))));
+            }
+            // Also takes the test's own condition off every finger, before the save.
             ShootOff(again, hand, attacker, rifle);
+            if (!stillMissing)
+            {
+                return;
+            }
             handTick = Find.TickManager.TicksGame;
             PassHour();
             after = hand.parts.Select(p => MissingPart(again, p)).ToList();
@@ -414,6 +424,22 @@ namespace OWTest
 
             void PassHour() => Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
 
+            void Forget(Hediff h)
+            {
+                if (h != null)
+                {
+                    OldWounds.WoundCauses.Remove(h);
+                }
+            }
+
+            // Another mod can give the fingers back with the hand, which leaves nothing to read.
+            bool FingersStillMissing(Pawn pawn)
+            {
+                after = hand.parts.Select(p => MissingPart(pawn, p)).ToList();
+                return Check(after.All(h => h != null), "once " + pawn.LabelShort + "'s hand is back, its fingers are still missing",
+                    string.Join(", ", hand.parts.Where(p => MissingPart(pawn, p) == null).Select(p => p.Label)) + " came back too");
+            }
+
             string Read(Hediff h, Pawn pawn) => Describe(h) + " added=" + h?.tickAdded + "\n" + (h == null ? "" : Tip(h, pawn));
 
             bool ShowsNoOnset(Hediff h, Pawn pawn, int added) => h != null && h.def == HediffDefOf.MissingBodyPart && h.Visible && h.combatLogText.NullOrEmpty()
@@ -424,7 +450,7 @@ namespace OWTest
             {
                 string expected = "Cause: not recorded\n" + Strip(OldWounds.TimeLine.OnRecord(OldWounds.TimeLine.Settings, Find.TickManager.TicksGame - added));
                 var records = lost.Select(h => h == null ? null : Cause(h)).ToList();
-                lost.ForEach(h => OldWounds.WoundCauses.Remove(h));
+                lost.ForEach(Forget);
                 Check(expected.Contains("On record for") && lost.All(h => ShowsNoOnset(h, pawn, added) && Tip(h, pawn).TrimEnd().EndsWith(expected)), what,
                     string.Join("\n", lost.Select(h => Read(h, pawn))));
                 for (int i = 0; i < lost.Count; i++)
