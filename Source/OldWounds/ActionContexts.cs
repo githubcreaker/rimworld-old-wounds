@@ -169,10 +169,11 @@ namespace OldWounds
 
         /// <summary>
         /// Whether a wound's damage is what its hit was dealt with. Armor that takes only part of sharp damage makes it blunt
-        /// before the wound is added.
+        /// before the wound is added, but never damage that ignores armor.
         /// </summary>
-        private static bool AsDealt(DamageDef dealt, DamageDef damage) => damage == dealt
-            || damage == DamageDefOf.Blunt && dealt?.armorCategory != null && dealt.armorCategory == DamageArmorCategoryDefOf.Sharp;
+        private static bool AsDealt(DamageDef dealt, DamageInfo wound) => wound.Def == dealt
+            || wound.Def == DamageDefOf.Blunt && !wound.IgnoreArmor && !wound.InstantPermanentInjury
+                && dealt?.armorCategory != null && dealt.armorCategory == DamageArmorCategoryDefOf.Sharp;
 
         private static bool RoofHit(DamageInfo hit) =>
             hit.Def == DamageDefOf.Crush && hit.Category == DamageInfo.SourceCategory.Collapse;
@@ -321,13 +322,13 @@ namespace OldWounds
                     return IsAnonymous(dinfo) && RoofHit(dinfo.Value);
                 case WoundContext.UnnaturalDarkness:
                 case WoundContext.Fishing:
-                    return IsAnonymous(dinfo) && AsDealt(frame.damage.Def, dinfo.Value.Def);
+                    return IsAnonymous(dinfo) && AsDealt(frame.damage.Def, dinfo.Value);
                 case WoundContext.Lightning:
                 case WoundContext.ShortCircuit:
                 case WoundContext.BatteryExplosion:
                 case WoundContext.SkyfallerImpact:
                 case WoundContext.DeathExplosion:
-                    return IsAnonymous(dinfo) && frame.source is Explosion explosion && AsDealt(explosion.damType, dinfo.Value.Def);
+                    return IsAnonymous(dinfo) && frame.source is Explosion explosion && AsDealt(explosion.damType, dinfo.Value);
                 case WoundContext.CorpseEaten:
                     return DirectLoss(hediff, dinfo, HediffDefOf.Bite);
                 case WoundContext.HarbingerTree:

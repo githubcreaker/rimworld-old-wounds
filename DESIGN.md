@@ -296,12 +296,21 @@ bionic hand, which can be shot off, and the tab lists the missing hand.
 A hand lost before the arm is another matter: `Hediff_MissingPart.PostAdd`
 removes its condition too and adds a new one. If the arm later grows back
 (Anomaly), the tab lists the hand again, and it must not name whoever took the
-arm. So a prefix on `AddDirect` copies the records of the parts missing under
-the one being lost, and the postfix puts them on the new conditions. A part the
-tab listed with no record, as one lost before the mod was added, gets one that
-is unrecorded and has no date. Anomaly's duplication leaves out a condition on
-a part the copy no longer has, so a copied `MissingPart` carries the records of
-the parts under it as well.
+arm. So a prefix on `AddDirect` notes the record of each part missing under the
+one being lost, the game's sentence and when the game added the condition
+(`tickAdded`, which the game itself only saves), and the postfix puts them on
+the new condition. The sentence is only its text, so the battle log's entry isn't
+kept alive, and it stays behind where the old condition is or may have been
+hidden (4.6). A part the tab listed with no record, as one lost before the mod
+was added, gets a `BeforeMod` one, so it still shows its sentence and how long it
+has been on record. A part lost with one that comes back takes the sentence and
+time along with the record.
+
+Anomaly's duplication leaves out a condition on a part the copy no longer has,
+so a copied `MissingPart` carries the records of the parts under it as well, but
+no sentences, as `Hediff.CopyFrom` leaves those out. If another mod copies one
+onto a pawn with losses of its own under that part, the pawn's own count and the
+copied ones fill in only for parts it still had.
 
 Vanilla's battle sentence arrives later, but `AssociateWithLog` writes it to
 the surviving `MissingPart` itself, so the display reads it there. For a
@@ -405,7 +414,7 @@ over the surgical inspection that made it emerge.
 |---|---|---|
 | Damage with an instigator | `DamageInfo` | observed |
 | Roof collapse | During `RoofCollapserImmediate.DropRoofInCellPhaseOne`, check the pawn's map and cell when the hit starts. Require anonymous crush damage in the collapse category. | contextual |
-| Environmental blast | Match a strike, short circuit, battery detonation, incoming object's impact or the scenario part that makes characters explode on death at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Armor that takes half of sharp damage makes it blunt before the wound is added (`ArmorUtility.ApplyArmor`), so the hit is matched as it is dealt and a blunt wound from sharp damage still counts, here, in unnatural darkness and for a fishing bite. The record keeps the damage the wound has. Later fires receive no such attribution. | contextual |
+| Environmental blast | Match a strike, short circuit, battery detonation, incoming object's impact or the scenario part that makes characters explode on death at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Armor that takes half of sharp damage makes it blunt before the wound is added (`ArmorUtility.ApplyArmor`), so the hit is matched as it is dealt and a blunt wound from sharp damage still counts, here, in unnatural darkness and for a fishing bite, unless the damage ignores armor. The record keeps the damage the wound has. Later fires receive no such attribution. | contextual |
 | Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker. It takes such damage for the hit's own doing: damage that another mod deals the same pawn for another reason while the hit is applied, naming no one, would take the hit's attacker too. None of the tested mods does | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn or map | `PawnGenerator.IsBeingGenerated(pawn)` or a game state other than `ProgramState.Playing`. This covers `AgeInjuryUtility`'s peg leg, ancient pod occupants and simulated killings during map initialization. A mod that runs the same helpers after play resumes can give those wounds an apparent current date and attacker. | pre-existing, date unknown |
@@ -1296,3 +1305,6 @@ reproduced these in the game. Each was checked against the build since.
 | A hand shot off before its arm named whoever took the arm once Anomaly's regeneration brought the arm back: losing the arm replaced the hand's condition, and its record with it (a later review) | **Fixed** (4.4): the parts already missing keep their records on their new conditions, and on a duplicate's. Tested with a finger, a hand and an arm lost to three attackers at three times, and a finger lost before the mod, saved before the arm grows back. |
 | A blast, an attack in unnatural darkness or a fishing bite that armor turned blunt read "not recorded (blunt)" (the same review) | **Fixed** (4.4): the hit is matched as it is dealt. Tested with the game's own rule for armor, made to take half of the hit, and every wound from the blast is checked. |
 | An anonymous cut aimed at a part, dealt inside an attack in unnatural darkness, took the darkness's cause (the same review) | **Fixed** (4.4): another hit inside an action's own takes nothing from it. Tested with four hits dealt inside an attack and inside a blast. |
+| A hand lost before its arm kept its record but lost the game's battle sentence, all that a hand lost before the mod was added had (a later review) | **Fixed** (4.4): the sentence and the time the game added the condition go on the new one, unless the old one may have been hidden. Tested with parts lost before and after the mod was added, on a duplicate, with a condition that can be hidden and after a reload. |
+| A lost arm that another mod copied onto a pawn dropped the record of the hand that pawn had already lost (the same review) | **Fixed** (4.4): the pawn's own losses come first. Tested on a pawn who had lost the hand and on one still whole. |
+| A bruise that another mod added directly inside an attack in unnatural darkness, from damage that ignores armor, passed for the attack turned blunt by armor (the same review) | **Fixed** (4.4) for damage that ignores armor. One that doesn't looks the same as the attack's own, which the [checklist](INJURY-SOURCES.md) lists as a limit. |

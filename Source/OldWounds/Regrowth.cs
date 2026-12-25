@@ -27,16 +27,18 @@ namespace OldWounds
             tick = Find.TickManager.TicksGame;
             // The hand and fingers go with an arm. They have no record while the health tab lists only the arm. Once it
             // is back the tab lists the hand, which the same event took. A hand lost before the arm kept its own record
-            // (LostParts).
-            if (!WoundCauses.TryGet(lost, out WoundCause cause))
-            {
-                return;
-            }
+            // (LostParts). An arm from before the mod has only the game's sentence and time to give.
+            bool known = WoundCauses.TryGet(lost, out WoundCause cause);
+            string sentence = LostParts.Sentence(lost);
             foreach (Hediff hediff in pawn.health.hediffSet.hediffs)
             {
                 if (hediff is Hediff_MissingPart under && under.Part?.parent == lost.Part && !WoundCauses.TryGet(under, out _))
                 {
-                    WoundCauses.Set(under, cause.Copy());
+                    if (known)
+                    {
+                        WoundCauses.Set(under, cause.Copy());
+                    }
+                    LostParts.SetSentence(under, sentence, lost.tickAdded);
                 }
             }
         }

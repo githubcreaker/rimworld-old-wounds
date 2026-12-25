@@ -34,7 +34,7 @@ namespace OldWounds
         {
             internal WoundCause cause;
             /// <summary>For a lost part, the records of the parts missing under it: the game makes new conditions for them.</summary>
-            internal List<(BodyPartRecord part, WoundCause cause)> under;
+            internal List<LostParts.EarlierLoss> under;
         }
 
         /// <summary>
@@ -81,14 +81,14 @@ namespace OldWounds
             copies.AddOrUpdate(copy, new CopiedCause
             {
                 cause = causes.TryGetValue(source, out WoundCause cause) ? cause.Copy() : null,
-                under = source is Hediff_MissingPart ? LostParts.Under(source.pawn?.health?.hediffSet, source.Part) : null,
+                under = source is Hediff_MissingPart ? LostParts.Under(source.pawn?.health?.hediffSet, source.Part, forCopy: true) : null,
             });
 
         /// <summary>
         /// Whether this wound is a copy, the cause it is to have, null for none, and the records of the parts missing under
         /// it, once: the entry is removed.
         /// </summary>
-        internal static bool TakeCopy(Hediff hediff, out WoundCause cause, out List<(BodyPartRecord part, WoundCause cause)> under)
+        internal static bool TakeCopy(Hediff hediff, out WoundCause cause, out List<LostParts.EarlierLoss> under)
         {
             if (!copies.TryGetValue(hediff, out CopiedCause copied))
             {

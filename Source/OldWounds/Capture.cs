@@ -113,10 +113,10 @@ namespace OldWounds
 
         /// <summary>
         /// After <see cref="HediffSet.AddDirect"/>: records the cause of the hediff it added. <paramref name="earlier"/> are
-        /// the records of the parts that were missing under a part being lost (<see cref="LostParts"/>).
+        /// what was known of the parts already missing under a part being lost (<see cref="LostParts"/>).
         /// </summary>
         internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo, HediffDef disease = null,
-            List<(BodyPartRecord part, WoundCause cause)> earlier = null)
+            List<LostParts.EarlierLoss> earlier = null)
         {
             if (hediff == null || !Eligible(hediff))
             {
@@ -251,7 +251,7 @@ namespace OldWounds
             {
                 return;
             }
-            LostParts.Restore(set, isCopy ? copiedUnder : earlier);
+            LostParts.Restore(set, earlier, copiedUnder);
             // Missing parts the health tab never shows get nothing of their own. The game adds them with no damage: the
             // hand and fingers under a missing arm, and the parts under an added part, such as the arm under a bionic arm,
             // which goes on the shoulder. The tab's own list of the missing parts it shows decides, as a mod can change

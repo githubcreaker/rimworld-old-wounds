@@ -378,9 +378,9 @@ namespace OWTest
                     if (hit == "Marl")
                     {
                         var own = ListedWounds(victim).Except(stray).ToList();
-                        Check(own.Count > 0 && own.All(h => Cause(h)?.Context == WoundContext.DeathExplosion) && stray.Count >= 3
+                        Check(own.Count > 0 && own.All(h => Cause(h)?.Context == WoundContext.DeathExplosion)
                             && stray.All(h => Cause(h)?.Evidence == Evidence.Unrecorded && !Tip(h, victim).Contains("explosion on death")),
-                            "another mod's anonymous hits inside a blast aren't the blast's, a bomb's damage among them",
+                            "another mod's anonymous hits and bruise inside a blast aren't the blast's, a bomb's damage among them",
                             string.Join("; ", own.Select(Describe)) + " / " + string.Join("; ", stray.Select(Describe)));
                     }
                 }

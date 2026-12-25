@@ -471,7 +471,7 @@ namespace OWTest
                 "the missing arm records when, where and at what age", Describe(missingArm));
             Check(bob.health.hediffSet.hediffs.Count(h => h is Hediff_MissingPart && h.Part != arm && IsUnder(h.Part, arm)) > 0
                 && bob.health.hediffSet.hediffs.Where(h => h is Hediff_MissingPart && h.Part != arm && IsUnder(h.Part, arm)).All(h => Cause(h) == null),
-                "the missing hand and fingers under the arm, which the health tab doesn't show, record nothing");
+                "the hand and fingers lost with the arm, which the health tab doesn't show, record nothing");
             string expectedDate = GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(map.Tile));
             string tip = Tip(missingArm, bob);
             Check(tip.Contains("Cause: Vex (") && tip.Contains(enemy.Name) && tip.Contains("with " + rifle.label + " (good)"),
@@ -639,8 +639,8 @@ namespace OWTest
             Operate(ann, mara, install, annShoulder, failure);
             List<Hediff> fromFailure = ann.health.hediffSet.hediffs.Where(h => !before.Contains(h) && (h is Hediff_Injury || h is Hediff_MissingPart)).ToList();
             Check(fromFailure.Count > 0 && !ann.health.hediffSet.hediffs.Any(h => h is Hediff_AddedPart), "Mara's failed operation wounds Ann and installs nothing");
-            // Where it takes off a part, the parts under it, which the health tab doesn't show, record nothing, or the same
-            // failure if it took them off first.
+            // The parts lost with a part it takes off, which the health tab doesn't show, record nothing. One it took off
+            // first records the same failure.
             List<Hediff> underLost = fromFailure.Where(h => h is Hediff_MissingPart && h.Part.parent != null
                 && ann.health.hediffSet.PartIsMissing(h.Part.parent)).ToList();
             bool Failure(Hediff h) => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == "Mara";
@@ -932,7 +932,7 @@ namespace OWTest
         /// With Medical System Expansion 2 loaded: Mara installs a bionic arm on Ike, which comes with its hand. Zed's cut
         /// on the bionic hand is Zed's. Vex's shot that takes a bionic finger off, the hand staying, is Vex's, with the
         /// rifle, and the bionic finger Mara installs in its place has no cause. Vex's shot that takes the bionic hand off
-        /// is Vex's too, and the fingers under it, which the health tab doesn't list, have none. The cut went with the
+        /// is Vex's too, and the fingers lost with it, which the health tab doesn't list, have none. The cut went with the
         /// hand; load finds the missing hand's cause again, as it does every test wound's.
         /// </summary>
         private void MedicalSystemChecks(Map map, Pawn mara, Pawn zed, Pawn vex, ThingDef rifle, RecipeDef install)
@@ -989,7 +989,7 @@ namespace OWTest
                 + " one cause line, and the cut went with the hand", Parts(ike, arm.parent) + "\n" + tip);
             List<Hediff> underHand = ike.health.hediffSet.hediffs.Where(h => h is Hediff_MissingPart && h.Part != hand && IsUnder(h.Part, hand)).ToList();
             Check(underHand.Count == hand.parts.Count && underHand.All(h => Cause(h) == null),
-                "the missing fingers under it, which the health tab doesn't list, record nothing, the replaced one included", Parts(ike, hand));
+                "the fingers lost with it, which the health tab doesn't list, record nothing, the replaced one included", Parts(ike, hand));
         }
 
         // Character Editor, whose presets hold a pawn's wounds as text, with none of Old Wounds' records. It loads one to
@@ -1848,7 +1848,7 @@ namespace OWTest
                 return pawn;
             }
             BodyPartRecord Labelled(Pawn pawn, string label) => pawn.RaceProps.body.AllParts.Single(p => p.Label == label);
-            // The parts under a lost one, which the health tab doesn't list: each missing, with no cause.
+            // The parts lost with another, which the health tab doesn't list: each missing, with no cause.
             bool NothingUnder(Pawn pawn, BodyPartRecord lost)
             {
                 List<Hediff> under = pawn.health.hediffSet.hediffs.Where(h => h is Hediff_MissingPart && h.Part != lost && IsUnder(h.Part, lost)).ToList();
@@ -1866,7 +1866,7 @@ namespace OWTest
             tip = lostTail != null ? Tip(lostTail, xil) : "";
             Check(lostTail != null && Cause(lostTail)?.Attacker == "Vex" && Cause(lostTail).WeaponDef == rifle.defName && CountOf(tip, "Cause:") == 1
                 && NothingUnder(xil, tail) && !xil.health.hediffSet.hediffs.Contains(cut),
-                "Vex's shot takes the tail off: its loss records Vex and the rifle, the tail tip under it records nothing, and Zed's cut goes with it",
+                "Vex's shot takes the tail off: its loss records Vex and the rifle, the tail tip lost with it records nothing, and Zed's cut goes with it",
                 Parts(xil, tail) + "\n" + tip);
             Sample("a tarrik's lost tail", tip);
 
@@ -2019,7 +2019,7 @@ namespace OWTest
 
         /// <summary>
         /// Alpha Animals: many animals, with bodies of their own, and attacks of their own. One of each body takes a cut from
-        /// Zed and a shot from Vex: the wounds are theirs, and the parts under a lost part record nothing. The weakest of its
+        /// Zed and a shot from Vex: the wounds are theirs, and the parts lost with another record nothing. The weakest of its
         /// animals that fight in melee attacks Kip as a wild animal, one of the colony's own and a bonded pet, a Kip unhurt
         /// each time, each naming it as the game does. And
         /// each of its kinds of damage, dealt by one of its animals, names the animal on every wound it leaves on Kip; those
@@ -2076,7 +2076,7 @@ namespace OWTest
                     }
                 }
                 Check(wrong.Count == 0, "each of the " + bodies.Count + " bodies of Alpha Animals' animals takes Zed's cut and Vex's shot as theirs,"
-                    + " and the parts under a part shot off record nothing", string.Join(" / ", wrong));
+                    + " and the parts lost with one shot off record nothing", string.Join(" / ", wrong));
                 Log.Message(P + "NOTE Alpha Animals' bodies: " + string.Join(" / ", bodies));
 
                 // Attacks, as a wild animal, one of the colony's and a bonded pet, each on a Kip of its own, unhurt. The attacker
@@ -2267,8 +2267,8 @@ namespace OWTest
                     target.TakeDamage(Propagating(damage, 2f, beast, target.RaceProps.body.corePart));
                 }
                 List<Hediff> left = target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
-                // The parts under a part the second hit takes off, which the health tab doesn't list, record nothing, or an
-                // earlier hit of these that took them off first.
+                // The parts lost with one the second hit takes off, which the health tab doesn't list, record nothing. One that
+                // an earlier hit of these took off first keeps that hit.
                 List<Hediff> under = UnderLostParts(target, left);
                 left = left.Except(under).ToList();
                 if (left.FirstOrDefault(FromSecond) is Hediff second)
@@ -2276,7 +2276,7 @@ namespace OWTest
                     Sample("the second hit of Alpha Animals' " + damage.label + " on a " + target.KindLabel, Tip(second, target));
                 }
                 Check(left.Any(FromSecond) && left.All(Named) && under.All(h => Cause(h) == null || Named(h)), "Alpha Animals' " + damage.label + " on a "
-                    + target.KindLabel + ", and the second hit it deals inside the first, which names no one, each name the animal; the parts under a part it takes off record nothing",
+                    + target.KindLabel + ", and the second hit it deals inside the first, which names no one, each name the animal; the parts lost with one it takes off record nothing",
                     string.Join("; ", left.Concat(under).Select(Describe)));
             }
             finally
@@ -2537,9 +2537,9 @@ namespace OWTest
                 Check(its.Count > 0 && its.All(h => ByWeapon(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Wes"
                     && c.quality == (int)QualityCategory.Good),
                     "its wounds on " + name + " record Wes and the good " + weapon.label, all);
-                // Each wound, and the latest injury merged into it, is the shot's, or a flamethrower's fire's burn. A part
-                // lost with all under it: the parts under it, which the health tab doesn't show, record nothing, or an earlier
-                // one of its hits that took them off first.
+                // Each wound, and the latest injury merged into it, is the shot's, or a flamethrower's fire's burn. The
+                // parts lost with another, which the health tab doesn't show, record nothing. One that an earlier hit took off
+                // first keeps that hit.
                 bool Shots(Hediff h, WoundCause c) => c != null && c.Evidence == Evidence.Observed
                     && (c.WeaponDef == weapon.defName ? c.Attacker == "Wes"
                         : fire && c.WeaponDef == null && h.def == DamageDefOf.Burn.hediff && (c.Attacker == "Wes" || c.Attacker == aFire));
@@ -3590,8 +3590,8 @@ namespace OWTest
             List<Hediff> before = gus.health.hediffSet.hediffs.ToList();
             Operate(gus, doctor, inspection, null, null);
             List<Hediff> added = gus.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
-            // The parts under a part taken off, as the tongue under a jaw the incision takes off, record nothing unless they
-            // were taken off first.
+            // The parts lost with another, as the tongue with a jaw the incision takes off, record nothing. One taken off
+            // first keeps its record.
             bool First(Hediff h) => Cause(h) is WoundCause c && (c.Context == WoundContext.Emergence || c.damageDef == DamageDefOf.SurgicalCut.defName);
             List<Hediff> under = UnderLostParts(gus, added);
             added = added.Except(under).ToList();
@@ -3602,7 +3602,7 @@ namespace OWTest
                     && c.Context == WoundContext.Emergence && c.Operation == inspection.label && c.Doctor == null && c.Attacker == null)
                     && under.All(h => Cause(h) == null || First(h)),
                 "the metalhorror emerges during Gus's surgical inspection, and its wounds are the emergence's, not " + doctorName
-                + "'s; the parts under a part taken off record nothing", string.Join("; ", added.Concat(under).Select(Describe)));
+                + "'s; the parts lost with one taken off record nothing", string.Join("; ", added.Concat(under).Select(Describe)));
             string tip = emerged.Count > 0 ? Tip(emerged[0], gus) : "";
             Check(tip.Contains("Cause: a metalhorror emerged during " + inspection.label) && !tip.Contains(doctorName) && HasTimeSince(tip),
                 "their tooltip says a metalhorror emerged during the inspection, dated, and doesn't name " + doctorName, tip);
@@ -3629,7 +3629,7 @@ namespace OWTest
             tip = emerged.Count > 0 ? Tip(emerged[0], hal) : "";
             Check(emerged.Count > 0 && emerged.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Emergence && c.Operation == null)
                 && under.All(h => Cause(h) == null || First(h)) && tip.Contains("Cause: a metalhorror emerged") && !tip.Contains("emerged during"),
-                "outside an operation, Hal's wounds say only that a metalhorror emerged; the parts under a part taken off record nothing", tip);
+                "outside an operation, Hal's wounds say only that a metalhorror emerged; the parts lost with one taken off record nothing", tip);
             Sample("a wound from a metalhorror's emergence", tip);
             hal.health.RemoveHediff(implant);
             Check(ActionContexts.Depth == 0, "no action frame is left open after the emergences");
@@ -8286,27 +8286,43 @@ namespace OWTest
 
         /// <summary>
         /// Runs an action in which the game hits the victim, and deals them more inside that hit, before it wounds them, as
-        /// another mod's patch could: an anonymous cut and bite to the torso and a cut and a bomb's damage to any part.
-        /// Returns the wounds of these.
+        /// another mod's patch could: an anonymous cut and bite to the torso and a cut and a bomb's damage to any part. It
+        /// also adds a bruise with no hit, from damage that ignores armor, which armor can't have made blunt. Checks that
+        /// each of them wounds, and returns the wounds.
         /// </summary>
-        private static List<Hediff> WithStrayHits(Pawn victim, Action action)
+        private List<Hediff> WithStrayHits(Pawn victim, Action action)
         {
             var stray = new List<Hediff>();
+            var wounded = new List<string>();
             var harmony = new Harmony("owtest.strayhits");
             var apply = AccessTools.Method(typeof(DamageWorker_AddInjury), nameof(DamageWorker_AddInjury.Apply));
             struckPawn = victim;
             insideHit = () =>
             {
                 var before = victim.health.hediffSet.hediffs.ToList();
-                foreach (DamageDef aimed in new[] { DamageDefOf.Cut, DamageDefOf.Bite })
+                BodyPartRecord torso = victim.RaceProps.body.corePart;
+                foreach (var (damage, part) in new[] { (DamageDefOf.Cut, torso), (DamageDefOf.Bite, torso), (DamageDefOf.Cut, null), (DamageDefOf.Bomb, null) })
                 {
-                    victim.TakeDamage(Plain(aimed, 2f, null, victim.RaceProps.body.corePart));
+                    var own = victim.health.hediffSet.hediffs.ToList();
+                    victim.TakeDamage(Plain(damage, 2f, null, part));
+                    if (ListedWounds(victim).Except(own).Any(h => Cause(h)?.damageDef == damage.defName))
+                    {
+                        wounded.Add(damage.defName);
+                    }
                 }
-                foreach (DamageDef loose in new[] { DamageDefOf.Cut, DamageDefOf.Bomb })
-                {
-                    victim.TakeDamage(Plain(loose, 2f, null, null));
-                }
+                Hediff bruise = HediffMaker.MakeHediff(HediffDef.Named("Bruise"), victim, torso);
+                bruise.Severity = 2f;
+                victim.health.AddHediff(bruise, torso, Plain(DamageDefOf.Blunt, 2f, null, torso));
                 stray.AddRange(ListedWounds(victim).Except(before));
+                if (stray.Contains(bruise))
+                {
+                    wounded.Add("Bruise");
+                }
+                // The game merges nothing into a tended wound, so the hit these are inside gets wounds of its own.
+                foreach (Hediff wound in stray)
+                {
+                    wound.Tended(1f, 1f);
+                }
             };
             try
             {
@@ -8319,6 +8335,8 @@ namespace OWTest
                 struckPawn = null;
                 insideHit = null;
             }
+            Check(string.Join(" ", wounded) == "Cut Bite Cut Bomb Bruise", "each stray hit inside the one on " + victim.LabelShort + " wounds them, and so does the bruise",
+                string.Join(" ", wounded) + " / " + string.Join("; ", stray.Select(Describe)));
             return stray;
         }
 
@@ -8483,8 +8501,9 @@ namespace OWTest
         private static int CountOf(string text, string part) => text == null ? 0 : Regex.Matches(text, Regex.Escape(part)).Count;
 
         /// <summary>
-        /// The missing parts among these that the health tab doesn't list, as the tongue under a jaw taken off. They record
-        /// nothing, as Old Wounds records a cause only for the part the tab lists.
+        /// The missing parts among these that the health tab doesn't list, as the tongue under a jaw taken off. Those lost
+        /// with the part above record nothing, as Old Wounds records a cause only for the part the tab lists. Those lost
+        /// before it keep their own.
         /// </summary>
         private static List<Hediff> UnderLostParts(Pawn pawn, IEnumerable<Hediff> hediffs)
         {

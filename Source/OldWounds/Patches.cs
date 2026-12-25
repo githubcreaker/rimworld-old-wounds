@@ -52,7 +52,7 @@ namespace OldWounds
         private static class HediffSet_AddDirect
         {
             private static void Prefix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo,
-                out (HediffDef disease, List<(BodyPartRecord part, WoundCause cause)> earlier) __state)
+                out (HediffDef disease, List<LostParts.EarlierLoss> earlier) __state)
             {
                 __state = default;
                 try
@@ -74,7 +74,7 @@ namespace OldWounds
             }
 
             private static void Postfix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo,
-                (HediffDef disease, List<(BodyPartRecord part, WoundCause cause)> earlier) __state)
+                (HediffDef disease, List<LostParts.EarlierLoss> earlier) __state)
             {
                 try
                 {
