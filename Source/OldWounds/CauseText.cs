@@ -735,6 +735,14 @@ namespace OldWounds
                     return "OldWounds.BatteryExplosion".Translate().RawText;
                 case WoundContext.SkyfallerImpact:
                     return (BlastSource.ImpactKey(cause.contextDef) ?? "OldWounds.FallingObject").Translate().RawText;
+                case WoundContext.Regrowth:
+                    return "OldWounds.Regrowth".Translate().RawText;
+                case WoundContext.DeathExplosion:
+                    return "OldWounds.DeathExplosion".Translate().RawText;
+                case WoundContext.UnnaturalDarkness:
+                    return "OldWounds.UnnaturalDarkness".Translate().RawText;
+                case WoundContext.Tutorial:
+                    return "OldWounds.Tutorial".Translate().RawText;
                 case WoundContext.Fishing:
                     string outcome = cause.contextDef.NullOrEmpty() ? null
                         : DefDatabase<NegativeFishingOutcomeDef>.GetNamedSilentFail(cause.contextDef)?.letterLabel;

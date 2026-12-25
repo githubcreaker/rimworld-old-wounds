@@ -91,6 +91,12 @@
 	<OldWounds.HarbingerTree>digested by a harbinger tree</OldWounds.HarbingerTree>
 	<OldWounds.VoidAwakening>Void Awakening</OldWounds.VoidAwakening>
 	<OldWounds.RoofCollapse>roof collapse</OldWounds.RoofCollapse>
+	<!-- The wound on a lost body part that is growing back, as a ghoul's do (Anomaly). -->
+	<OldWounds.Regrowth>body part growing back</OldWounds.Regrowth>
+	<!-- Anomaly's event of that name. Use the game's own translation of it. -->
+	<OldWounds.UnnaturalDarkness>unnatural darkness</OldWounds.UnnaturalDarkness>
+	<!-- The game's tutorial, which downs its raider if the player's colonists can't. -->
+	<OldWounds.Tutorial>the tutorial</OldWounds.Tutorial>
 	<OldWounds.Lightning>lightning strike</OldWounds.Lightning>
 	<OldWounds.ShortCircuit>electrical short circuit</OldWounds.ShortCircuit>
 	<OldWounds.BatteryExplosion>battery explosion</OldWounds.BatteryExplosion>
@@ -101,6 +107,9 @@
 	<OldWounds.Obelisk>obelisk impact</OldWounds.Obelisk>
 	<OldWounds.Noctolith>noctolith impact</OldWounds.Noctolith>
 	<OldWounds.FallingObject>falling object</OldWounds.FallingObject>
+	<!-- The scenario part "characters explode on death": someone or something died and exploded. Not the death of the pawn
+	     with this wound. -->
+	<OldWounds.DeathExplosion>explosion on death (scenario)</OldWounds.DeathExplosion>
 	<!-- The original combat sentence already describes the blast. CAUSE names what set it off. -->
 	<OldWounds.BlastSource>Blast source: {CAUSE}</OldWounds.BlastSource>
 

@@ -22,7 +22,7 @@ namespace OldWounds
         }
 
         internal static bool IsBlast(WoundContext context) => context is WoundContext.Lightning
-            or WoundContext.ShortCircuit or WoundContext.BatteryExplosion or WoundContext.SkyfallerImpact;
+            or WoundContext.ShortCircuit or WoundContext.BatteryExplosion or WoundContext.SkyfallerImpact or WoundContext.DeathExplosion;
 
         // The incoming def is public. Never inspect the cargo, the obelisk subtype or a
         // mod's private identifiers. Other incoming objects get a generic description.
@@ -244,6 +244,27 @@ namespace OldWounds
                     }
                 }
                 catch (Exception e) { WoundCauses.ReportOnce("skyfaller impact", e); }
+            }
+            [HarmonyPriority(Priority.First)]
+            private static void Postfix(BlastSource.Creation __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+        }
+
+        [HarmonyPatch(typeof(ScenPart_OnPawnDeathExplode), nameof(ScenPart_OnPawnDeathExplode.Notify_PawnDied))]
+        private static class DeathExplosion
+        {
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Corpse corpse, float ___radius, DamageDef ___damage, out BlastSource.Creation __state)
+            {
+                __state = null;
+                try
+                {
+                    if (corpse?.Spawned == true)
+                    {
+                        __state = new BlastSource.Creation(WoundContext.DeathExplosion, corpse.Map, corpse.Position, ___damage, ___radius);
+                    }
+                }
+                catch (Exception e) { WoundCauses.ReportOnce("explosion on death", e); }
             }
             [HarmonyPriority(Priority.First)]
             private static void Postfix(BlastSource.Creation __state) => __state?.End();

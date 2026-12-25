@@ -74,6 +74,13 @@ namespace OldWounds
         ShortCircuit,
         BatteryExplosion,
         SkyfallerImpact,
+        /// <summary>The wound on a lost body part that grew back (Anomaly).</summary>
+        Regrowth,
+        /// <summary>A blast from the scenario rule that characters explode on death.</summary>
+        DeathExplosion,
+        UnnaturalDarkness,
+        /// <summary>The tutorial downed the raider to end its fight.</summary>
+        Tutorial,
     }
 
     /// <summary>

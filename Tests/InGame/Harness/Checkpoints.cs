@@ -188,16 +188,21 @@ namespace OWTest
             LoadArmCheckpoint(next);
         }
 
-        // Share Joy's twenty later fights and the final arm checkpoint. Keep only values across the reload.
-        private void DarknessAttack(Pawn victim)
+        private static void AttackInDark(Pawn victim)
         {
-            darkness = default;
             Hediff exposure = victim.health.AddHediff(HediffDefOf.DarknessExposure);
             // The first interval schedules the attack. Advance only the clock until it falls due.
             exposure.TickInterval(1);
             Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
             exposure.TickInterval(1);
             victim.health.RemoveHediff(exposure);
+        }
+
+        // Share Joy's twenty later fights and the final arm checkpoint. Keep only values across the reload.
+        private void DarknessAttack(Pawn victim)
+        {
+            darkness = default;
+            AttackInDark(victim);
             Hediff wound = victim.health.hediffSet.hediffs.FirstOrDefault(h => (h is Hediff_Injury || h is Hediff_MissingPart)
                 && h.combatLogEntry?.Target is BattleLogEntry_DamageTaken);
             if (!Check(wound != null && Find.BattleLog.IsEntryActive(wound.combatLogEntry.Target)
@@ -209,7 +214,7 @@ namespace OWTest
             darkness = (wound.loadID, Strip(wound.combatLogText), GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(victim.Map.Tile)),
                 Fields(cause));
             string tip = Tip(wound, victim);
-            Check(cause?.Evidence == Evidence.Unrecorded && cause.Attacker == null && cause.Tick == Find.TickManager.TicksGame
+            Check(cause?.Context == WoundContext.UnnaturalDarkness && cause.Attacker == null && cause.Tick == Find.TickManager.TicksGame
                 && CountOf(tip, darkness.sentence) == 1 && CountOf(tip, "Cause:") == 1 && tip.Contains(darkness.date),
                 "Lark's wound shows the game's darkness sentence once with its date and no invented attacker", tip);
         }

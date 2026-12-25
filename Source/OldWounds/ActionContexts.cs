@@ -93,6 +93,11 @@ namespace OldWounds
                 }
                 return 0;
             }
+            if (caller.context == WoundContext.UnnaturalDarkness && caller.patient == null && caller.source == patient
+                && DarknessDamage(dinfo.Def))
+            {
+                return Push(WoundContext.UnnaturalDarkness, patient);
+            }
             // Both platform actions let the game choose the part. By AddDirect the damage
             // already names a part, so check here, before applying the hit.
             if (caller.platform == null || !PlatformDamage(caller.context, dinfo.Def)
@@ -115,6 +120,14 @@ namespace OldWounds
 
         internal static int BeginRoof(Map map, IntVec3 cell) =>
             Push(new Frame { context = WoundContext.RoofCollapse, origin = map, cell = cell });
+
+        internal static int BeginDarkness(Pawn pawn) => Push(new Frame { context = WoundContext.UnnaturalDarkness, source = pawn });
+
+        // The three kinds Hediff_DarknessExposure picks from.
+        private static bool DarknessDamage(DamageDef damage) =>
+            damage == DamageDefOf.Scratch || damage == DamageDefOf.Bite || damage == DamageDefOf.Cut;
+
+        internal static int BeginTutorial() => Push(new Frame { context = WoundContext.Tutorial });
 
         private static bool RoofHit(DamageInfo hit) =>
             hit.Def == DamageDefOf.Crush && hit.Category == DamageInfo.SourceCategory.Collapse;
@@ -150,6 +163,10 @@ namespace OldWounds
             if (caller.context == WoundContext.FoundWounded && !pawn.Spawned)
             {
                 return Push(WoundContext.FoundWounded, pawn);
+            }
+            if (caller.context == WoundContext.Tutorial && downing && pawn.HostileTo(Faction.OfPlayer))
+            {
+                return Push(WoundContext.Tutorial, pawn);
             }
             return caller.context == WoundContext.Quest && caller.questTargets?.Contains(pawn) == true
                 ? Push(WoundContext.Quest, pawn) : 0;
@@ -250,10 +267,13 @@ namespace OldWounds
             {
                 case WoundContext.RoofCollapse:
                     return IsAnonymous(dinfo) && RoofHit(dinfo.Value);
+                case WoundContext.UnnaturalDarkness:
+                    return IsAnonymous(dinfo) && DarknessDamage(dinfo.Value.Def);
                 case WoundContext.Lightning:
                 case WoundContext.ShortCircuit:
                 case WoundContext.BatteryExplosion:
                 case WoundContext.SkyfallerImpact:
+                case WoundContext.DeathExplosion:
                     return IsAnonymous(dinfo) && frame.source is Explosion explosion && dinfo.Value.Def == explosion.damType;
                 case WoundContext.CorpseEaten:
                     return DirectLoss(hediff, dinfo, HediffDefOf.Bite);
@@ -294,6 +314,7 @@ namespace OldWounds
                 case WoundContext.FoundWounded:
                 case WoundContext.Quest:
                 case WoundContext.CasketDestroyed:
+                case WoundContext.Tutorial:
                     return IsAnonymous(dinfo) && !dinfo.Value.AllowDamagePropagation && dinfo.Value.HitPart != null;
                 default:
                     return true;

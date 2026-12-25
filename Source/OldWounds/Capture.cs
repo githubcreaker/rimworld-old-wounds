@@ -365,6 +365,7 @@ namespace OldWounds
                     case WoundContext.ShortCircuit:
                     case WoundContext.BatteryExplosion:
                     case WoundContext.SkyfallerImpact:
+                    case WoundContext.DeathExplosion:
                         // One ID per blast, even if two identical blasts hit in the same tick.
                         cause.sourceId = frame.source.thingIDNumber;
                         cause.contextDef = frame.skyfallerDef;
@@ -434,6 +435,12 @@ namespace OldWounds
             if (dinfo.HasValue && Attribute(cause, dinfo.Value))
             {
                 cause.evidence = Evidence.Observed;
+                return cause;
+            }
+            if (!dinfo.HasValue && Regrowth.Matches(pawn, hediff))
+            {
+                cause.evidence = Evidence.Contextual;
+                cause.context = WoundContext.Regrowth;
                 return cause;
             }
             if (!dinfo.HasValue && disease != null && hediff is Hediff_MissingPart lost && lost.lastInjury == null)

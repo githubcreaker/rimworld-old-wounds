@@ -249,6 +249,24 @@ namespace OldWounds
             private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
         }
 
+        // The tutorial downs its raider for the player once a colonist is down.
+        [HarmonyPatch(typeof(Instruction_DownRaider), nameof(Instruction_DownRaider.LessonUpdate))]
+        private static class TutorialRaider
+        {
+            private static void Prefix(out int __state) => __state = ActionContexts.BeginTutorial();
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        [HarmonyPatch(typeof(Hediff_DarknessExposure), nameof(Hediff_DarknessExposure.TickInterval))]
+        private static class DarknessAttack
+        {
+            private static void Prefix(Hediff_DarknessExposure __instance, out int __state) =>
+                __state = ActionContexts.BeginDarkness(__instance.pawn);
+
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
         // The casket is off the map by the time its occupants take damage. Only destruction
         // calls the downing helper. Deconstruction and ordinary ejection release them safely.
         [HarmonyPatch(typeof(Building_Casket), nameof(Building_Casket.Destroy))]

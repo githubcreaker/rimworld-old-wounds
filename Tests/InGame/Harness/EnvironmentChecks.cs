@@ -59,6 +59,7 @@ namespace OWTest
                 ExecutionChecks(map, attacker);
                 RoofChecks(map, attacker, ClearArea);
                 ElectricalChecks(map, attacker, ClearArea);
+                DeathExplosionChecks(map, ClearArea);
                 foreach (var (def, label) in IncomingObjects())
                 {
                     IntVec3 cell = ClearArea();
@@ -351,6 +352,27 @@ namespace OWTest
                 "the collapse category alone cannot turn a blocked landing into roof damage");
         }
 
+        /// <summary>The scenario part that makes characters explode on death, with either kind of damage it can have.</summary>
+        private void DeathExplosionChecks(Map map, Func<IntVec3> clearArea)
+        {
+            var parts = (List<ScenPart>)AccessTools.Field(typeof(Scenario), "parts").GetValue(Find.Scenario);
+            ScenPart part = ScenarioMaker.MakeScenPart(DefDatabase<ScenPartDef>.GetNamed("OnPawnDeathExplode"));
+            foreach (var (dies, hit, damage) in new[] { ("Fuse", "Keg", DamageDefOf.Bomb), ("Wick", "Torch", DamageDefOf.Flame) })
+            {
+                AccessTools.Field(typeof(ScenPart_OnPawnDeathExplode), "damage").SetValue(part, damage);
+                Pawn dying = MakeColonist(dies, map, position: clearArea());
+                IntVec3 cell = dying.Position;
+                List<Explosion> blasts;
+                parts.Add(part);
+                try { blasts = CreatedBlasts(map, () => dying.Kill(null)); }
+                finally { parts.Remove(part); }
+                if (Check(blasts.Count == 1 && blasts[0].Position == cell && blasts[0].damType == damage, dies + " explodes on death by the scenario's rule"))
+                {
+                    Strike(map, hit, blasts[0]);
+                }
+            }
+        }
+
         private void ExecutionChecks(Map map, Pawn attacker)
         {
             Pawn victim = MakeColonist("Pike", map);
@@ -400,6 +422,8 @@ namespace OWTest
             CheckBlast(FindVictim("Sleet"), WoundContext.ShortCircuit, "electrical short circuit", null, "Flame", reload);
             CheckBlast(FindVictim("Flare"), WoundContext.ShortCircuit, "electrical short circuit", null, "Flame", reload);
             CheckBlast(FindVictim("Flare"), WoundContext.ShortCircuit, "electrical short circuit", null, "Bomb", reload);
+            CheckBlast(FindVictim("Keg"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Bomb", reload);
+            CheckBlast(FindVictim("Torch"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Flame", reload);
             foreach (var (def, label) in IncomingObjects())
             {
                 CheckBlast(FindVictim(def), WoundContext.SkyfallerImpact, label, def, ThingDef.Named(def).skyfaller.explosionDamage.defName, reload);

@@ -22,6 +22,7 @@ namespace OWTest
             "OldWounds.RoofCollapse", "OldWounds.Lightning", "OldWounds.ShortCircuit", "OldWounds.BatteryExplosion",
             "OldWounds.Meteorite", "OldWounds.ShipChunk", "OldWounds.CrashedShipPart", "OldWounds.LavaRock",
             "OldWounds.Obelisk", "OldWounds.Noctolith", "OldWounds.FallingObject", "OldWounds.BlastSource",
+            "OldWounds.DeathExplosion", "OldWounds.Regrowth", "OldWounds.UnnaturalDarkness", "OldWounds.Tutorial",
             "OldWounds.PsychicRitual", "OldWounds.PsychicRitualNamed", "OldWounds.FoundWounded", "OldWounds.Quest",
             "OldWounds.QuestWounded", "OldWounds.ProbableDisease",
             "OldWounds.LostWhenDowned", "OldWounds.DownedBy", "OldWounds.FurtherOnce", "OldWounds.FurtherMany", "OldWounds.Quills",

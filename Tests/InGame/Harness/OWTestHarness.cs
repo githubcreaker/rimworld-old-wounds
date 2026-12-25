@@ -69,6 +69,8 @@ namespace OWTest
             (typeof(GenStep_DownedRefugee), "ScatterAt"), (typeof(ThingSetMaker_RefugeePod), "Generate"),
             (typeof(QuestPart_DamageUntilDowned), "Notify_QuestSignalReceived"),
             (typeof(HealthUtility), "DamageUntilDowned"), (typeof(HealthUtility), "DamageLegsUntilIncapableOfMoving"),
+            (typeof(Pawn_HealthTracker), "RemoveHediff"), (typeof(ScenPart_OnPawnDeathExplode), "Notify_PawnDied"),
+            (typeof(Hediff_DarknessExposure), "TickInterval"), (typeof(Instruction_DownRaider), "LessonUpdate"),
         };
 
         private readonly bool active;
@@ -3331,6 +3333,7 @@ namespace OWTest
             "FoundWounded", "Quest", "Disease", "PsychicRitual", "BioferriteExtraction", "Electroharvester", "OrganDecay", "CasketDestroyed",
             "Fishing", "CorpseEaten", "Luciferium", "SkullExtraction", "Ripscanner", "PowerCellDepleted", "DeathAcidifier", "HarbingerTree",
             "VoidAwakening", "RoofCollapse", "Lightning", "ShortCircuit", "BatteryExplosion", "SkyfallerImpact",
+            "Regrowth", "DeathExplosion", "UnnaturalDarkness", "Tutorial",
         };
 
         /// <summary>
@@ -7742,6 +7745,7 @@ namespace OWTest
                 "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
             CheckSourceReload(map);
             CheckDeathRecords(map, true);
+            CheckAttributionRecords(map, true);
             EnvironmentReload(map);
             Pawn sal = TestPawn(map, "Sal");
             Hediff back = sal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "BadBack");

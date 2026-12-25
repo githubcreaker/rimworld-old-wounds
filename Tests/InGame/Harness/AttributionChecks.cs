@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
@@ -43,13 +44,187 @@ namespace OWTest
                     CorrosiveSprayCheck(map);
                     CaptiveChecks(map, doctor, attacker);
                     OrganDecayCheck(map, "Wren", HediffDefOf.OrganDecayCreepjoiner);
+                    RegenerationCheck(map, attacker);
+                    DarknessCheck(map, attacker);
                 }
                 OrganDecayCheck(map, "Milo", HediffDefOf.OrganDecay);
+                TutorialCheck(map);
+                CheckAttributionRecords(map, false);
                 Check(ActionContexts.Depth == 0, "the injury checks leave no action in progress");
             }
             finally
             {
                 Rand.PopState();
+            }
+        }
+
+        /// <summary>
+        /// Anomaly's regeneration: the lost arm comes back with a plain wound, and the health tab then lists the hand, which
+        /// Zed's shot took with the arm. The hand and the fingers under it follow in the same way.
+        /// </summary>
+        private void RegenerationCheck(Map map, Pawn attacker)
+        {
+            Pawn patient = MakeColonist("Thorn", map);
+            patient.health.AddHediff(HediffDefOf.VoidTouched);
+            BodyPartRecord arm = PartNamed(patient, "Arm");
+            BodyPartRecord hand = arm.parts.First(p => p.def.defName == "Hand");
+            Hediff_MissingPart lost = ShootOff(patient, arm, attacker, ThingDef.Named("Gun_AssaultRifle"));
+            string shot = Fields(Cause(lost));
+            if (!Check(Cause(lost)?.Attacker == attacker.LabelShort && Cause(MissingPart(patient, hand)) == null
+                && patient.health.hediffSet.HasRegeneration, "Thorn loses an arm, whose hand has no record of its own, and regenerates", Parts(patient, arm)))
+            {
+                return;
+            }
+            Hediff grown = GrowBack();
+            CheckActionWound(patient, grown, WoundContext.Regrowth, null, "body part growing back");
+            Check(grown?.Part == arm, "the arm comes back first", Parts(patient, arm));
+            Hediff_MissingPart under = MissingPart(patient, hand);
+            Check(under != null && Fields(Cause(under)) == shot && Cause(under) != Cause(lost)
+                && Tip(under, patient).Contains("Cause: " + attacker.LabelShort + " (") && HasTimeSince(Tip(under, patient)),
+                "the hand still missing under the arm that came back keeps the shot that took both", Parts(patient, arm));
+
+            // The same plain wound with no part coming back says nothing of how it came about. A part comes back with one
+            // point of health left, so heal the arm first.
+            patient.health.RemoveHediff(grown);
+            foreach (BodyPartRecord part in new[] { arm, PartNamed(patient, "Leg") })
+            {
+                Hediff plain = patient.health.AddHediff(HediffDefOf.Misc, part);
+                Check(Cause(plain)?.Evidence == Evidence.Unrecorded, "another plain wound on the " + part.Label + " isn't taken for regrowth", Describe(plain));
+                patient.health.RemoveHediff(plain);
+            }
+
+            // Once the arm has healed its bones and the hand come back in turn, and the fingers are listed.
+            for (int i = 0; i < arm.parts.Count && GrowBack() is Hediff next; i++)
+            {
+                CheckActionWound(patient, next, WoundContext.Regrowth, null, "body part growing back");
+                if (next.Part == hand)
+                {
+                    break;
+                }
+                patient.health.RemoveHediff(next);
+            }
+            Check(MissingPart(patient, hand) == null, "the hand comes back after the arm", Parts(patient, arm));
+            var fingers = hand.parts.Select(p => MissingPart(patient, p)).ToList();
+            Check(fingers.Count > 0 && fingers.All(f => f != null && Fields(Cause(f)) == shot),
+                "each finger still missing under the hand keeps the shot too", Parts(patient, arm));
+            patient.TakeDamage(Plain(DamageDefOf.Cut, 2f, attacker, arm));
+            Check(ListedWounds(patient).Any(h => h.Part == arm && Cause(h)?.Evidence == Evidence.Observed && Cause(h).Attacker == attacker.LabelShort),
+                "a cut to the arm that came back names its own attacker", Parts(patient, arm));
+
+            Hediff GrowBack()
+            {
+                // The health tick grows back one part at a time, once no injury is left to heal.
+                patient.health.HealthTickInterval(15);
+                return patient.health.hediffSet.hediffs.FirstOrDefault(h => h.def == HediffDefOf.Misc);
+            }
+        }
+
+        private void DarknessCheck(Map map, Pawn attacker)
+        {
+            Pawn victim = MakeColonist("Gloam", map);
+            PastArmor(victim, () => AttackInDark(victim));
+            var wounds = ListedWounds(victim);
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Contextual
+                && c.Context == WoundContext.UnnaturalDarkness && c.Attacker == null && c.Tick == Find.TickManager.TicksGame
+                && !h.combatLogText.NullOrEmpty() && Tip(h, victim) is string tip && CountOf(tip, Strip(h.combatLogText)) == 1
+                && CountOf(tip, "Cause:") == 1 && !tip.Contains("Cause: unnatural darkness")),
+                "an attack in unnatural darkness is recorded as one and shows only the game's sentence",
+                string.Join("\n", wounds.Select(h => Describe(h) + "\n" + Tip(h, victim))));
+
+            // Another mod can leave out or clear the sentence. Leave this one without it for the reload.
+            foreach (Hediff wound in wounds)
+            {
+                wound.combatLogEntry = null;
+                wound.combatLogText = null;
+            }
+            Pawn other = MakeColonist("Posy", map);
+            BodyPartRecord torso = victim.RaceProps.body.corePart;
+            int token = ActionContexts.BeginDarkness(victim);
+            try
+            {
+                Check(ActionContexts.PushHit(other, new DamageInfo(DamageDefOf.Cut, 2f)) == 0
+                    && ActionContexts.PushHit(victim, new DamageInfo(DamageDefOf.Burn, 2f)) == 0
+                    && ActionContexts.PushHit(victim, Plain(DamageDefOf.Cut, 2f, null, torso)) == 0,
+                    "the darkness claims no hit on someone else, no burn and no hit aimed at a part");
+                victim.TakeDamage(Plain(DamageDefOf.Cut, 2f, attacker, torso));
+            }
+            finally { ActionContexts.PopTo(token); }
+            Check(ListedWounds(victim).Except(wounds).Any(h => Cause(h)?.Evidence == Evidence.Observed && Cause(h).Attacker == attacker.LabelShort),
+                "a named hit during the attack keeps its attacker", string.Join("; ", ListedWounds(victim).Select(Describe)));
+        }
+
+        private static Pawn tutorialRaider;
+
+        // The lesson downs every enemy on the map. Spare those the other checks left there.
+        private static bool OnlyTutorialRaider(Pawn p) => p == tutorialRaider;
+
+        private void TutorialCheck(Map map)
+        {
+            Faction enemy = Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false);
+            Pawn raider = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
+                canGeneratePawnRelations: false, forceNoGear: true));
+            raider.Name = new NameTriple("Rowdy", "Rowdy", LastName);
+            raider.health.Reset();
+            raider.health.overrideDeathOnDownedChance = 0f;
+            GenSpawn.Spawn(raider, CellFinder.RandomClosewalkCellNear(map.Center, map, 10), map);
+            Pawn colonist = MakeColonist("Tansy", map);
+            HealthUtility.DamageUntilDowned(colonist);
+            Check(colonist.Downed && ListedWounds(colonist).Count > 0 && ListedWounds(colonist).All(h => Cause(h)?.Evidence == Evidence.Unrecorded),
+                "the same downing helper outside the tutorial's lesson says nothing of it", string.Join("; ", ListedWounds(colonist).Select(Describe)));
+            var lesson = new Instruction_DownRaider();
+            AccessTools.Field(typeof(Instruction_DownRaider), "coverCells").SetValue(lesson, new List<IntVec3>());
+            var harmony = new Harmony("owtest.tutorial");
+            var down = AccessTools.Method(typeof(HealthUtility), nameof(HealthUtility.DamageUntilDowned));
+            tutorialRaider = raider;
+            try
+            {
+                harmony.Patch(down, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(OnlyTutorialRaider)) { priority = Priority.First });
+                lesson.LessonUpdate();
+            }
+            finally
+            {
+                harmony.Unpatch(down, HarmonyPatchType.Prefix, harmony.Id);
+                tutorialRaider = null;
+            }
+            var wounds = ListedWounds(raider);
+            Check(raider.Downed && !raider.Dead && wounds.Count > 0 && ActionContexts.Depth == 0, "the lesson downs Rowdy once a colonist is down",
+                string.Join("; ", wounds.Select(Describe)));
+            foreach (Hediff wound in wounds)
+            {
+                CheckActionWound(raider, wound, WoundContext.Tutorial, Cause(wound)?.damageDef, "the tutorial");
+            }
+            // Away from the colony, with its wounds, so that no colonist or turret adds to them.
+            if (raider.Spawned)
+            {
+                raider.DeSpawn();
+            }
+            Find.WorldPawns.PassToWorld(raider, PawnDiscardDecideMode.KeepForever);
+        }
+
+        private void CheckAttributionRecords(Map map, bool reload)
+        {
+            var pawns = AllTestPawns(map);
+            Expect("Rowdy", WoundContext.Tutorial, "the tutorial", h => true);
+            if (ModsConfig.AnomalyActive)
+            {
+                Expect("Thorn", WoundContext.Regrowth, "body part growing back", h => h.def == HediffDefOf.Misc);
+                Expect("Gloam", WoundContext.UnnaturalDarkness, "unnatural darkness", h => Cause(h)?.Attacker == null);
+                Pawn thorn = pawns.FirstOrDefault(p => ((NameTriple)p.Name).Nick == "Thorn");
+                var fingers = thorn == null ? new List<Hediff>() : ListedWounds(thorn).Where(h => h is Hediff_MissingPart).ToList();
+                Check(fingers.Count > 0 && fingers.All(h => h.Part.parent.def.defName == "Hand" && Tip(h, thorn).Contains("Cause: Zed (")),
+                    (reload ? "after reload " : "") + "Thorn's missing fingers still name Zed", string.Join("; ", fingers.Select(Describe)));
+            }
+
+            void Expect(string name, WoundContext context, string line, Func<Hediff, bool> which)
+            {
+                Pawn pawn = pawns.FirstOrDefault(p => ((NameTriple)p.Name).Nick == name);
+                var wounds = pawn == null ? new List<Hediff>() : ListedWounds(pawn).Where(which).ToList();
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Contextual && c.Context == context
+                    && c.Attacker == null && c.Tick >= 0 && c.Place == map.Parent.LabelCap && Tip(h, pawn) is string tip && CountOf(tip, "Cause:") == 1
+                    && tip.Split('\n').Contains("Cause: " + line) && HasTimeSince(tip)
+                    && tip.Contains(GenDate.DateFullStringAt(c.absTick, Find.WorldGrid.LongLatOf(map.Tile)))),
+                    (reload ? "after reload " : "") + name + "'s wounds say " + line + " with their date and place",
+                    pawn == null ? "no saved pawn" : string.Join("\n", ListedWounds(pawn).Select(h => Describe(h) + "\n" + Tip(h, pawn))));
             }
         }
 
