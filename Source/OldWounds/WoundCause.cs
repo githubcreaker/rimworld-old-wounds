@@ -21,7 +21,8 @@ namespace OldWounds
         Hidden,
         /// <summary>
         /// The wound was there before the mod was, so nothing is known of its cause: the display falls back to the
-        /// game's own fields, as for a wound with no cause. Only later injuries merged into it are recorded.
+        /// game's own fields, as for a wound with no cause. Later injuries merged into it are recorded. A lost part whose
+        /// condition the game has replaced since has this with none (<see cref="LostParts"/>).
         /// </summary>
         BeforeMod,
         /// <summary>A visible condition could destroy this part at the time it was lost. The cause is uncertain.</summary>

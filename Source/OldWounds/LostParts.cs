@@ -12,11 +12,13 @@ namespace OldWounds
     internal static class LostParts
     {
         /// <summary>
-        /// What the condition of a missing part had: its record, null for one that went with a part above it, the game's
-        /// battle sentence, or null for none, and when the game added it. A copy has neither of the last two, as the game
-        /// doesn't copy them.
+        /// What the condition of a missing part had: its record, null for one that went with a part above it, and what the
+        /// game knew of it. A copy has none of the last, as the game doesn't copy it.
         /// </summary>
-        internal sealed record EarlierLoss(BodyPartRecord Part, WoundCause Cause, string Sentence, int? TickAdded);
+        internal sealed record EarlierLoss(BodyPartRecord Part, WoundCause Cause, GameRecord Known);
+
+        /// <summary>The game's battle sentence on a condition, or null for none, and when the game added the condition.</summary>
+        internal sealed record GameRecord(string Sentence, int TickAdded);
 
         /// <summary>
         /// The parts missing under this one, or null for none. A part the health tab lists with no record, as one lost
@@ -39,8 +41,7 @@ namespace OldWounds
                     : !Capture.TabShowsMissing(set, hediff.Part) ? null
                     // One that may have been hidden shows no time on record either, and its new condition can't be hidden.
                     : Capture.CanBeHidden(hediff.def) ? new WoundCause() : WoundCause.BeforeModMarker();
-                (found ??= new List<EarlierLoss>()).Add(new EarlierLoss(hediff.Part, cause,
-                    forCopy ? null : Sentence(hediff), forCopy ? null : hediff.tickAdded));
+                (found ??= new List<EarlierLoss>()).Add(new EarlierLoss(hediff.Part, cause, forCopy ? null : Known(hediff)));
             }
             return found;
         }
@@ -66,34 +67,40 @@ namespace OldWounds
                 if (loss?.Cause != null)
                 {
                     WoundCauses.Set(hediff, loss.Cause);
-                    SetSentence(hediff, loss.Sentence, loss.TickAdded);
+                    SetKnown(hediff, loss.Known);
                 }
             }
         }
 
         /// <summary>
-        /// The game's battle sentence on a condition, or null for none, and for a condition that is or may have been hidden
-        /// from the player, as its tooltip then leaves it out (section 4.6).
+        /// What the game knew of a condition, or null for one that is or may have been hidden from the player, as its tooltip
+        /// then leaves both out (section 4.6). The new condition can't be hidden: without its hidden marker, as after a save
+        /// made without the mod, its tooltip would show them.
         /// </summary>
-        internal static string Sentence(Hediff hediff)
+        internal static GameRecord Known(Hediff hediff)
         {
-            bool shown = WoundCauses.TryGet(hediff, out WoundCause cause) && cause.evidence != Evidence.BeforeMod
-                ? cause.evidence != Evidence.Hidden : Capture.ShowsSentence(hediff);
-            return shown ? hediff.combatLogText : null;
+            bool hidden = WoundCauses.TryGet(hediff, out WoundCause cause) && cause.evidence != Evidence.BeforeMod
+                ? cause.evidence == Evidence.Hidden : !hediff.Visible || Capture.CanBeHidden(hediff.def);
+            return hidden ? null : new GameRecord(hediff.combatLogText, hediff.tickAdded);
         }
 
         /// <summary>
-        /// Puts the sentence and the time the game added the old condition on the new one. The game itself only saves that
-        /// time, but Old Wounds and other mods show how long ago it was. The text is enough for the sentence: the battle
-        /// log's own entry stays with the old condition.
+        /// Puts what the game knew of the old condition on the new one, the one place where Old Wounds writes the game's own
+        /// fields (DESIGN.md, section 4.1). The game itself only saves the time, but Old Wounds and other mods show how long
+        /// ago it was. The text is enough for the sentence: the battle log's own entry stays with the old condition. With
+        /// null the new one keeps its own time, when the part above it was lost.
         /// </summary>
-        internal static void SetSentence(Hediff hediff, string sentence, int? tickAdded)
+        internal static void SetKnown(Hediff hediff, GameRecord known)
         {
+            if (known == null)
+            {
+                return;
+            }
             if (hediff.combatLogText.NullOrEmpty())
             {
-                hediff.combatLogText = sentence;
+                hediff.combatLogText = known.Sentence;
             }
-            hediff.tickAdded = tickAdded ?? hediff.tickAdded;
+            hediff.tickAdded = known.TickAdded;
         }
 
         private static bool IsUnder(BodyPartRecord part, BodyPartRecord above)

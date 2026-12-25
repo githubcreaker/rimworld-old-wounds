@@ -125,8 +125,11 @@ Keep it with the condition, and show it better than a gray sentence.
 
 3. **Never reveal what the game hides.** See section 4.6.
 
-4. **Leave vanilla fields alone.** `combatLogText` and the source fields are
-   read, never written. Other mods use them.
+4. **Leave vanilla fields alone.** `combatLogText`, `tickAdded` and the source
+   fields are read, not written. Other mods use them. There is one exception:
+   where the game replaces the condition of a part already lost, the mod puts
+   the old condition's own sentence and time back on the new one (4.4). It
+   never writes a text or a time of its own there.
 
 5. **The cause is stored on the hediff itself,** so it is saved, moved and
    discarded with it.
@@ -300,8 +303,10 @@ arm. So a prefix on `AddDirect` notes the record of each part missing under the
 one being lost, the game's sentence and when the game added the condition
 (`tickAdded`, which the game itself only saves), and the postfix puts them on
 the new condition. The sentence is only its text, so the battle log's entry isn't
-kept alive, and it stays behind where the old condition is or may have been
-hidden (4.6). A part the tab listed with no record, as one lost before the mod
+kept alive. Both stay behind where the old condition is or may have been hidden
+(4.6): the new one can't be hidden, so if a save made without the mod drops its
+hidden marker, the tooltip would show them. It then dates from the loss of the
+part above. A part the tab listed with no record, as one lost before the mod
 was added, gets a `BeforeMod` one, so it still shows its sentence and how long it
 has been on record. A part lost with one that comes back takes the sentence and
 time along with the record.
@@ -673,8 +678,9 @@ mod must not weaken that.
    isn't `Visible` gets a hidden marker instead of a cause, so once it is
    visible it shows no cause and no date: never its hidden onset, source or
    attacker. The marker also keeps the existing-save fallback (section 4.7)
-   from dating it by `tickAdded`. A "noticed on <date>" line is left for
-   phase 2.
+   from dating it by `tickAdded`. Where the game replaces the condition of a
+   part lost this way, the new one gets the marker, but neither the sentence
+   nor the time (4.4). A "noticed on <date>" line is left for phase 2.
 3. **Unseen attackers stay unseen.** If the instigator is hidden from the
    player when it strikes (`InvisibilityUtility.IsHiddenFromPlayer`), the
    cause is "an unseen attacker", with no name, kind or faction. So is an
@@ -1168,7 +1174,7 @@ off?" (4.8), in place of declaring the two incompatible.
 | Separate evidence from inference; no false surgeons or heat burns | **Accepted.** Principle 2 and the context table. |
 | Hidden conditions must never leak (metalhorror) | **Accepted** and expanded: section 4.6. |
 | `GameComponent` removal dumps the ledger twice | **Accepted** (verified in `ScribeExtractor`). Storage is a child node of each hediff. |
-| Leave `combatLogText` untouched | **Accepted.** |
+| Leave `combatLogText` untouched | **Accepted**, with one exception since: a lost part's own sentence and time go back on the condition the game replaces it with (4.1, principle 4). |
 | Tooltip: add only missing details; keep log navigation | **Accepted.** Grouped-row clicks and the history view are moot without history. |
 | Explicit inclusion rule; `VacuumBurn`; pregnancy | **Accepted.** Implants are now excluded entirely. |
 | Harmony as a hard dependency; finalizers in the "no transpilers" claim | **Accepted.** |
@@ -1308,3 +1314,4 @@ reproduced these in the game. Each was checked against the build since.
 | A hand lost before its arm kept its record but lost the game's battle sentence, all that a hand lost before the mod was added had (a later review) | **Fixed** (4.4): the sentence and the time the game added the condition go on the new one, unless the old one may have been hidden. Tested with parts lost before and after the mod was added, on a duplicate, with a condition that can be hidden and after a reload. |
 | A lost arm that another mod copied onto a pawn dropped the record of the hand that pawn had already lost (the same review) | **Fixed** (4.4): the pawn's own losses come first. Tested on a pawn who had lost the hand and on one still whole. |
 | A bruise that another mod added directly inside an attack in unnatural darkness, from damage that ignores armor, passed for the attack turned blunt by armor (the same review) | **Fixed** (4.4) for damage that ignores armor. One that doesn't looks the same as the attack's own, which the [checklist](INJURY-SOURCES.md) lists as a limit. |
+| A part lost under another mod's hidden condition kept the time of the hidden loss on the condition the game replaced it with, which showed as "On record for" once its hidden marker was gone (a review of the last three fixes) | **Fixed** (4.4, 4.6): the time stays behind with the sentence, also for the parts lost with one that comes back. Tested with the marker and the record removed, on fingers lost before the hand and on fingers lost with it. |
