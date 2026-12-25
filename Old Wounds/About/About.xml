@@ -39,7 +39,7 @@ If a cryptosleep casket is destroyed, the occupant's new wounds identify the des
 
 Old Wounds recognizes roof collapses. When the game describes a blast, the tooltip can also say what caused it, such as a lightning strike, a short circuit, a battery explosion or a meteorite impact.
 
-When a ghoul's or a void-touched colonist's lost body part grows back (Anomaly), its wound says so. Parts still missing under it keep the cause and date of the original loss.
+When a ghoul's or a void-touched colonist's lost body part grows back (Anomaly), its wound says so. Parts lost with it and still missing take its cause and date. Parts lost earlier keep their own.
 
 You can also inspect wounds on a corpse. If a body part was eaten or a skull was extracted after death, the tooltip dates the loss and names the eater or worker when known and visible.
 

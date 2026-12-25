@@ -293,6 +293,16 @@ at the end of each `AddDirect`, rather than repeating its rule, as a mod can
 change it: with Medical System Expansion 2, a bionic arm comes with a
 bionic hand, which can be shot off, and the tab lists the missing hand.
 
+A hand lost before the arm is another matter: `Hediff_MissingPart.PostAdd`
+removes its condition too and adds a new one. If the arm later grows back
+(Anomaly), the tab lists the hand again, and it must not name whoever took the
+arm. So a prefix on `AddDirect` copies the records of the parts missing under
+the one being lost, and the postfix puts them on the new conditions. A part the
+tab listed with no record, as one lost before the mod was added, gets one that
+is unrecorded and has no date. Anomaly's duplication leaves out a condition on
+a part the copy no longer has, so a copied `MissingPart` carries the records of
+the parts under it as well.
+
 Vanilla's battle sentence arrives later, but `AssociateWithLog` writes it to
 the surviving `MissingPart` itself, so the display reads it there. For a
 merged injury, the sentence is written to the incoming object that never
@@ -395,7 +405,7 @@ over the surgical inspection that made it emerge.
 |---|---|---|
 | Damage with an instigator | `DamageInfo` | observed |
 | Roof collapse | During `RoofCollapserImmediate.DropRoofInCellPhaseOne`, check the pawn's map and cell when the hit starts. Require anonymous crush damage in the collapse category. | contextual |
-| Environmental blast | Match a strike, short circuit, battery detonation, incoming object's impact or the scenario part that makes characters explode on death at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Later fires receive no such attribution. | contextual |
+| Environmental blast | Match a strike, short circuit, battery detonation, incoming object's impact or the scenario part that makes characters explode on death at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Armor that takes half of sharp damage makes it blunt before the wound is added (`ArmorUtility.ApplyArmor`), so the hit is matched as it is dealt and a blunt wound from sharp damage still counts, here, in unnatural darkness and for a fishing bite. The record keeps the damage the wound has. Later fires receive no such attribution. | contextual |
 | Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker. It takes such damage for the hit's own doing: damage that another mod deals the same pawn for another reason while the hit is applied, naming no one, would take the hit's attacker too. None of the tested mods does | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn or map | `PawnGenerator.IsBeingGenerated(pawn)` or a game state other than `ProgramState.Playing`. This covers `AgeInjuryUtility`'s peg leg, ancient pod occupants and simulated killings during map initialization. A mod that runs the same helpers after play resumes can give those wounds an apparent current date and attacker. | pre-existing, date unknown |
@@ -411,8 +421,8 @@ over the surgical inspection that made it emerge.
 | Found wounded | `DownedRefugeeQuestUtility`, `GenStep_DownedRefugee` and `ThingSetMaker_RefugeePod` prepare a refugee. Only the anonymous, targeted damage from their downing or leg injury helpers counts. The time and place of injury are unknown. | pre-existing |
 | Quest injuries | A matching signal to `QuestPart_DamageUntilDowned` identifies its targets for the downing helper. A non-player pawn off the map with no known place or tile gets "found wounded during a quest" without a date. Other targets get "injured during a quest" with the recorded time. | pre-existing or contextual |
 | Tutorial | `Instruction_DownRaider.LessonUpdate` identifies the lesson. Only the downing helper's anonymous, targeted damage to an enemy of the player counts. | contextual |
-| Unnatural darkness (Anomaly) | `Hediff_DarknessExposure.TickInterval` identifies the exposed pawn. Only an anonymous cut, scratch or bite with no part selected as the hit starts counts. The tooltip keeps the game's sentence. | contextual |
-| Lost part growing back (Anomaly) | Regeneration removes the missing part, then adds a plain wound with no damage. A postfix on `Pawn_HealthTracker.RemoveHediff` notes the part and the tick, so a wound of that kind on that part in the same tick is the regrowth's. This avoids a patch on the health tick of every pawn. The parts directly under it, still missing, take a copy of the lost part's cause, as the health tab lists them from then on. | contextual |
+| Unnatural darkness (Anomaly) | `Hediff_DarknessExposure.TickInterval` identifies the exposed pawn. Only an anonymous cut, scratch or bite with no part selected as the hit starts counts. Another anonymous hit dealt inside that one, as by another mod's patch, gets a frame with no context, so that it takes nothing from the attack. The same goes for every action known by its own hit: blasts, roofs, fishing, the captive entities' and Void Awakening. The tooltip keeps the game's sentence. | contextual |
+| Lost part growing back (Anomaly) | Regeneration removes the missing part, then adds a plain wound with no damage. A postfix on `Pawn_HealthTracker.RemoveHediff` notes the part and the tick, so a wound of that kind on that part in the same tick is the regrowth's. This avoids a patch on the health tick of every pawn. The parts directly under it, still missing and with no record of their own, take a copy of the lost part's cause, as the health tab lists them from then on. Only the last part to come back is remembered, over all pawns, which is all the game needs. | contextual |
 | Disease part loss | Before `AddDirect` removes conditions on a missing part, check for one visible condition on that part whose current stage has `destroyPart`. Only infer a cause with no damage, last injury or matching action. Show the uncertainty explicitly. | inferred |
 | Parts lost after death | `Corpse.IngestedCalculateAmounts` identifies a bite, `JobDriver_ExtractSkull.MakeNewToils` the job's final head removal and `CompHarbingerTreeConsumable.GetNutritionFromCorpse` actual digestion. Each record dates the loss. A visible eater or worker is the performer. | contextual |
 | Unmet luciferium need and death acidifier | `Hediff.DoMTBDeath` identifies the brain before death changes the need. Only the visible luciferium addiction in a stage that destroys the brain qualifies. `HediffComp_DissolveGearOnDeath.Notify_PawnDied` identifies direct chemical burns from the visible death acidifier, including a missing part when the burn destroyed it. | contextual |
@@ -858,7 +868,7 @@ vanilla's fields at draw time:
   Vanilla Expanded Framework, which adds many animals, with bodies and
   attacks of their own: `core` and `all` pass as without it, and `main`
   wounds one animal of each of its bodies. A cut and a shot that takes a
-  part off are each their attacker's, and the parts under a lost part
+  part off are each their attacker's, and the parts lost with a part
   record nothing, as on the game's own animals; the smallest die of the
   cut. Its animals' attacks name the animal as the game does, wild, one of
   the colony's own or a bonded pet, and so does each of its kinds of damage,
@@ -990,7 +1000,8 @@ a shot, and the three psychic rituals. With Anomaly it also checks the
 accelerated form of organ decay, manual bioferrite extraction, an
 electroharvester burn, interrupted digestion and corrosive spray. The
 reload scenario checks unnatural darkness after the battle leaves the log.
-With Anomaly it checks an arm, a hand and fingers as they grow back, too.
+With Anomaly it checks an arm, a hand and fingers as they grow back, too, and
+in every configuration a hand and fingers lost before the arm.
 In Core it checks the raider the tutorial downs and characters that explode
 on death.
 The main and reload scenarios check injuries from casket destruction and,
@@ -1113,7 +1124,8 @@ First built 2026-12-13 as version 0.1.0
 Departures from the proposal above, each now described where it applies:
 
 - Child `MissingPart`s the health tab doesn't list are skipped: in the game
-  alone, those under a missing part or at or under an added part (4.4).
+  alone, those under a missing part or at or under an added part (4.4). One
+  lost before the part above it keeps its record.
 - Merges don't pass on the incoming object's battle sentence (4.4).
 - With a live log entry, the mod adds the date, age and place, not attacker
   details; with an expired entry, it shows vanilla's sentence as the cause
@@ -1281,3 +1293,6 @@ reproduced these in the game. Each was checked against the build since.
 | A place's name could still change: its first letter became a capital as the wound was recorded, and the language's finishing touches made "Sector A east" "Sector An east" and one space of two (a later review) | **Fixed** (4.3, 4.5): a name is recorded as it was entered, and those rules see only its ends. Tested with a caravan given each such name, with settlements and places in orbit, and with the game's English, French, German and Korean rules. |
 | The settings page's menu checks passed with two choices that did nothing and two wrong labels: the first choice was picked while it was set already, and labels weren't read (the same review) | **Fixed:** each choice is picked with another one set, and the menu has to read as the test expects. Tested with such choices and labels put in for a run. |
 | The benchmark's size of the cached texts left out a field whose type had changed, without a word (the same review) | **Fixed:** each field it reads has to be there and of its type, or the run fails. Tested with one of another type put in for a run. |
+| A hand shot off before its arm named whoever took the arm once Anomaly's regeneration brought the arm back: losing the arm replaced the hand's condition, and its record with it (a later review) | **Fixed** (4.4): the parts already missing keep their records on their new conditions, and on a duplicate's. Tested with a finger, a hand and an arm lost to three attackers at three times, and a finger lost before the mod, saved before the arm grows back. |
+| A blast, an attack in unnatural darkness or a fishing bite that armor turned blunt read "not recorded (blunt)" (the same review) | **Fixed** (4.4): the hit is matched as it is dealt. Tested with the game's own rule for armor, made to take half of the hit, and every wound from the blast is checked. |
+| An anonymous cut aimed at a part, dealt inside an attack in unnatural darkness, took the darkness's cause (the same review) | **Fixed** (4.4): another hit inside an action's own takes nothing from it. Tested with four hits dealt inside an attack and inside a blast. |

@@ -39,6 +39,11 @@ namespace OldWounds
             /// </summary>
             public bool hit;
             public DamageInfo damage;
+            /// <summary>
+            /// The action's own hit on the patient (<see cref="IsActionHit"/>), or, with no context, one that something else
+            /// deals them inside it. An action beyond it applies to no damage dealt within.
+            /// </summary>
+            public bool struck;
         }
 
         // One stack per thread: the game adds hediffs on its main thread, but a frame must never leak to another.
@@ -55,7 +60,8 @@ namespace OldWounds
             Push(new Frame { context = context, platform = platform, source = performer });
 
         /// <summary>
-        /// Pushes a frame for a named hit or a matching anonymous hit during a specific action.
+        /// Pushes a frame for a hit that names its attacker, an action's own anonymous hit, or another anonymous hit dealt
+        /// inside one of those, which must not take its cause.
         /// </summary>
         internal static int PushHit(Pawn patient, DamageInfo dinfo)
         {
@@ -65,19 +71,51 @@ namespace OldWounds
             }
             if (FishingInjury.Matches(patient, dinfo))
             {
-                return Push(new Frame { context = WoundContext.Fishing, patient = patient, damage = dinfo });
+                return Push(new Frame { context = WoundContext.Fishing, patient = patient, damage = dinfo, struck = true });
             }
             if (depth == 0)
             {
                 return 0;
             }
+            int token = PushActionHit(patient, dinfo);
+            return token == 0 && InActionHit(patient) ? Push(new Frame { patient = patient, struck = true }) : token;
+        }
+
+        /// <summary>The contexts that apply only to the one hit the action deals.</summary>
+        private static bool IsActionHit(WoundContext context) =>
+            context is WoundContext.RoofCollapse or WoundContext.VoidAwakening or WoundContext.UnnaturalDarkness or WoundContext.Fishing
+                or WoundContext.BioferriteExtraction or WoundContext.Electroharvester || BlastSource.IsBlast(context);
+
+        /// <summary>Whether an action's own hit is being applied to this pawn, with no other hit inside it yet.</summary>
+        private static bool InActionHit(Pawn patient)
+        {
+            for (int i = depth - 1; i >= 0; i--)
+            {
+                if (stack[i].patient == patient && (stack[i].struck || IsActionHit(stack[i].context)))
+                {
+                    return stack[i].context != WoundContext.None;
+                }
+            }
+            return false;
+        }
+
+        private static int PushActionHit(Pawn patient, DamageInfo dinfo)
+        {
             ref Frame caller = ref stack[depth - 1];
+            // The blast's frame is pushed as it reaches the pawn, just before its hit.
+            if (caller.patient == patient && !caller.struck && BlastSource.IsBlast(caller.context)
+                && caller.source is Explosion blast && dinfo.Def == blast.damType)
+            {
+                Frame own = caller;
+                own.struck = true;
+                return Push(own);
+            }
             // A failed relocation under a landing object also uses the collapse category.
             // Only a roof falling in this cell can start this action.
             if (caller.context == WoundContext.RoofCollapse && caller.patient == null
                 && patient.Map == caller.origin && patient.Position == caller.cell && RoofHit(dinfo))
             {
-                return Push(WoundContext.RoofCollapse, patient);
+                return Push(new Frame { context = WoundContext.RoofCollapse, patient = patient, struck = true });
             }
             if (dinfo.HitPart != null)
             {
@@ -89,14 +127,14 @@ namespace OldWounds
                     && patient.TryGetComp<CompHoldingPlatformTarget>()?.CurrentlyHeldOnPlatform != true
                     && dinfo.HitPart == patient.health.hediffSet.GetBrain())
                 {
-                    return Push(WoundContext.VoidAwakening, patient, part: dinfo.HitPart);
+                    return Push(new Frame { context = WoundContext.VoidAwakening, patient = patient, part = dinfo.HitPart, struck = true });
                 }
                 return 0;
             }
             if (caller.context == WoundContext.UnnaturalDarkness && caller.patient == null && caller.source == patient
                 && DarknessDamage(dinfo.Def))
             {
-                return Push(WoundContext.UnnaturalDarkness, patient);
+                return Push(new Frame { context = WoundContext.UnnaturalDarkness, patient = patient, damage = dinfo, struck = true });
             }
             // Both platform actions let the game choose the part. By AddDirect the damage
             // already names a part, so check here, before applying the hit.
@@ -106,7 +144,7 @@ namespace OldWounds
             {
                 return 0;
             }
-            return Push(caller.context, patient, source: caller.source);
+            return Push(new Frame { context = caller.context, patient = patient, source = caller.source, struck = true });
         }
 
         private static bool PlatformDamage(WoundContext context, DamageDef damage) =>
@@ -128,6 +166,13 @@ namespace OldWounds
             damage == DamageDefOf.Scratch || damage == DamageDefOf.Bite || damage == DamageDefOf.Cut;
 
         internal static int BeginTutorial() => Push(new Frame { context = WoundContext.Tutorial });
+
+        /// <summary>
+        /// Whether a wound's damage is what its hit was dealt with. Armor that takes only part of sharp damage makes it blunt
+        /// before the wound is added.
+        /// </summary>
+        private static bool AsDealt(DamageDef dealt, DamageDef damage) => damage == dealt
+            || damage == DamageDefOf.Blunt && dealt?.armorCategory != null && dealt.armorCategory == DamageArmorCategoryDefOf.Sharp;
 
         private static bool RoofHit(DamageInfo hit) =>
             hit.Def == DamageDefOf.Crush && hit.Category == DamageInfo.SourceCategory.Collapse;
@@ -230,11 +275,16 @@ namespace OldWounds
         /// inside the hit sees it as it was dealt, as an emergence the hit sets off that wounds the host. The damage a
         /// frame inside the hit applies to, as what downed a pawn there, still becomes the hit's beyond it.
         /// </para>
+        /// <para>
+        /// An action known by its own hit, as a blast or an attack in unnatural darkness, applies to that hit's damage
+        /// alone, not to that of another hit dealt inside it, which its own frame marks as <see cref="Frame.struck"/>.
+        /// </para>
         /// </summary>
         internal static bool TryFind(Pawn patient, Hediff hediff, ref DamageInfo? dinfo, out Frame frame)
         {
             frame = default;
             bool found = false;
+            bool struck = false;
             for (int i = depth - 1; i >= 0; i--)
             {
                 if (stack[i].patient != patient)
@@ -248,7 +298,8 @@ namespace OldWounds
                         dinfo = Within(stack[i].damage, dinfo.Value);
                     }
                 }
-                else if (!found && MatchesAction(in stack[i], hediff, dinfo)
+                else if (!found && stack[i].context != WoundContext.None && !(struck && IsActionHit(stack[i].context))
+                    && MatchesAction(in stack[i], hediff, dinfo)
                     && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
                     && (stack[i].context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo))
                     && (!IsExposure(stack[i].context) || IsAnonymous(dinfo))
@@ -257,6 +308,7 @@ namespace OldWounds
                     frame = stack[i];
                     found = true;
                 }
+                struck |= stack[i].struck;
             }
             return found;
         }
@@ -268,13 +320,14 @@ namespace OldWounds
                 case WoundContext.RoofCollapse:
                     return IsAnonymous(dinfo) && RoofHit(dinfo.Value);
                 case WoundContext.UnnaturalDarkness:
-                    return IsAnonymous(dinfo) && DarknessDamage(dinfo.Value.Def);
+                case WoundContext.Fishing:
+                    return IsAnonymous(dinfo) && AsDealt(frame.damage.Def, dinfo.Value.Def);
                 case WoundContext.Lightning:
                 case WoundContext.ShortCircuit:
                 case WoundContext.BatteryExplosion:
                 case WoundContext.SkyfallerImpact:
                 case WoundContext.DeathExplosion:
-                    return IsAnonymous(dinfo) && frame.source is Explosion explosion && dinfo.Value.Def == explosion.damType;
+                    return IsAnonymous(dinfo) && frame.source is Explosion explosion && AsDealt(explosion.damType, dinfo.Value.Def);
                 case WoundContext.CorpseEaten:
                     return DirectLoss(hediff, dinfo, HediffDefOf.Bite);
                 case WoundContext.HarbingerTree:
@@ -294,8 +347,6 @@ namespace OldWounds
                     return BrainHit(frame, hediff, dinfo, DamageDefOf.ExecutionCut) && !dinfo.Value.AllowDamagePropagation;
                 case WoundContext.VoidAwakening:
                     return BrainHit(frame, hediff, dinfo, DamageDefOf.Burn);
-                case WoundContext.Fishing:
-                    return IsAnonymous(dinfo) && dinfo.Value.Def == frame.damage.Def;
                 case WoundContext.BioferriteExtraction:
                 case WoundContext.Electroharvester:
                     return IsAnonymous(dinfo) && PlatformDamage(frame.context, dinfo.Value.Def);

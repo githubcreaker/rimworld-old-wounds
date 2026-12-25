@@ -111,8 +111,12 @@ namespace OldWounds
             return candidate;
         }
 
-        /// <summary>After <see cref="HediffSet.AddDirect"/>: records the cause of the hediff it added.</summary>
-        internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo, HediffDef disease = null)
+        /// <summary>
+        /// After <see cref="HediffSet.AddDirect"/>: records the cause of the hediff it added. <paramref name="earlier"/> are
+        /// the records of the parts that were missing under a part being lost (<see cref="LostParts"/>).
+        /// </summary>
+        internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo, HediffDef disease = null,
+            List<(BodyPartRecord part, WoundCause cause)> earlier = null)
         {
             if (hediff == null || !Eligible(hediff))
             {
@@ -125,7 +129,7 @@ namespace OldWounds
             }
             // A copy of a wound, as on a pawn Anomaly duplicates: the source's cause, with its own date and place, not
             // one dated now; and none if the source had none, as a wound from before the mod.
-            bool isCopy = WoundCauses.TakeCopy(hediff, out WoundCause copiedCause);
+            bool isCopy = WoundCauses.TakeCopy(hediff, out WoundCause copiedCause, out var copiedUnder);
             // Merged into a wound the pawn had: that wound keeps its first cause and gains this one as the latest. A
             // merge while the pawn is being made is part of the old wound, so it isn't counted. Nor is one where either
             // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one. Where it merged
@@ -247,8 +251,9 @@ namespace OldWounds
             {
                 return;
             }
-            // Missing parts the health tab never shows get nothing. The game adds them with no damage: the hand and
-            // fingers under a missing arm, and the parts under an added part, such as the arm under a bionic arm,
+            LostParts.Restore(set, isCopy ? copiedUnder : earlier);
+            // Missing parts the health tab never shows get nothing of their own. The game adds them with no damage: the
+            // hand and fingers under a missing arm, and the parts under an added part, such as the arm under a bionic arm,
             // which goes on the shoulder. The tab's own list of the missing parts it shows decides, as a mod can change
             // it: Medical System Expansion 2 keeps the parts under a prosthesis, and shows one when it is shot off. The
             // game makes that list again at the end of each addition, so it is up to date here.
@@ -283,7 +288,7 @@ namespace OldWounds
         /// Whether the health tab lists the part as missing: the game's <see cref="HediffSet.GetMissingPartsCommonAncestors"/>,
         /// which leaves out the parts under a missing part and, in the game alone, those under an added part.
         /// </summary>
-        private static bool TabShowsMissing(HediffSet set, BodyPartRecord part)
+        internal static bool TabShowsMissing(HediffSet set, BodyPartRecord part)
         {
             List<Hediff_MissingPart> shown = set.GetMissingPartsCommonAncestors();
             for (int i = 0; i < shown.Count; i++)

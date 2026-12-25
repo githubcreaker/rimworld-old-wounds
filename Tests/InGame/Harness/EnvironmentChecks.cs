@@ -124,11 +124,11 @@ namespace OWTest
         private static List<Explosion> LightningAt(Map map, IntVec3 cell) =>
             CreatedBlasts(map, () => new WeatherEvent_LightningStrike(map, cell).FireEvent());
 
-        private void AdvanceBlast(Explosion blast, Pawn victim)
+        private void AdvanceBlast(Explosion blast, Pawn victim, Action<Pawn, Action> armor = null)
         {
             // The center is due immediately. Discard the outgoing wave before it reaches other tests.
             Map map = blast.Map;
-            PastArmor(victim, blast.DoTick);
+            (armor ?? PastArmor)(victim, blast.DoTick);
             if (!blast.Destroyed)
             {
                 blast.Destroy();
@@ -139,11 +139,11 @@ namespace OWTest
             Check(!victim.IsBurning() && !map.listerThings.ThingsOfDef(ThingDefOf.Fire).Any(), victim.LabelShort + "'s blast leaves no fire, on them or on the ground");
         }
 
-        private Pawn Strike(Map map, string name, Explosion blast)
+        private Pawn Strike(Map map, string name, Explosion blast, int amount = 6, Action<Pawn, Action> armor = null)
         {
             Pawn victim = MakeColonist(name, map, position: blast.Position);
-            blast.damAmount = 6;
-            AdvanceBlast(blast, victim);
+            blast.damAmount = amount;
+            AdvanceBlast(blast, victim, armor);
             return victim;
         }
 
@@ -352,12 +352,16 @@ namespace OWTest
                 "the collapse category alone cannot turn a blocked landing into roof damage");
         }
 
-        /// <summary>The scenario part that makes characters explode on death, with either kind of damage it can have.</summary>
+        /// <summary>
+        /// The scenario part that makes characters explode on death, with either kind of damage it can have, a bomb that
+        /// armor turns blunt and one with other hits dealt inside it.
+        /// </summary>
         private void DeathExplosionChecks(Map map, Func<IntVec3> clearArea)
         {
             var parts = (List<ScenPart>)AccessTools.Field(typeof(Scenario), "parts").GetValue(Find.Scenario);
             ScenPart part = ScenarioMaker.MakeScenPart(DefDatabase<ScenPartDef>.GetNamed("OnPawnDeathExplode"));
-            foreach (var (dies, hit, damage) in new[] { ("Fuse", "Keg", DamageDefOf.Bomb), ("Wick", "Torch", DamageDefOf.Flame) })
+            foreach (var (dies, hit, damage) in new[] { ("Fuse", "Keg", DamageDefOf.Bomb), ("Wick", "Torch", DamageDefOf.Flame),
+                ("Kindle", "Husk", DamageDefOf.Bomb), ("Clinker", "Marl", DamageDefOf.Bomb) })
             {
                 AccessTools.Field(typeof(ScenPart_OnPawnDeathExplode), "damage").SetValue(part, damage);
                 Pawn dying = MakeColonist(dies, map, position: clearArea());
@@ -368,7 +372,17 @@ namespace OWTest
                 finally { parts.Remove(part); }
                 if (Check(blasts.Count == 1 && blasts[0].Position == cell && blasts[0].damType == damage, dies + " explodes on death by the scenario's rule"))
                 {
-                    Strike(map, hit, blasts[0]);
+                    var stray = new List<Hediff>();
+                    Pawn victim = Strike(map, hit, blasts[0], hit == "Husk" ? 12 : 6, hit == "Husk" ? ThroughArmor
+                        : hit == "Marl" ? (Action<Pawn, Action>)((pawn, tick) => stray = WithStrayHits(pawn, () => PastArmor(pawn, tick))) : null);
+                    if (hit == "Marl")
+                    {
+                        var own = ListedWounds(victim).Except(stray).ToList();
+                        Check(own.Count > 0 && own.All(h => Cause(h)?.Context == WoundContext.DeathExplosion) && stray.Count >= 3
+                            && stray.All(h => Cause(h)?.Evidence == Evidence.Unrecorded && !Tip(h, victim).Contains("explosion on death")),
+                            "another mod's anonymous hits inside a blast aren't the blast's, a bomb's damage among them",
+                            string.Join("; ", own.Select(Describe)) + " / " + string.Join("; ", stray.Select(Describe)));
+                    }
                 }
             }
         }
@@ -423,6 +437,7 @@ namespace OWTest
             CheckBlast(FindVictim("Flare"), WoundContext.ShortCircuit, "electrical short circuit", null, "Flame", reload);
             CheckBlast(FindVictim("Flare"), WoundContext.ShortCircuit, "electrical short circuit", null, "Bomb", reload);
             CheckBlast(FindVictim("Keg"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Bomb", reload);
+            CheckBlast(FindVictim("Husk"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Blunt", reload);
             CheckBlast(FindVictim("Torch"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Flame", reload);
             foreach (var (def, label) in IncomingObjects())
             {
@@ -434,14 +449,14 @@ namespace OWTest
         {
             var wounds = victim == null ? new List<Hediff>() : ListedWounds(victim);
             var affected = wounds.Where(h => Cause(h)?.damageDef == damage).ToList();
-            Check(affected.Any(h => !h.combatLogText.NullOrEmpty()) && affected.All(h => Cause(h) is WoundCause c && c.Context == context && c.ContextDef == def
+            Check(affected.Any(h => !h.combatLogText.NullOrEmpty()) && wounds.All(h => Cause(h)?.Context == context) && affected.All(h => Cause(h) is WoundCause c && c.Context == context && c.ContextDef == def
                 && c.Evidence == Evidence.Contextual && c.Attacker == null && c.WeaponDef == null && c.Merges == 0
                 && c.Place == victim.MapHeld.Parent.LabelCap && c.Tick >= 0 && c.hasLongitude
                 && Tip(h, victim) is string tip && CountOf(tip, "Cause:") == 1 && (h.combatLogText.NullOrEmpty() ? HasTimeSince(tip) : HasOneTimeSince(tip))
                 && tip.Contains(GenDate.DateFullStringAt(c.absTick, Find.WorldGrid.LongLatOf(victim.MapHeld.Tile)))
                 && (h.combatLogText.NullOrEmpty() ? tip.Contains("Cause: " + label)
                     : CountOf(tip, Strip(h.combatLogText)) == 1 && CountOf(tip, "Blast source: " + label) == 1)),
-                (reload ? "after reload " : "") + (def ?? victim?.LabelShort) + " records " + label + " for " + damage,
+                (reload ? "after reload " : "") + (def ?? victim?.LabelShort) + " records only " + label + " for " + damage,
                 string.Join("\n", wounds.Select(h => Describe(h) + "\n" + Tip(h, victim))));
             if (!reload && victim?.LabelShort == "Storm" && affected.Count > 0)
             {

@@ -9,7 +9,7 @@ Most mods need neither: Old Wounds records the wounds a mod deals from what the 
 Old Wounds has no code for most mods. It records a wound's cause as the game adds it, from what the game holds then, and a mod's damage and conditions give it the same. What it goes by:
 
 - **Which conditions get a cause.** Those of the game's classes of wound, or of a class of yours built on one, `Hediff_Injury`, `Hediff_MissingPart` or Odyssey's `Hediff_PorcupineQuill`, whose def the game counts as bad (`HediffDef.isBad`). A condition of any other class gets none, even one that shows on the body as a wound does: its tooltip has the game's own cause line, where the game wrote one and the condition can never be hidden. A wound whose def isn't bad, as the injury a mod puts on a part growing back, gets none either.
-- **When.** As the condition is added through `HediffSet.AddDirect`, which `Pawn_HealthTracker.AddHediff` and the game's damage go through. One put straight into the pawn's `health.hediffSet.hediffs` gets none. One hidden from the player as it's added shows nothing, then or later, and a missing part the health tab doesn't list, as a hand under a missing arm, gets none.
+- **When.** As the condition is added through `HediffSet.AddDirect`, which `Pawn_HealthTracker.AddHediff` and the game's damage go through. One put straight into the pawn's `health.hediffSet.hediffs` gets none. One hidden from the player as it's added shows nothing, then or later, and a missing part the health tab doesn't list, as a hand lost with its arm, gets none. A hand lost before the arm keeps the record it had, on the new condition the game makes for it, or an `Unrecorded` one with no date if it had none.
 - **Who dealt it.** Damage whose `DamageInfo` names an `Instigator`, a `Weapon` or a `WeaponLinkedHediff` is theirs. To have yours credited, give its `DamageInfo` the attacker and, where there is one, the weapon, then deal it with `Thing.TakeDamage`, or pass it to `AddHediff` with the condition you add.
 - **Damage that names no one, and a wound added with no damage,** take their cause from what is happening to the pawn:
   - Damage inside a hit on the same pawn that names its attacker, as extra damage a damage worker deals, is that hit's. A wound added there with no damage isn't.
@@ -46,7 +46,7 @@ public static bool WoundCauses.TryGet(Hediff hediff, out WoundCause cause)
 
 Old Wounds records a cause for injuries, for missing body parts that the health tab lists, and for porcupine quills (Odyssey). It's false for any other condition, and for:
 
-- A missing part the health tab doesn't list, as a hand under a missing arm.
+- A missing part the health tab doesn't list, as a hand lost with its arm. One lost before the arm keeps its own record.
 - One of those whose def the game doesn't count as bad (`HediffDef.isBad` is false), as an injury a mod puts on a part growing back.
 - A wound from before Old Wounds was added to the game, until an injury merges into it.
 - A null hediff.

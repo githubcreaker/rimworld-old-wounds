@@ -30,7 +30,7 @@ RimWorld describes many combat injuries in the battle log. The tooltip keeps tha
 - **Exposure.** Old Wounds can identify extreme cold, extreme heat, burning ground and vacuum. For burning ground it can also name the terrain.
 - **Repeated injuries.** When RimWorld merges injuries on one body part, the tooltip keeps the first cause, counts later hits and shows the most recent one. Several pieces of the same blast hitting that wound at once count as one hit.
 - **Porcupine quills (Odyssey).** Quills stay in the wound until removed, usually by surgery. The tooltip distinguishes a porcupine's attack from its defensive quills. Even starting a fire that hurts a porcupine can trigger its defense. Each additional quill on the same part counts, even when several arrive together.
-- **Regrown body parts (Anomaly).** When a ghoul's or a void-touched colonist's lost arm comes back, its wound says "body part growing back". A hand still missing under it keeps the cause and date of the lost arm.
+- **Regrown body parts (Anomaly).** When a ghoul's or a void-touched colonist's lost arm comes back, its wound says "body part growing back". A hand lost with the arm takes the arm's cause and date. A hand lost earlier keeps its own.
 - **Metalhorrors (Anomaly).** Wounds from an emergence say "a metalhorror emerged" or "a metalhorror emerged during surgical inspection". The incision still names the doctor. The emergence gives no details about the infection.
 - **Deathless pawns (Biotech).** If the game destroys a pawn's brain when downing them, the tooltip says "brain destroyed when Joe was downed". A separate "Downed by:" line gives the cause of the downing. A direct hit that destroys the brain keeps its usual description.
 

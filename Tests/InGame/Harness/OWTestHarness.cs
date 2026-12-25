@@ -639,11 +639,12 @@ namespace OWTest
             Operate(ann, mara, install, annShoulder, failure);
             List<Hediff> fromFailure = ann.health.hediffSet.hediffs.Where(h => !before.Contains(h) && (h is Hediff_Injury || h is Hediff_MissingPart)).ToList();
             Check(fromFailure.Count > 0 && !ann.health.hediffSet.hediffs.Any(h => h is Hediff_AddedPart), "Mara's failed operation wounds Ann and installs nothing");
-            // Where it takes off a part, the parts under it, which the health tab doesn't show, record nothing.
+            // Where it takes off a part, the parts under it, which the health tab doesn't show, record nothing, or the same
+            // failure if it took them off first.
             List<Hediff> underLost = fromFailure.Where(h => h is Hediff_MissingPart && h.Part.parent != null
                 && ann.health.hediffSet.PartIsMissing(h.Part.parent)).ToList();
-            Check(fromFailure.Count > 0 && fromFailure.Except(underLost).All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed
-                && c.Doctor == "Mara") && underLost.All(h => Cause(h) == null),
+            bool Failure(Hediff h) => Cause(h) is WoundCause c && c.Context == WoundContext.Operation && c.Failed && c.Doctor == "Mara";
+            Check(fromFailure.Count > 0 && fromFailure.Except(underLost).All(Failure) && underLost.All(h => Cause(h) == null || Failure(h)),
                 "each wound from it records Mara's failed operation", string.Join("; ", fromFailure.Select(Describe)));
             tip = fromFailure.Count > 0 ? Tip(fromFailure[0], ann) : "";
             Check(tip.Contains("Cause: failed operation by Mara: "), "their tooltip says the operation failed", tip);
@@ -2266,14 +2267,15 @@ namespace OWTest
                     target.TakeDamage(Propagating(damage, 2f, beast, target.RaceProps.body.corePart));
                 }
                 List<Hediff> left = target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
-                // The parts under a part the second hit takes off, which the health tab doesn't list, record nothing.
+                // The parts under a part the second hit takes off, which the health tab doesn't list, record nothing, or an
+                // earlier hit of these that took them off first.
                 List<Hediff> under = UnderLostParts(target, left);
                 left = left.Except(under).ToList();
                 if (left.FirstOrDefault(FromSecond) is Hediff second)
                 {
                     Sample("the second hit of Alpha Animals' " + damage.label + " on a " + target.KindLabel, Tip(second, target));
                 }
-                Check(left.Any(FromSecond) && left.All(Named) && under.All(h => Cause(h) == null), "Alpha Animals' " + damage.label + " on a "
+                Check(left.Any(FromSecond) && left.All(Named) && under.All(h => Cause(h) == null || Named(h)), "Alpha Animals' " + damage.label + " on a "
                     + target.KindLabel + ", and the second hit it deals inside the first, which names no one, each name the animal; the parts under a part it takes off record nothing",
                     string.Join("; ", left.Concat(under).Select(Describe)));
             }
@@ -2536,14 +2538,15 @@ namespace OWTest
                     && c.quality == (int)QualityCategory.Good),
                     "its wounds on " + name + " record Wes and the good " + weapon.label, all);
                 // Each wound, and the latest injury merged into it, is the shot's, or a flamethrower's fire's burn. A part
-                // lost with all under it: the parts under it, which the health tab doesn't show, record nothing.
+                // lost with all under it: the parts under it, which the health tab doesn't show, record nothing, or an earlier
+                // one of its hits that took them off first.
                 bool Shots(Hediff h, WoundCause c) => c != null && c.Evidence == Evidence.Observed
                     && (c.WeaponDef == weapon.defName ? c.Attacker == "Wes"
                         : fire && c.WeaponDef == null && h.def == DamageDefOf.Burn.hediff && (c.Attacker == "Wes" || c.Attacker == aFire));
                 List<Hediff> under = wounds.Where(h => h is Hediff_MissingPart && h.Part.parent != null
                     && target.health.hediffSet.PartIsMissing(h.Part.parent)).ToList();
                 Check(wounds.Except(under).All(h => Shots(h, Cause(h)) && (Cause(h).Merges == 0 || Shots(h, Cause(h).Last)))
-                    && under.All(h => Cause(h) == null),
+                    && under.All(h => Cause(h) == null || Shots(h, Cause(h))),
                     "every wound it gave " + name + ", and the latest merged into it, records the shot"
                     + (fire ? ", or is a burn from a fire it started" : ""), all);
                 // No wound is made worse by the shot that made it: a blast's pieces on one part are one event.
@@ -3587,7 +3590,9 @@ namespace OWTest
             List<Hediff> before = gus.health.hediffSet.hediffs.ToList();
             Operate(gus, doctor, inspection, null, null);
             List<Hediff> added = gus.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
-            // The parts under a part taken off, as the tongue under a jaw the incision takes off, record nothing.
+            // The parts under a part taken off, as the tongue under a jaw the incision takes off, record nothing unless they
+            // were taken off first.
+            bool First(Hediff h) => Cause(h) is WoundCause c && (c.Context == WoundContext.Emergence || c.damageDef == DamageDefOf.SurgicalCut.defName);
             List<Hediff> under = UnderLostParts(gus, added);
             added = added.Except(under).ToList();
             // The inspection's incision is a cut too, from its own kind of damage.
@@ -3595,7 +3600,7 @@ namespace OWTest
             Hediff incision = added.FirstOrDefault(h => Cause(h)?.damageDef == DamageDefOf.SurgicalCut.defName);
             Check(implant.Emerging && emerged.Count > 0 && emerged.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Contextual
                     && c.Context == WoundContext.Emergence && c.Operation == inspection.label && c.Doctor == null && c.Attacker == null)
-                    && under.All(h => Cause(h) == null),
+                    && under.All(h => Cause(h) == null || First(h)),
                 "the metalhorror emerges during Gus's surgical inspection, and its wounds are the emergence's, not " + doctorName
                 + "'s; the parts under a part taken off record nothing", string.Join("; ", added.Concat(under).Select(Describe)));
             string tip = emerged.Count > 0 ? Tip(emerged[0], gus) : "";
@@ -3623,7 +3628,7 @@ namespace OWTest
             emerged = emerged.Except(under).ToList();
             tip = emerged.Count > 0 ? Tip(emerged[0], hal) : "";
             Check(emerged.Count > 0 && emerged.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Emergence && c.Operation == null)
-                && under.All(h => Cause(h) == null) && tip.Contains("Cause: a metalhorror emerged") && !tip.Contains("emerged during"),
+                && under.All(h => Cause(h) == null || First(h)) && tip.Contains("Cause: a metalhorror emerged") && !tip.Contains("emerged during"),
                 "outside an operation, Hal's wounds say only that a metalhorror emerged; the parts under a part taken off record nothing", tip);
             Sample("a wound from a metalhorror's emergence", tip);
             hal.health.RemoveHediff(implant);
@@ -8220,6 +8225,101 @@ namespace OWTest
                 harmony.Unpatch(hit, HarmonyPatchType.Prefix, harmony.Id);
                 unarmored = null;
             }
+        }
+
+        private static Pawn armored;
+
+        // The game's own rule for armor that takes half of a hit, which turns a sharp one blunt. It normally depends on chance:
+        // try seeds until it does, and leave a point of damage so that every piece of the hit wounds.
+        private static bool HalveSharp(Pawn pawn, float amount, ref DamageDef damageDef, ref float __result,
+            ref bool deflectedByMetalArmor, ref bool diminishedByMetalArmor)
+        {
+            if (pawn != armored || damageDef.armorCategory != DamageArmorCategoryDefOf.Sharp)
+            {
+                return true;
+            }
+            DamageDef dealt = damageDef;
+            var rule = AccessTools.Method(typeof(ArmorUtility), "ApplyArmor");
+            for (int seed = 1; seed <= 100 && damageDef == dealt; seed++)
+            {
+                object[] args = { amount, 0f, 1f, null, dealt, pawn, false };
+                Rand.PushState(seed);
+                try { rule.Invoke(null, args); }
+                finally { Rand.PopState(); }
+                __result = UnityEngine.Mathf.Max((float)args[0], 1f);
+                damageDef = (DamageDef)args[4];
+            }
+            deflectedByMetalArmor = false;
+            diminishedByMetalArmor = false;
+            return false;
+        }
+
+        /// <summary>Runs an action in which the game hits the victim, with armor taking half of each sharp hit.</summary>
+        private static void ThroughArmor(Pawn victim, Action action)
+        {
+            var harmony = new Harmony("owtest.halfarmor");
+            var rule = AccessTools.Method(typeof(ArmorUtility), nameof(ArmorUtility.GetPostArmorDamage));
+            armored = victim;
+            try
+            {
+                harmony.Patch(rule, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(HalveSharp)));
+                action();
+            }
+            finally
+            {
+                harmony.Unpatch(rule, HarmonyPatchType.Prefix, harmony.Id);
+                armored = null;
+            }
+        }
+
+        private static Pawn struckPawn;
+        private static Action insideHit;
+
+        private static void InsideHit(Thing thing)
+        {
+            if (thing == struckPawn && insideHit is Action action)
+            {
+                insideHit = null;
+                action();
+            }
+        }
+
+        /// <summary>
+        /// Runs an action in which the game hits the victim, and deals them more inside that hit, before it wounds them, as
+        /// another mod's patch could: an anonymous cut and bite to the torso and a cut and a bomb's damage to any part.
+        /// Returns the wounds of these.
+        /// </summary>
+        private static List<Hediff> WithStrayHits(Pawn victim, Action action)
+        {
+            var stray = new List<Hediff>();
+            var harmony = new Harmony("owtest.strayhits");
+            var apply = AccessTools.Method(typeof(DamageWorker_AddInjury), nameof(DamageWorker_AddInjury.Apply));
+            struckPawn = victim;
+            insideHit = () =>
+            {
+                var before = victim.health.hediffSet.hediffs.ToList();
+                foreach (DamageDef aimed in new[] { DamageDefOf.Cut, DamageDefOf.Bite })
+                {
+                    victim.TakeDamage(Plain(aimed, 2f, null, victim.RaceProps.body.corePart));
+                }
+                foreach (DamageDef loose in new[] { DamageDefOf.Cut, DamageDefOf.Bomb })
+                {
+                    victim.TakeDamage(Plain(loose, 2f, null, null));
+                }
+                stray.AddRange(ListedWounds(victim).Except(before));
+            };
+            try
+            {
+                harmony.Patch(apply, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(InsideHit)));
+                action();
+            }
+            finally
+            {
+                harmony.Unpatch(apply, HarmonyPatchType.Prefix, harmony.Id);
+                struckPawn = null;
+                insideHit = null;
+            }
+            return stray;
         }
 
         private sealed class CustomBill : Bill_Medical

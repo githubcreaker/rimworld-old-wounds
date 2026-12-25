@@ -15,7 +15,7 @@ First release for RimWorld 1.7. Requires Harmony. No DLC required.
 - Old Wounds identifies roof collapses and explosions from lightning, electrical short circuits, batteries, falling objects and the scenario option that makes characters explode on death. A blast that hits after a save and reload keeps its source.
 - Wounds on corpses can show who ate a body part, who extracted a skull (Ideology) or that a harbinger tree digested a part (Anomaly). Each loss has its own time.
 - Old Wounds identifies injuries from an unmet luciferium need, a death acidifier, a subcore ripscanner (Biotech), a depleted power cell (Biotech or Odyssey) and Void Awakening (Anomaly).
-- A lost body part that grows back (Anomaly) says so. Parts still missing under it keep the cause and date of the original loss.
+- A lost body part that grows back (Anomaly) says so. Parts lost with it and still missing take its cause and date. Parts lost earlier keep their own.
 - Ritual blinding and scarification (Ideology) name the performer when known. Psychic injuries from chronophagy, philophagy and psychophagy (Anomaly) name the ritual.
 - Cuts from manual bioferrite extraction name the worker when known. Burns from an electroharvester name the device (Anomaly).
 - When organ decay destroys an organ, the tooltip dates the loss and gives the cause as "organ decay". A disease that could have destroyed a missing part appears as a probable cause. Known causes such as operations and gunshots take priority.

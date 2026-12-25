@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using HarmonyLib;
@@ -122,6 +123,14 @@ namespace OWTest
                     }
                 }
 
+                // Armor can turn a bite blunt.
+                Pawn padded = MakeColonist("Tarp", map);
+                fishingOptions = new List<NegativeFishingOutcomeDef> { DefDatabase<NegativeFishingOutcomeDef>.GetNamed("PiranhaBite") };
+                Fish(padded, ThroughArmor);
+                Check(ListedWounds(padded).Count > 0 && ListedWounds(padded).All(h => Cause(h)?.ContextDef == "PiranhaBite" && Cause(h).damageDef == "Blunt"
+                    && Tip(h, padded).Contains("Cause: fishing accident (" + fishingOptions[0].letterLabel + ")")),
+                    "a fish's bite that armor turned blunt still names the fish", string.Join("; ", ListedWounds(padded).Select(Describe)));
+
                 // Both can bite for exactly the same amount. The letter must distinguish the fish.
                 Pawn choice = MakeColonist("Reed", map);
                 fishingOptions = new List<NegativeFishingOutcomeDef> { DefDatabase<NegativeFishingOutcomeDef>.GetNamed("PiranhaBite"),
@@ -160,12 +169,12 @@ namespace OWTest
                 Rand.PopState();
             }
 
-            void Fish(Pawn pawn)
+            void Fish(Pawn pawn, Action<Pawn, Action> armor = null)
             {
                 var driver = new JobDriver_Fish { pawn = pawn, job = JobMaker.MakeJob(JobDefOf.Fish, map.Center, pawn.Position) };
                 var finish = (Toil)AccessTools.Method(typeof(JobDriver_Fish), "CompleteFishingToil").Invoke(driver, null);
                 finish.actor = pawn;
-                PastArmor(pawn, finish.initAction);
+                (armor ?? PastArmor)(pawn, finish.initAction);
                 driver.ClearToils();
             }
         }

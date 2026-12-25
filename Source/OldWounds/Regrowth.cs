@@ -5,7 +5,8 @@ using Verse;
 namespace OldWounds
 {
     // Regeneration (Anomaly) takes away a missing part, then puts a plain wound on the part that came back. Neither
-    // step says why. They follow each other at once on one part, so remember the last part to come back.
+    // step says why. They follow each other at once on one part, so remember the last part to come back, on any pawn. A
+    // mod that takes away several before it wounds any is recognized only for the last (INJURY-SOURCES.md).
     internal static class Regrowth
     {
         // Only IDs and the body's own record of the part. Never hold the pawn or its wound here.
@@ -25,7 +26,8 @@ namespace OldWounds
             pawnId = pawn.thingIDNumber;
             tick = Find.TickManager.TicksGame;
             // The hand and fingers go with an arm. They have no record while the health tab lists only the arm. Once it
-            // is back the tab lists the hand, which the same event took.
+            // is back the tab lists the hand, which the same event took. A hand lost before the arm kept its own record
+            // (LostParts).
             if (!WoundCauses.TryGet(lost, out WoundCause cause))
             {
                 return;

@@ -51,28 +51,34 @@ namespace OldWounds
         [HarmonyPatch(typeof(HediffSet), nameof(HediffSet.AddDirect))]
         private static class HediffSet_AddDirect
         {
-            private static void Prefix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo, out HediffDef __state)
+            private static void Prefix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo,
+                out (HediffDef disease, List<(BodyPartRecord part, WoundCause cause)> earlier) __state)
             {
-                __state = null;
+                __state = default;
                 try
                 {
+                    if (hediff is Hediff_MissingPart lost)
+                    {
+                        __state.earlier = LostParts.Under(__instance, lost.Part);
+                    }
                     if (!dinfo.HasValue && hediff is Hediff_MissingPart missing && missing.lastInjury == null
                         && missing.def == HediffDefOf.MissingBodyPart && missing.Part != null)
                     {
-                        __state = Capture.PossibleDisease(__instance, missing.Part);
+                        __state.disease = Capture.PossibleDisease(__instance, missing.Part);
                     }
                 }
                 catch (Exception e)
                 {
-                    WoundCauses.ReportOnce("disease", e);
+                    WoundCauses.ReportOnce("lost part", e);
                 }
             }
 
-            private static void Postfix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo, HediffDef __state)
+            private static void Postfix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo,
+                (HediffDef disease, List<(BodyPartRecord part, WoundCause cause)> earlier) __state)
             {
                 try
                 {
-                    Capture.AfterAdd(__instance, hediff, dinfo, __state);
+                    Capture.AfterAdd(__instance, hediff, dinfo, __state.disease, __state.earlier);
                 }
                 catch (Exception e)
                 {
