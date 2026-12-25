@@ -4191,6 +4191,10 @@ namespace OWTest
             // wound's "On record for" line from showing until the clock catches up.
             List<string> ahead = DatedAfterClock(map);
             Check(ahead.Count == 0, "no test wound is dated after the clock the colony is saved at", string.Join("; ", ahead));
+            // One of these would grow a part back once the game runs, before or after the load compares the wounds.
+            List<string> growing = AllTestPawns(map).Where(p => p.health.hediffSet.HasRegeneration && p.health.hediffSet.hediffs.Any(h => h is Hediff_MissingPart))
+                .Select(p => p.LabelShort).ToList();
+            Check(growing.Count == 0, "no test pawn with a lost part is saved regenerating", string.Join(", ", growing));
             Hediff stale = StaleCause(map);
             List<string> expected = Signatures(map);
             File.WriteAllLines(ExpectFile, expected);

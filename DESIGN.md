@@ -126,10 +126,12 @@ Keep it with the condition, and show it better than a gray sentence.
 3. **Never reveal what the game hides.** See section 4.6.
 
 4. **Leave vanilla fields alone.** `combatLogText`, `tickAdded` and the source
-   fields are read, not written. Other mods use them. There is one exception:
-   where the game replaces the condition of a part already lost, the mod puts
-   the old condition's own sentence and time back on the new one (4.4). It
-   never writes a text or a time of its own there.
+   fields are read, not written. Other mods use them. There is one exception,
+   for lost parts (4.4). Where the game replaces the condition of a part already
+   lost, the mod puts the old condition's own sentence and time back on the new
+   one. Where a lost part grows back, the mod gives its sentence and time to the
+   parts lost with it, whose conditions the game leaves in place. It never
+   writes a text or a time of its own there.
 
 5. **The cause is stored on the hediff itself,** so it is saved, moved and
    discarded with it.
@@ -308,7 +310,8 @@ kept alive. Both stay behind where the old condition is or may have been hidden
 hidden marker, the tooltip would show them. It then dates from the loss of the
 part above. A part the tab listed with no record, as one lost before the mod
 was added, gets a `BeforeMod` one, so it still shows its sentence and how long it
-has been on record. A part lost with one that comes back takes the sentence and
+has been on record. Where the old condition may have been hidden, it gets an
+`Unrecorded` one with no time instead. A part lost with one that comes back takes the sentence and
 time along with the record.
 
 Anomaly's duplication leaves out a condition on a part the copy no longer has,

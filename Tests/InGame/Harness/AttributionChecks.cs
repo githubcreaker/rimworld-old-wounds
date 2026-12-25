@@ -109,6 +109,7 @@ namespace OWTest
                 }
                 patient.health.RemoveHediff(next);
             }
+            StopRegenerating(patient);
             Check(MissingPart(patient, hand) == null, "the hand comes back after the arm", Parts(patient, arm));
             var fingers = hand.parts.Select(p => MissingPart(patient, p)).ToList();
             Check(fingers.Count > 0 && fingers.All(f => f != null && Fields(Cause(f)) == shot),
@@ -275,6 +276,7 @@ namespace OWTest
                 string shot = Fields(Cause(lostHand));
                 string sentence = lostHand?.combatLogText;
                 GrowUntilBack(pawn, hand);
+                StopRegenerating(pawn);
                 List<BodyPartRecord> listed = pawn.health.hediffSet.GetMissingPartsCommonAncestors().Select(m => m.Part).ToList();
                 Check(MissingPart(pawn, hand) == null && hand.parts.All(listed.Contains) && CheckEarlierTooltips(pawn, map, armTick, out tips)
                     && shot.Contains("Siskin") && hand.parts.Skip(3).Select(p => MissingPart(pawn, p)).All(m => Fields(Cause(m)) == shot && m.combatLogText == sentence),
@@ -290,6 +292,12 @@ namespace OWTest
             }
         }
 
+        /// <summary>
+        /// Once a check of regeneration is done. A pawn saved with it would go on growing parts back as soon as the game
+        /// runs, and the reload would find other wounds than were saved. SaveColony checks that none does.
+        /// </summary>
+        private static void StopRegenerating(Pawn pawn) => pawn.health.RemoveHediff(pawn.health.hediffSet.GetFirstHediffOfDef(HediffDefOf.VoidTouched));
+
         /// <summary>An arm from before the mod, with only the game's sentence, gives that and its time to the hand it took.</summary>
         private void OldArmCheck(Map map, Pawn attacker)
         {
@@ -303,6 +311,7 @@ namespace OWTest
             int added = lost.tickAdded;
             Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + GenDate.TicksPerHour);
             GrowUntilBack(patient, arm);
+            StopRegenerating(patient);
             Hediff_MissingPart under = MissingPart(patient, hand);
             string tip = under == null ? "" : Tip(under, patient);
             Check(MissingPart(patient, arm) == null && under != null && Cause(under) == null && under.tickAdded == added
@@ -361,6 +370,7 @@ namespace OWTest
             PassHour();
             GrowUntilBack(grower, arm);
             GrowUntilBack(grower, hand);
+            StopRegenerating(grower);
             after = hand.parts.Select(p => MissingPart(grower, p)).ToList();
             Check(lostHand != null && lostHand.Visible && MissingPart(grower, hand) == null
                 && after.All(h => ShowsNoOnset(h, grower, armTick) && Cause(h)?.Evidence == Evidence.Hidden),
