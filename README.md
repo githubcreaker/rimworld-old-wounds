@@ -65,6 +65,8 @@ You can load a save without Old Wounds. **Saving again without it removes the wo
 
 ### Using Who shot my leg off?
 
+You don't need this mod with Old Wounds. Old Wounds also keeps the battle log sentence after a fight leaves the log and shows how long ago the wound happened, including on wounds from before you installed it. If you'd like to keep both, they work together.
+
 Old Wounds works alongside Tixiv's [original](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) or its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621). Subscribe to only one of those two versions. They share a package ID, so subscribing to both causes a startup error even if neither is active.
 
 When the other mod shows a battle log sentence with the time since the injury, Old Wounds skips the duplicate text. It can still add the date, age, place and later damage. Its time settings apply only to the times it adds. The other mod may also show a sentence for a condition Old Wounds skips because it can be hidden. A notice in Mod options and the startup log tells you when either version is active.
