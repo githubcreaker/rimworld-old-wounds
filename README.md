@@ -68,7 +68,7 @@ You can load a save without Old Wounds. **Saving again without it removes the wo
 
 ### Using Who shot my leg off?
 
-You don't need this mod with Old Wounds. Old Wounds also keeps the battle log sentence after a fight leaves the log and shows how long ago the wound happened, including on wounds from before you installed it. If you'd like to keep both, they work together.
+Old Wounds replaces this mod, so you don't need both. Like Who shot my leg off?, it keeps the battle log sentence after a fight leaves the log and shows how long ago the wound happened, including on wounds from before you installed it. It also covers many injuries the battle log never describes, such as those from operations, extreme cold, quests and rituals. If you'd like to keep both, they work together.
 
 Old Wounds works alongside Tixiv's [original](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) or its [1.7 port](https://steamcommunity.com/sharedfiles/filedetails/?id=3852896621). Subscribe to only one of those two versions. They share a package ID, so subscribing to both causes a startup error even if neither is active.
 

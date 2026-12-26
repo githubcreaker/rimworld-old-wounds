@@ -45,7 +45,12 @@ You can also inspect wounds on a corpse. If a body part was eaten or a skull was
 
 In Options > Mod options > Old Wounds, choose the date, the time since the injury or both. You can also show age and place, change the order and separator, and highlight names and elapsed time. Changes apply immediately to existing wounds too.
 
-Inspired by Tixiv's "Who shot my leg off?" and written from scratch with none of that mod's code. You don't need "Who shot my leg off?" with Old Wounds, which also keeps the battle log sentence and shows how long ago the wound happened. Old Wounds also works alongside the original or its 1.7 port. When the other mod shows a battle log sentence with the time since the injury, Old Wounds skips the duplicate text and can still add the date, age, place and later damage.
+Old Wounds replaces Tixiv's "Who shot my leg off?", the mod that inspired it, so you don't need both. Like that mod, it keeps the battle log sentence after the fight leaves the log and shows how long ago the wound happened. It also covers many injuries the battle log never describes, such as those from operations, extreme cold, quests and rituals, and can show the date, the place and the pawn's age. Old Wounds is written from scratch with none of that mod's code.
 
-Requires RimWorld 1.7 and Harmony. No DLC required.</description>
+If you'd like to keep both, Old Wounds works alongside the original or its 1.7 port. When the other mod shows a battle log sentence with the time since the injury, Old Wounds skips the duplicate text and can still add the date, age, place and later damage.
+
+Requires RimWorld 1.7 and Harmony. No DLC required.
+
+Source: https://github.com/githubcreaker/rimworld-old-wounds
+Changes in each version: https://github.com/githubcreaker/rimworld-old-wounds/blob/main/CHANGELOG.md</description>
 </ModMetaData>
