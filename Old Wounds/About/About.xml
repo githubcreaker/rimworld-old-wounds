@@ -27,7 +27,7 @@ Combat injuries keep their battle log descriptions even after the fight leaves t
 
 If several burns merge into one wound, you can still see the first cause, how often the burn got worse and what caused the latest damage. When a wound heals, a scar is cured or a missing part is replaced, its record goes away.
 
-Old Wounds adds no cause or date for wounds hidden when they first appeared. Its own text calls a hidden attacker "an unseen attacker". The game's battle log sentences appear unchanged and may say more.
+Old Wounds is careful not to spoil what RimWorld keeps hidden. For example, nothing in its tooltips hints that a pawn carries a metalhorror (Anomaly). When one emerges, the wounds say so, but not how the pawn was infected. Wounds hidden when they first appeared get no cause or date, even after you discover them, and a hidden attacker is only "an unseen attacker". The game's battle log sentences appear unchanged and may say more.
 
 You can add Old Wounds to an existing save. Older wounds can show details the game still knows. Old Wounds records further damage from then on. Saving without the mod removes the records it added.
 

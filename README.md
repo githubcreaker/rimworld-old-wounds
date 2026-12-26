@@ -4,6 +4,8 @@ Hover over a wound, scar or missing body part on RimWorld's Health tab to see wh
 
 Requires RimWorld 1.7 and [Harmony](https://steamcommunity.com/sharedfiles/filedetails/?id=2009463077). No DLC required.
 
+Get it from the [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3863397236). Without Steam, extract the ZIP from the [latest release](https://github.com/githubcreaker/rimworld-old-wounds/releases/latest) into the game's `Mods` folder.
+
 Inspired by Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) and written from scratch. See [Credits](#credits).
 
 ## What it shows
@@ -31,7 +33,7 @@ RimWorld describes many combat injuries in the battle log. The tooltip keeps tha
 - **Repeated injuries.** When RimWorld merges injuries on one body part, the tooltip keeps the first cause, counts later hits and shows the most recent one. Several pieces of the same blast hitting that wound at once count as one hit.
 - **Porcupine quills (Odyssey).** Quills stay in the wound until removed, usually by surgery. The tooltip distinguishes a porcupine's attack from its defensive quills. Even starting a fire that hurts a porcupine can trigger its defense. Each additional quill on the same part counts, even when several arrive together.
 - **Regrown body parts (Anomaly).** When a ghoul's or a void-touched colonist's lost arm comes back, its wound says "body part growing back". A hand lost with the arm takes the arm's cause and date. A hand lost earlier keeps its own.
-- **Metalhorrors (Anomaly).** Wounds from an emergence say "a metalhorror emerged" or "a metalhorror emerged during surgical inspection". The incision still names the doctor. The emergence gives no details about the infection.
+- **Metalhorrors (Anomaly).** Wounds from an emergence say "a metalhorror emerged" or "a metalhorror emerged during surgical inspection", but not how the pawn was infected. The incision still names the doctor.
 - **Deathless pawns (Biotech).** If the game destroys a pawn's brain when downing them, the tooltip says "brain destroyed when Joe was downed". A separate "Downed by:" line gives the cause of the downing. A direct hit that destroys the brain keeps its usual description.
 
 A cause stays in your save for as long as the wound lasts. When the wound heals, the scar is cured or the missing part is replaced, its record goes away. Anomaly's obelisk copies a pawn's wound records along with the wounds.
@@ -41,7 +43,7 @@ A cause stays in your save for as long as the wound lasts. When the wound heals,
 - **Old injuries.** Wounds the game gives a pawn while creating them read "unknown, from before Vex was first seen", with no date. This includes injuries on ancient pod occupants and corpses created with a map. The same applies to wounds restored from a Character Editor preset, including when cloning a pawn.
 - **Refugees and quests.** Injuries a refugee brings to a rescue site or a crashed pod say "found wounded", with no date. A quest guest prepared before arrival can say "found wounded during a quest". When a quest downs someone already on the map, their wounds say "injured during a quest" and include the date and place.
 - **Other unknown causes.** If Old Wounds sees a new wound but can't identify its cause, the tooltip says "not recorded". It can still give the damage type and shows the time, age and place when known.
-- **Hidden information.** Old Wounds adds no cause or date for a wound hidden when it first appeared, even if you discover it later. Its own text calls a hidden attacker "an unseen attacker" and hides the identity of an animal that left defensive quills. RimWorld's battle log sentences appear unchanged and may say more.
+- **Hidden information.** Old Wounds is careful not to spoil what RimWorld keeps hidden. For example, nothing in its tooltips hints that a pawn carries a metalhorror (Anomaly). A wound hidden when it first appeared gets no cause or date, even after you discover it. A hidden attacker is only "an unseen attacker", and an animal you couldn't see stays unnamed when its defensive quills hit someone. RimWorld's battle log sentences appear unchanged and may say more.
 
 Some other conditions, such as psychic shock from a lance or dirt kicked into the eyes, also have a battle log sentence. Old Wounds can show that sentence and how long the condition has been on record without saving anything extra. It skips conditions the game can hide and those with no sentence, such as toxic buildup from a bite. A limb growing back in Vanilla Psycasts Expanded also gets no wound record.
 
