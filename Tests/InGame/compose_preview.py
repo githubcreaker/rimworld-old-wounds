@@ -2,12 +2,12 @@
 # requires-python = ">=3.14"
 # dependencies = ["pillow"]
 # ///
-"""Compose the Workshop preview, About/Preview.png, from the screenshot `python3 -I Tests/run.py game --preview DIR --mouse 620,337` saves.
+"""Compose the plain Workshop preview, which compose_starfield_preview.py builds on, from the screenshot `python3 -I Tests/run.py game --preview DIR --mouse 620,337` saves.
 
 The title goes on the left, in the given font; on the right, the health tab and the tooltip of the wound the mouse is
 on, lifted off the map onto a dark background, in the style of Less Rebuff's preview.
 
-    uv run Tests/InGame/compose_preview.py DIR/core/preview-tooltip.png TITLE_FONT.ttf "Old Wounds/About/Preview.png"
+    uv run Tests/InGame/compose_preview.py DIR/core/preview-tooltip.png TITLE_FONT.ttf OUT.png
 """
 
 import sys

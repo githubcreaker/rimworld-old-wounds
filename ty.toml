@@ -2,6 +2,8 @@
 
 [environment]
 python-version = "3.14"
+# Tests/InGame/compose_starfield_preview.py imports compose_preview from beside it.
+extra-paths = ["Tests/InGame"]
 
 [analysis]
 # Tests/InGame/compose_preview.py imports Pillow, which `uv run` installs from

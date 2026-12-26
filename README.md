@@ -14,7 +14,7 @@ In the [Workshop preview](Old%20Wounds/About/Preview.png), hovering over a missi
 
 ```text
 Cause: Vex (mercenary gunner, Red Fang Band), with assault rifle (good)
-6th of Aprimay, 5500 (1 year, 2 quadrums ago) · age 34 · at New Hope
+11th of Aprimay, 5500 (1 year, 2 quadrums ago) · age 34 · at New Hope
 ```
 
 RimWorld describes many combat injuries in the battle log. The tooltip keeps that sentence even after the fight leaves the log. When the game supplies no sentence, Old Wounds uses its own record, as in the preview.
