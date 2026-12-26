@@ -36,13 +36,12 @@ Run the development check from the repository root as you work.
 python3 -I Tests/run.py release check --development --worktree
 ```
 
-- **Before the first release**, keep the `## 1.0.0` heading in [CHANGELOG.md](../../CHANGELOG.md) and update its notes as you go. Keep the project, About.xml and Manifest.xml at `1.0.0`.
-- **Between releases**, leave the published version and tag in place. Add player-facing notes under one nonempty `## Unreleased` heading above the numbered entries. Commit and push fixes as usual while the manifest version stays the same.
+- **Between releases**, leave the published version and tag in place. Add player-facing notes under one nonempty `## Unreleased` heading above the numbered entries in [CHANGELOG.md](../../CHANGELOG.md). Commit and push fixes as usual while the manifest version stays the same.
 - **When preparing an update**, choose the new version, rename the draft to `## X.Y.Z` using that number and update the project and both XML files. Keep the version change local until the download is available, as [the publishing steps](#releasing-by-hand) explain.
 
 `--worktree` includes local edits and uses the working tree's pin. Omit it to check the latest commit and its pin. With `--development`, the newest numbered entry still matches the mod version. An existing version tag must be annotated and point to the selected commit or an ancestor. For the working tree, the check uses HEAD. The launcher's separate `--dev` option selects local tools.
 
-For the first release and every update, run the strict check without `--development` before committing. It requires the numbered entry first and rejects a working tree whose version already has a tag. Run `qualify` on the release commit and `verify` after tagging it. Only `check` accepts `--development`.
+For every release, run the strict check without `--development` before committing. It requires the numbered entry first and rejects a working tree whose version already has a tag. Run `qualify` on the release commit and `verify` after tagging it. Only `check` accepts `--development`.
 
 ```bash
 python3 -I Tests/run.py release check --worktree
@@ -61,7 +60,7 @@ python3 -I -m unittest discover -s Tests/Runner
 
 - **The metadata.** The package ID is `githubcreaker.OldWounds` and the Manifest's identifier `OldWounds`. The version is in three places, which must agree: `<modVersion>` in `Old Wounds/About/About.xml`, `<version>` in `About/Manifest.xml` and `<Version>` in `Source/OldWounds/OldWounds.csproj`. About.xml declares support for 1.7, needs Harmony and loads after it, with no `<...ByVersion>` element to change any of these for a version.
 
-- **The files.** The DLL, About.xml, Manifest.xml, `About/ModIcon.png`, `About/Preview.png`, the English text and `LICENSE.txt`, which is the repository's `LICENSE`. Old Wounds isn't on the Steam Workshop yet, so `release.toml` gives no `workshop_id`, and there is no `About/PublishedFileId.txt`: the first release makes the item.
+- **The files.** The DLL, About.xml, Manifest.xml, `About/ModIcon.png`, `About/Preview.png`, the English text and `LICENSE.txt`, which is the repository's `LICENSE`. `About/PublishedFileId.txt` holds the ID of [the mod's Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3863397236), the same as `workshop_id` in `release.toml`. It stays out of the download, and an upload needs it to update that item.
 
 - **The changelog**, [CHANGELOG.md](../../CHANGELOG.md), and the tag, `v<version>`.
 
@@ -115,17 +114,16 @@ Each launch has a new map and new colonists, so a test can fail although nothing
 
 3. Write down the cause of every failure in `causes-X.Y.Z.toml`, beside this page. A failure with no cause blocks the release.
 
-4. Tag the release commit and verify all the reports of the download together, those with failures too. For 1.0.0:
+4. Tag the release commit and verify all the reports of the download together, those with failures too:
 
    ```bash
    python3 -I Tests/run.py release verify \
-       --report ~/OldWounds-release/1.0.0/release-report.json \
-       --report ~/OldWounds-release/1.0.0-7a1d32b/release-report.json \
-       --report ~/OldWounds-release/1.0.0-59e4589/release-report.json \
-       --explained Tests/Release/causes-1.0.0.toml
+       --report DIR/release-report.json \
+       --report NEW_DIR/release-report.json \
+       --explained Tests/Release/causes-X.Y.Z.toml
    ```
 
-[causes-1.0.0.toml](causes-1.0.0.toml) explains the 16 failures in those three reports. The shared guide has [the rules for several reports](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md#several-reports).
+The shared guide shows how to write the causes file and has [the rules for several reports](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/RELEASE.md#several-reports).
 
 ## Adding and removing a mod
 
@@ -164,16 +162,14 @@ Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers w
 
 3. Tag the commit with an annotated tag, as `git tag -a v1.0.0 -m "Old Wounds 1.0.0"`, without pushing it, then run `verify --report DIR/release-report.json`. With several reports, give each of them and the causes, here and in the next step. If none is of the tagged commit, also run `release check --commit v1.0.0`.
 
-4. Copy `DIR/extracted/OldWounds` into RimWorld's `Mods` folder, in place of the copy a deploy put there. For an update, copy the committed `About/PublishedFileId.txt` into it too, or the game makes a new Workshop item. Then check that folder, here with Steam's folder for the game on macOS:
+4. Copy `DIR/extracted/OldWounds` into RimWorld's `Mods` folder, in place of the copy a deploy put there. Copy the committed `Old Wounds/About/PublishedFileId.txt` into its `About` folder too, or the game makes a new Workshop item. Then check the copy, here with Steam's folder for the game on macOS:
 
    ```bash
    python3 -I Tests/run.py release verify --report DIR/release-report.json --staging "$HOME/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Mods/OldWounds"
    ```
 
-5. Upload that folder from the game's mod list, in developer mode.
+5. Upload that folder from the game's mod list, in developer mode. The change note the game writes for an update gives only the date, so replace it on the item's Change Notes tab with the version's changelog entry, in Steam's formatting (`[b]`, `[list]`, `[*]`).
 
 6. Push the tag alone, as `git push origin v1.0.0`, and make a GitHub release for it with the ZIP and its `.sha256` file, as `gh release create v1.0.0 DIR/OldWounds-1.0.0.zip DIR/OldWounds-1.0.0.zip.sha256 --verify-tag`.
 
 7. Push `main`.
-
-8. After the first publication, commit the `About/PublishedFileId.txt` the game wrote into the uploaded folder, give its ID as `workshop_id` in `release.toml`, and push.

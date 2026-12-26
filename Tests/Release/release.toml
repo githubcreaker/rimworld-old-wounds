@@ -7,9 +7,9 @@ folder = "Old Wounds"
 package = "OldWounds"
 package_id = "githubcreaker.OldWounds"
 manifest_identifier = "OldWounds"
-# No Workshop item yet: the first release makes one. After it, commit the
-# About/PublishedFileId.txt the game writes and give its ID here, as
-# workshop_id = "1234567890", so that each release updates that item.
+# The Workshop item each release updates, the same as in the committed
+# About/PublishedFileId.txt, which the game wrote on the first upload.
+workshop_id = "3863397236"
 
 # Every file the mod ships, as paths in its folder. A file added to the folder
 # fails the check until it is reviewed and listed here, so that nothing ships,

@@ -147,11 +147,9 @@ with `pins update`. It also sets the commit in the workflow.
 
 ### Development workflow
 
-Before the first release, add player-facing changes to the existing
-`## 1.0.0` entry in [CHANGELOG.md](CHANGELOG.md). After that release,
-keep the published version while fixes accumulate. Start a single
-`## Unreleased` section above the numbered entries with the first change
-players need to know about.
+Keep the published version while fixes accumulate. With the first change
+players need to know about, start a single `## Unreleased` section above
+the numbered entries in [CHANGELOG.md](CHANGELOG.md).
 
 Run the development check from the repository root to include local edits.
 
