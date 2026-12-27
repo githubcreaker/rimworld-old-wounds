@@ -87,13 +87,15 @@ namespace OldWounds
 
         private static string Time(OldWoundsSettings settings, string date, int ticksAgo)
         {
+            if (settings.timeStyle == TimeStyle.DateOnly)
+            {
+                return date;
+            }
             string since = Since(settings, ticksAgo);
             switch (settings.timeStyle)
             {
                 case TimeStyle.SinceAndDate:
                     return date.NullOrEmpty() ? since : CauseText.Fill("OldWounds.SinceAndDate", since.Named("SINCE"), date.Named("DATE"));
-                case TimeStyle.DateOnly:
-                    return date;
                 case TimeStyle.SinceOnly:
                     return since;
                 default:

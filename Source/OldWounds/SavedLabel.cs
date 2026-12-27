@@ -124,6 +124,12 @@ namespace OldWounds
             }
             SavedLabel s = Scribe.mode == LoadSaveMode.LoadingVars || saved == null ? new SavedLabel() : saved;
             Scribe_Values.Look(ref s.label, prefix + "Label");
+            if (Scribe.mode == LoadSaveMode.LoadingVars && s.label.NullOrEmpty())
+            {
+                // Most causes lack at least one label. Without its text there is none, so don't look for the rest.
+                saved = null;
+                return;
+            }
             Scribe_Values.Look(ref s.kind, prefix + "Kind");
             Scribe_Values.Look(ref s.gender, prefix + "Gender");
             Scribe_Values.Look(ref s.stage, prefix + "Stage", -1);
@@ -132,7 +138,7 @@ namespace OldWounds
             Scribe_Values.Look(ref s.stuff, prefix + "Stuff");
             if (Scribe.mode == LoadSaveMode.LoadingVars)
             {
-                saved = s.label.NullOrEmpty() ? null : s;
+                saved = s;
             }
         }
 

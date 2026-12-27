@@ -68,7 +68,7 @@ namespace OldWounds
             string gameCause = GameCause(hediff);
             gameShowsCause = gameCause != null;
             // With that mod, a line with more than the sentence has its time since: Old Wounds leaves out its own.
-            bool gameSaysSince = gameShowsCause && gameCause != Strip(sentence) && WhoShot.Loaded;
+            bool gameSaysSince = gameShowsCause && WhoShot.Loaded && Strip(gameCause) != Strip(sentence);
             bool recorded = WoundCauses.TryGet(hediff, out WoundCause cause);
             if (recorded && cause.evidence == Evidence.Hidden)
             {
@@ -152,8 +152,8 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// The text of the game's cause line on this wound's tooltip, as the game gets it, without its tags, or null where
-        /// the game shows none.
+        /// The text of the game's cause line on this wound's tooltip, as the game gets it, tags included, or null where the
+        /// game shows none.
         /// </summary>
         private static string GameCause(Hediff hediff)
         {
@@ -161,7 +161,7 @@ namespace OldWounds
             {
                 return null;
             }
-            return Strip(text.RawText);
+            return text.RawText;
         }
 
         private static string Strip(string text) => text?.StripTags().Trim();

@@ -69,7 +69,8 @@ namespace OldWounds
             {
                 return Push(new Frame { patient = patient, hit = true, damage = dinfo });
             }
-            if (FishingInjury.Matches(patient, dinfo))
+            // Matches allocates even when it finds nothing, so ask it only during a fishing job's last action.
+            if (FishingInjury.Active && FishingInjury.Matches(patient, dinfo))
             {
                 return Push(new Frame { context = WoundContext.Fishing, patient = patient, damage = dinfo, struck = true });
             }
