@@ -131,6 +131,12 @@ The `Build the C# code` job compiles the mod and its in-game tests without
 RimWorld installed. A compiler warning in the mod's code fails the job.
 Release builds still use the installed game.
 
+CodeQL scans the code on GitHub too. [Directory.Build.targets](Directory.Build.targets)
+gives it the types of RimWorld and Harmony from NuGet packages. When either
+one updates, change the version there to match the shared workflow's, as in
+[the update steps](https://github.com/githubcreaker/rimworld-common#when-rimworld-or-harmony-updates).
+Builds that find the installed game don't use these packages.
+
 The separate `Repository checks` job runs once on Python 3.14. It checks
 Python with `ruff check`, `ruff format --check` and `ty check`, Markdown with
 `rumdl`, shell scripts with `ShellCheck` and workflows with `actionlint`.
