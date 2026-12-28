@@ -8,4 +8,4 @@ jobs:
   mod:
     name: Mod
     # `pins update` keeps this commit the same as the one in Tests/Release/common.sha256.
-    uses: githubcreaker/rimworld-common/.github/workflows/mod.yml@7bdfaae9015aede4d479118f961487ab574c50fe
+    uses: githubcreaker/rimworld-common/.github/workflows/mod.yml@b83dee24688d042446cee305819370d5f097f38c
