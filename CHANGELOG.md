@@ -2,6 +2,14 @@
 
 Changes for players, newest first. The latest release matches the version in `About/About.xml`. The [release guide](Tests/Release/README.md) explains how to check it.
 
+## Unreleased
+
+Old Wounds does a little less work behind the scenes. What it records and shows stays the same, and you can continue existing saves as usual.
+
+- Some tooltips, injuries without an attacker and loading a save now use slightly less temporary memory. The savings are small, so don't expect to notice them in play.
+- The description in the game's mod list now says that Old Wounds replaces Tixiv's "Who shot my leg off?" and explains how the tooltips avoid spoiling what the game keeps hidden. It also gives the addresses of the source code and this changelog. The Workshop page already has this text.
+- The preview image in the mod list has a new background of stars and a shaded title.
+
 ## 1.0.0
 
 First release for RimWorld 1.7. Requires Harmony. No DLC required.
