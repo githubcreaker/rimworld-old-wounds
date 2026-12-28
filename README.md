@@ -183,6 +183,15 @@ python3 -I -m unittest discover -s Tests/Runner
 python3 -I Tests/run.py game --plan
 ```
 
+Compile the C# examples in [MODDERS.md](MODDERS.md) against the mod's DLL.
+This needs the .NET SDK, the game and a `rimworld-common` checkout beside this
+one. After a code change, build the mod first. GitHub also runs this check,
+without the game.
+
+```bash
+dotnet build Tests/Examples
+```
+
 On macOS with the game and build tools installed, check the Workshop versions,
 rehearse the release groups with a stand-in for RimWorld and test the shared
 deployment targets on temporary copies. The mod's own deployment target stays
