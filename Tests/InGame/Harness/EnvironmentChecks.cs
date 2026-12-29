@@ -59,8 +59,9 @@ namespace OWTest
             List<string> otherMods = OtherMods();
             if (otherMods.Count == 0)
             {
-                Check(differences.Count == 0 && IncomingObjects().All(o => BlastSource.ImpactKey(o.def) != null),
-                    "each of the game's " + IncomingObjects().Count() + " objects that explode on impact has a name", string.Join(", ", differences));
+                var problems = differences.Concat(IncomingObjects().Where(o => BlastSource.ImpactKey(o.def) == null).Select(o => "no name: " + o.def)).ToList();
+                Check(problems.Count == 0, "each of the game's " + IncomingObjects().Count() + " objects that explode on impact has a name",
+                    string.Join(", ", problems));
             }
             else if (differences.Count > 0)
             {
