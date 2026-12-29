@@ -49,6 +49,7 @@
   <Target Name="CheckExampleReferences" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(_RimWorldDir)Assembly-CSharp.dll')" Text="RimWorld 1.7's Assembly-CSharp.dll was not found in '$(_RimWorldDir)'. Pass the folder that holds it: dotnet build -p:RimWorldManagedDir=&quot;/path/to/folder&quot;" />
     <Error Condition="!Exists('$(_ModDll)')" Text="The mod's DLL was not found at '$(_ModDll)'. Build the mod first." />
+    <Error Condition="!Exists('$(RimWorldCommonTests)/Runner/examples.py')" Text="The shared tools' Runner/examples.py was not found in '$(RimWorldCommonTests)'. Clone rimworld-common beside this repository, or pass its Tests folder: dotnet build -p:RimWorldCommonTests=&quot;/path/to/rimworld-common/Tests&quot;" />
   </Target>
 
   <Target Name="WriteExamples" BeforeTargets="BeforeCompile;CoreCompile">
