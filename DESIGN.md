@@ -15,11 +15,12 @@ lists the departures.
 condition: there is no history of healed or replaced parts. Tests cover
 Core only, all expansions, and each expansion alone.
 
-**Revision 2** followed an external review,
-[Old-Wounds-review.md](Old-Wounds-review.md), and its DLC matrix,
-[Old-Wounds-DLC-matrix.md](Old-Wounds-DLC-matrix.md). Its findings were
-checked against the decompiled code and hold. Revision 3 makes several of
-them moot; [Appendix A](#appendix-a-review-disposition) says which.
+**Revision 2** followed an external review of the first proposal. Its
+findings were checked against the decompiled code and hold. Revision 3 makes
+several of them moot; [Appendix A](#appendix-a-review-disposition) says which.
+The [review](https://github.com/githubcreaker/rimworld-old-wounds/blob/v1.0.0/Old-Wounds-review.md)
+and its [DLC matrix](https://github.com/githubcreaker/rimworld-old-wounds/blob/v1.0.0/Old-Wounds-DLC-matrix.md)
+are out of date and kept only in the 1.0.0 tag.
 
 To check game code references, use a decompile of the installed game. The
 maintainer's is shared and read-only, in `~/Developer/rimworld-decompiled`,
@@ -1022,9 +1023,10 @@ vanilla's fields at draw time:
 Configurations: **Core only, all five expansions, and each expansion
 alone** (seven in all). `python3 -I Tests/run.py game` runs the
 [Old Wounds harness](Tests/InGame/README.md) with the pinned shared runner.
-The guide lists what each scenario checks, two of them in a game in German. The
-review's [32-configuration matrix](Old-Wounds-DLC-matrix.md) stays a reference if a bug points at a
-specific combination.
+The guide lists what each scenario checks, two of them in a game in German. If
+a bug points at a specific combination of expansions,
+[coverage.tsv](Tests/InGame/Harness/coverage.tsv) lists the conditions each one
+defines and those that need another expansion too.
 
 The first release's tests cover 1 (without the cures), 3, 4 (the removal is of
 the bionic arm), 5, 6 and 7, and the unseen attacker. Since then: an
