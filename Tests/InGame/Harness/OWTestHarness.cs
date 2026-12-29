@@ -3097,7 +3097,8 @@ namespace OWTest
             // Old pawns, until one was made with a part missing. Only about one in a hundred is, as the game takes only fingers
             // and toes from them, so the limit is high enough for chance alone never to reach it. The wounds are picked by the
             // game's own list of missing parts, not by their having a cause: a missing part under an added one, as a peg leg's,
-            // isn't in it, and gets none (DESIGN.md, 4.4).
+            // isn't in it, and gets none (DESIGN.md, 4.4). None gets a backstory: now and then the game's random picks for a
+            // tribal hunter include no adult one that suits the childhood, and it logs an error.
             Pawn old = null;
             List<Hediff> wounds = null;
             List<string> wrong = new List<string>();
@@ -3105,7 +3106,7 @@ namespace OWTest
             while (made < 2000 && missing == 0)
             {
                 Pawn p = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
-                    canGeneratePawnRelations: false, fixedBiologicalAge: 75f, fixedChronologicalAge: 80f));
+                    canGeneratePawnRelations: false, fixedBiologicalAge: 75f, fixedChronologicalAge: 80f, forceNoBackstory: true));
                 made++;
                 List<Hediff> has = p.health.hediffSet.hediffs.OfType<Hediff_Injury>().Concat<Hediff>(p.health.hediffSet.GetMissingPartsCommonAncestors()).ToList();
                 all += has.Count;
