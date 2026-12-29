@@ -791,7 +791,7 @@ vanilla's fields at draw time:
   its version, the methods it patched and any patch class that failed, the
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
-  Wounds] 1.0.0, as started (shown in developer mode):`, then, each on a
+  Wounds] 1.1.0, as started (shown in developer mode):`, then, each on a
   line of its own, `Patched 59 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches

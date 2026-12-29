@@ -45,8 +45,8 @@ For every release, run the strict check without `--development` before committin
 
 ```bash
 python3 -I Tests/run.py release check --worktree
-python3 -I Tests/run.py release qualify --out ~/OldWounds-release/1.0.0
-python3 -I Tests/run.py release verify --report ~/OldWounds-release/1.0.0/release-report.json
+python3 -I Tests/run.py release qualify --out ~/OldWounds-release/1.1.0
+python3 -I Tests/run.py release verify --report ~/OldWounds-release/1.1.0/release-report.json
 ```
 
 To check the settings and run the [repository tests](../Runner/test_repository.py) without starting the game, use the following commands.
@@ -160,7 +160,7 @@ Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers w
 
 2. Run `qualify --out DIR` on that commit, with RimWorld closed. Each group's log warns about anything that differs from the versions `tested-mods.tsv` lists, and `DIR/tests/<group>/results/mods.tsv` lists the versions of the game and the mods it tested with. If a test fails by chance, [run only that part again](#when-a-test-fails-by-chance).
 
-3. Tag the commit with an annotated tag, as `git tag -a v1.0.0 -m "Old Wounds 1.0.0"`, without pushing it, then run `verify --report DIR/release-report.json`. With several reports, give each of them and the causes, here and in the next step. If none is of the tagged commit, also run `release check --commit v1.0.0`.
+3. Tag the commit with an annotated tag, as `git tag -a v1.1.0 -m "Old Wounds 1.1.0"`, without pushing it, then run `verify --report DIR/release-report.json`. With several reports, give each of them and the causes, here and in the next step. If none is of the tagged commit, also run `release check --commit v1.1.0`.
 
 4. Copy `DIR/extracted/OldWounds` into RimWorld's `Mods` folder, in place of the copy a deploy put there. Copy the committed `Old Wounds/About/PublishedFileId.txt` into its `About` folder too, or the game makes a new Workshop item. Then check the copy, here with Steam's folder for the game on macOS:
 
@@ -170,6 +170,6 @@ Push `main` last: Manifest.xml's `<manifestUri>` points at it, so mod managers w
 
 5. Upload that folder from the game's mod list, in developer mode. The change note the game writes for an update gives only the date, so replace it on the item's Change Notes tab with the version's changelog entry, in Steam's formatting (`[b]`, `[list]`, `[*]`).
 
-6. Push the tag alone, as `git push origin v1.0.0`, and make a GitHub release for it with the ZIP and its `.sha256` file, as `gh release create v1.0.0 DIR/OldWounds-1.0.0.zip DIR/OldWounds-1.0.0.zip.sha256 --verify-tag`.
+6. Push the tag alone, as `git push origin v1.1.0`, and make a GitHub release for it with the ZIP and its `.sha256` file, as `gh release create v1.1.0 DIR/OldWounds-1.1.0.zip DIR/OldWounds-1.1.0.zip.sha256 --verify-tag`.
 
 7. Push `main`.
