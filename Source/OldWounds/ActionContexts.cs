@@ -30,9 +30,13 @@ namespace OldWounds
             public Map origin;
             public IntVec3 cell;
             public string skyfallerDef;
+            /// <summary>What a blast that names its attacker came from, on its frame and on that of its hit.</summary>
+            public BlastSource blast;
             public BodyPartRecord part;
             public PsychicRitualDef ritual;
             public List<Pawn> questTargets;
+            /// <summary>The wound is from before the game adds it, at a time and place it doesn't say.</summary>
+            public bool undated;
             /// <summary>
             /// A hit being applied to the patient, with no context of its own: the damage it deals names who or what dealt
             /// it, which damage that names no one, dealt inside it, takes (<see cref="TryFind"/>).
@@ -65,9 +69,17 @@ namespace OldWounds
         /// </summary>
         internal static int PushHit(Pawn patient, DamageInfo dinfo)
         {
-            if (Capture.NamesAttacker(dinfo))
+            // The blast's own hit names no one where the game lost the attacker (BlastSource.OnDamage).
+            bool blastHit = depth > 0 && IsBlastHit(in stack[depth - 1], patient, dinfo);
+            if (blastHit || Capture.NamesAttacker(dinfo))
             {
-                return Push(new Frame { patient = patient, hit = true, damage = dinfo });
+                Frame hit = new Frame { patient = patient, hit = true, damage = dinfo };
+                if (blastHit)
+                {
+                    hit.blast = stack[depth - 1].blast;
+                    hit.source = stack[depth - 1].source;
+                }
+                return Push(hit);
             }
             // Matches allocates even when it finds nothing, so ask it only during a fishing job's last action.
             if (FishingInjury.Active && FishingInjury.Matches(patient, dinfo))
@@ -80,6 +92,33 @@ namespace OldWounds
             }
             int token = PushActionHit(patient, dinfo);
             return token == 0 && InActionHit(patient) ? Push(new Frame { patient = patient, struck = true }) : token;
+        }
+
+        /// <summary>Whether this is the hit of the blast now reaching the pawn, whose damage names its attacker at most.</summary>
+        private static bool IsBlastHit(in Frame caller, Pawn patient, DamageInfo dinfo) =>
+            caller.blast != null && !caller.hit && caller.patient == patient && caller.source is Explosion blast
+            && dinfo.Def == blast.damType && IsBy(dinfo, blast.instigator);
+
+        /// <summary>Whether the damage names this attacker and no weapon.</summary>
+        private static bool IsBy(DamageInfo dinfo, Thing attacker) =>
+            dinfo.Instigator == attacker && dinfo.Weapon == null && dinfo.WeaponLinkedHediff == null;
+
+        /// <summary>
+        /// What the blast came from whose hit on this pawn dealt this damage, and the blast, or null: for damage of any other
+        /// hit, one dealt inside the blast's among them.
+        /// </summary>
+        internal static BlastSource BlastOf(Pawn patient, DamageInfo dinfo, out Thing explosion)
+        {
+            for (int i = depth - 1; i >= 0; i--)
+            {
+                if (stack[i].patient == patient && stack[i].hit)
+                {
+                    explosion = stack[i].source;
+                    return stack[i].blast != null && IsBy(dinfo, stack[i].damage.Instigator) ? stack[i].blast : null;
+                }
+            }
+            explosion = null;
+            return null;
         }
 
         /// <summary>The contexts that apply only to the one hit the action deals.</summary>
@@ -155,6 +194,10 @@ namespace OldWounds
         internal static int PushRitual(WoundContext context, Pawn patient, BodyPartRecord part, Pawn performer = null, PsychicRitualDef ritual = null) =>
             Push(new Frame { context = context, patient = patient, part = part, source = performer, ritual = ritual });
 
+        /// <summary>A scar a pawn the game brings back got while away.</summary>
+        internal static int PushOldScar(Pawn patient, BodyPartRecord part) =>
+            Push(new Frame { context = WoundContext.Scarification, patient = patient, part = part, undated = true });
+
         internal static int BeginVoidAwakening(Map map) => Push(new Frame { context = WoundContext.VoidAwakening, origin = map });
 
         internal static int BeginRoof(Map map, IntVec3 cell) =>
@@ -180,7 +223,8 @@ namespace OldWounds
             hit.Def == DamageDefOf.Crush && hit.Category == DamageInfo.SourceCategory.Collapse;
 
         internal static int PushBlast(Pawn pawn, Explosion explosion, BlastSource source) =>
-            Push(new Frame { context = source.Context, patient = pawn, source = explosion, skyfallerDef = source.SkyfallerDef });
+            Push(new Frame { context = source.Context, patient = pawn, source = explosion, skyfallerDef = source.SkyfallerDef,
+                blast = source.HasAttacker ? source : null });
 
         // A refugee generator doesn't know its pawn yet. This outer frame has no patient and cannot claim wounds.
         // Only the two injury helpers below it can enter a frame for a particular pawn.

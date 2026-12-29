@@ -61,6 +61,13 @@ namespace OldWounds
         /// <summary>A pawn's label the game's defs don't give, as one another mod words: the text, and what else can be asked of the pawn.</summary>
         private static SavedLabel Worded(string text, Pawn pawn) => new SavedLabel { label = text, gender = pawn.gender, animal = pawn.RaceProps.Animal };
 
+        /// <summary>What a thing is by its def and what it is made of, with nothing of its state; null for no label.</summary>
+        internal static SavedLabel Of(ThingDef def, ThingDef stuff)
+        {
+            string text = GenLabel.ThingLabel(def, stuff);
+            return text.NullOrEmpty() ? null : new SavedLabel { label = text, thing = def.defName, stuff = stuff?.defName };
+        }
+
         /// <summary>The preview needs its attacker's gender even if another mod removes the kind.</summary>
         internal static SavedLabel Of(PawnKindDef kind, Gender? gender = null) =>
             new SavedLabel { label = kind?.label, kind = kind?.defName, gender = gender };

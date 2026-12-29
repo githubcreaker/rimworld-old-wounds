@@ -28,7 +28,7 @@
 	     that needs no further corrections. Without this translation the game supplies the label. -->
 	<OldWounds.CauseLine>Cause: {CAUSE}</OldWounds.CauseLine>
 
-	<!-- An attacker: a pawn, a turret or a trap, such as "Vex" or "a thrumbo". -->
+	<!-- An attacker: a pawn, a turret, a trap or another thing that exploded, such as "Vex", "a thrumbo" or "an IED trap". -->
 	<OldWounds.Attacker>{NAME_indefinite}</OldWounds.Attacker>
 	<!-- The same, where more is known of it: {DETAILS} is what it was and its faction then, as OldWounds.KindAndFaction
 	     below, or only one of them. -->
@@ -43,6 +43,10 @@
 	<OldWounds.AttackerWithWeapon>{ATTACKER}, with {WEAPON}</OldWounds.AttackerWithWeapon>
 	<!-- {WEAPON} is the weapon alone, such as "revolver", and {QUALITY} its quality as the game calls it, such as "good". -->
 	<OldWounds.WeaponQuality>{WEAPON} ({QUALITY})</OldWounds.WeaponQuality>
+	<!-- A blast from a trap, a shell or another thing that explodes, without the game's sentence. {SOURCE} is that thing,
+	     such as "IED trap", with no article. {ATTACKER} is who set it off, whole, as in OldWounds.AttackerWithWeapon above:
+	     a person who stepped on it or shot it, an animal, or another thing such as a fire. -->
+	<OldWounds.SetOffBy>{SOURCE_indefinite}, set off by {ATTACKER}</OldWounds.SetOffBy>
 	<!-- An attacker the player couldn't see when it struck, as an invisible creature: nothing more is said of it. -->
 	<OldWounds.UnseenAttacker>an unseen attacker</OldWounds.UnseenAttacker>
 
@@ -110,7 +114,9 @@
 	<!-- The scenario part "characters explode on death": someone or something died and exploded. Not the death of the pawn
 	     with this wound. -->
 	<OldWounds.DeathExplosion>explosion on death (scenario)</OldWounds.DeathExplosion>
-	<!-- The original combat sentence already describes the blast. CAUSE names what set it off. -->
+	<!-- The original combat sentence already describes the blast. {CAUSE} names what set it off, such as "lightning strike";
+	     what exploded, such as "IED trap"; or the weapon it came from, such as "hellcat rifle (good)", as
+	     OldWounds.WeaponQuality above. -->
 	<OldWounds.BlastSource>Blast source: {CAUSE}</OldWounds.BlastSource>
 
 	<OldWounds.ExtremeCold>extreme cold</OldWounds.ExtremeCold>

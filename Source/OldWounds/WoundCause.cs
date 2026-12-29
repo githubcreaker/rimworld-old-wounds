@@ -10,7 +10,7 @@ namespace OldWounds
         Observed,
         /// <summary>From an action the wound happened during, such as an operation or exposure to cold.</summary>
         Contextual,
-        /// <summary>The pawn already had it when made or found. Where and when it happened is unknown.</summary>
+        /// <summary>The pawn already had it when made, found or brought back. Where and when it happened is unknown.</summary>
         PreExisting,
         /// <summary>The wound was added with nothing that says why.</summary>
         Unrecorded,
@@ -138,6 +138,12 @@ namespace OldWounds
         internal string damageDef;
         internal string damageLabel;
 
+        // A blast that names its attacker, but not where it came from (BlastSource). `explodedIs`: the thing that exploded,
+        // as an IED trap the attacker stepped on. `blastWeapon`: the weapon above is one the damage left out, as a hellcat
+        // rifle's burner, so that neither the wound's label nor the game's sentence names it.
+        internal SavedLabel explodedIs;
+        internal bool blastWeapon;
+
         // Who or what dealt it, by the game's ID for the attacker, doctor, animal or explosion.
         // -1 for none. Never saved or shown. It tells apart, within the moment, two sources the cause line
         // describes the same, as two mini-turrets or two fires (SameEventAs).
@@ -207,6 +213,12 @@ namespace OldWounds
 
         public string WeaponDef => weaponDef;
 
+        /// <summary>
+        /// What exploded, such as "IED trap", when someone set it off or the game lost the attacker on reload.
+        /// Null while <see cref="Attacker"/> already names the explosive, and for other wounds.
+        /// </summary>
+        public string Exploded => explodedIs?.Now;
+
         /// <summary>The operation in the current language when possible, otherwise the bill's original wording.</summary>
         public string Operation => operation?.Now;
 
@@ -264,6 +276,7 @@ namespace OldWounds
             && attackerFaction == other.attackerFaction
             && unseen == other.unseen && weaponDef == other.weaponDef && quality == other.quality && bodyWeapon == other.bodyWeapon
             && bodyWeaponHediff == other.bodyWeaponHediff && bodyWeaponGroup == other.bodyWeaponGroup
+            && SavedLabel.Same(explodedIs, other.explodedIs) && blastWeapon == other.blastWeapon
             && operation == other.operation && doctor == other.doctor && doctorNamed == other.doctorNamed
             && SavedLabel.Same(doctorIs, other.doctorIs) && failed == other.failed
             && terrainDef == other.terrainDef && contextDef == other.contextDef
@@ -428,6 +441,8 @@ namespace OldWounds
             Scribe_Values.Look(ref bodyWeaponGroup, "bodyWeaponGroup");
             Scribe_Values.Look(ref damageDef, "damageDef");
             Scribe_Values.Look(ref damageLabel, "damageLabel");
+            SavedLabel.Look(ref explodedIs, "explodedIs");
+            Scribe_Values.Look(ref blastWeapon, "blastWeapon");
             SavedOperation.Look(ref operation);
             Scribe_Values.Look(ref doctor, "doctor");
             Scribe_Values.Look(ref doctorNamed, "doctorNamed", true);

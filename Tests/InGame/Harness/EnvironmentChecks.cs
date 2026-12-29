@@ -68,6 +68,14 @@ namespace OWTest
                     if (Check(blasts.Count == 1 && blasts[0].Position == cell, def + " produced its impact blast"))
                     {
                         Strike(map, def, blasts[0]);
+                        if (sky is LavaRockIncoming)
+                        {
+                            // On its first tick the rock's pool would spread under the victim and could add a burn on reload.
+                            Thing lava = cell.GetFirstThing(map, ThingDefOf.LavaEmergenceImmediate);
+                            lava?.Destroy();
+                            Check(lava?.Destroyed == true && cell.GetTerrain(map).burnDamage == 0,
+                                "the lava rock's blast leaves no lava to burn its victim after loading");
+                        }
                     }
                 }
                 var unknown = new WoundCause { evidence = Evidence.Contextual, context = WoundContext.SkyfallerImpact };
@@ -75,6 +83,7 @@ namespace OWTest
                     && CauseText.Description(unknown, null) == "falling object",
                     "an unfamiliar incoming object has a generic description");
                 CheckEnvironmentRecords(map, false);
+                NamedBlastChecks(map, attacker, ClearArea);
                 // The loader can tick the map before comparing the save. Let the center
                 // go off now and slow the wave so the adjacent pawn is still untouched.
                 void Pending(Explosion blast, string name)
@@ -89,6 +98,30 @@ namespace OWTest
                 Pending(LightningAt(map, ClearArea()).Single(), "Afterglow");
                 var chunk = SkyfallerMaker.SpawnSkyfaller(ThingDef.Named("ShipChunkIncoming"), ClearArea(), map);
                 Pending(CreatedBlasts(map, () => AccessTools.Method(typeof(Skyfaller), "Impact").Invoke(chunk, null)).Single(), "Drift");
+                Pending(SetOffTrap(map, ClearArea(), "TrapIED_HighExplosive", Faction.OfPlayer, attacker), "Scree");
+                // The game blames the explosive itself in both cases. Its reference lasts only until the reload.
+                Pawn user = TestPawn(map, "Dray");
+                Explosion enemyTrap = SetOffTrap(map, ClearArea(), "TrapIED_HighExplosive", attacker.Faction, user);
+                Check(enemyTrap.instigator?.def == ThingDef.Named("TrapIED_HighExplosive") && enemyTrap.instigator.Destroyed,
+                    "the game blames the destroyed enemy trap for the blast Dray set off");
+                Pending(enemyTrap, "Tripwire");
+                Thing shell = GenSpawn.Spawn(ThingDefOf.Shell_HighExplosive, ClearArea(), map);
+                var fuse = shell.TryGetComp<CompExplosive>();
+                Explosion shellBlast = Detonate(map, fuse, () => fuse.StartWick()).Single();
+                Check(shellBlast.instigator == shell && shell.Destroyed, "the game blames the destroyed shell that went off by itself");
+                Pending(shellBlast, "Primer");
+                // A fire sets off chemfuel and goes out before the save, which then holds no reference to it.
+                IntVec3 store = ClearArea();
+                Thing fire = GenSpawn.Spawn(ThingDefOf.Fire, store, map);
+                Explosion fuel = SetOffByDamage(map, store, ThingDefOf.Chemfuel, null, fire);
+                Check(fuel.instigator == fire, "the game blames the fire for the chemfuel it sets off");
+                PutOutFires(map);
+                Pending(fuel, "Kindling");
+                PutOutFires(map);
+                if (ModsConfig.AnomalyActive)
+                {
+                    Pending(Spray(map, ClearArea(), user, Arm(user, ThingDef.Named("Gun_HellcatRifle"))), "Kiln");
+                }
                 Check(ActionContexts.Depth == 0, "all roof and explosion actions have closed");
             }
             finally { Rand.PopState(); }
@@ -99,17 +132,52 @@ namespace OWTest
             CheckEnvironmentRecords(map, true);
             Resume("Afterglow", WoundContext.Lightning, "lightning strike", null, "Flame");
             Resume("Drift", WoundContext.SkyfallerImpact, "falling ship chunk", "ShipChunkIncoming", "Bomb");
+            NamedBlastRecords(map, true);
+            string trap = ThingDef.Named("TrapIED_HighExplosive").label;
+            if (Land("Scree") is Pawn caught)
+            {
+                NamedBlastRecord(caught, "Scree", "Zed", trap, null, -1, trap, true);
+            }
+            LostAttacker("Tripwire", trap);
+            LostAttacker("Primer", ThingDefOf.Shell_HighExplosive.label);
+            LostAttacker("Kindling", "chemfuel");
+            if (ModsConfig.AnomalyActive && Land("Kiln") is Pawn burned)
+            {
+                NamedBlastRecord(burned, "Kiln", "Dray", null, "Gun_HellcatRifle", (int)QualityCategory.Good, "hellcat rifle (good)", true);
+            }
+
+            void LostAttacker(string name, string explosive)
+            {
+                Check(Waiting(name) is Explosion blast && blast.instigator == null, "after reload " + name + "'s blast has lost its attacker");
+                if (Land(name) is Pawn victim)
+                {
+                    NamedBlastRecord(victim, name, null, explosive, null, -1, explosive, true);
+                }
+            }
 
             void Resume(string name, WoundContext context, string label, string def, string damage)
             {
+                if (Land(name) is Pawn victim)
+                {
+                    CheckBlast(victim, context, label, def, damage, true);
+                }
+            }
+
+            Explosion Waiting(string name) => TestPawn(map, name) is Pawn victim
+                ? (victim.Position + IntVec3.West).GetThingList(map).OfType<Explosion>().FirstOrDefault() : null;
+
+            // The victim, once the blast saved on its way reaches them.
+            Pawn Land(string name)
+            {
                 Pawn victim = TestPawn(map, name);
-                var blast = victim == null ? null : (victim.Position + IntVec3.West).GetThingList(map).OfType<Explosion>().FirstOrDefault();
+                Explosion blast = Waiting(name);
                 if (Check(blast != null && ListedWounds(victim).Count == 0, name + "'s blast is still pending after reload"))
                 {
                     blast.propagationSpeed = 3f;
                     AdvanceBlast(blast, victim);
-                    CheckBlast(victim, context, label, def, damage, true);
+                    return victim;
                 }
+                return null;
             }
         }
 

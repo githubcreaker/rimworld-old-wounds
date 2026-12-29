@@ -35,7 +35,7 @@ The colors for names and times are put on after all of that, so leave them out o
 | --- | --- | --- |
 | `{PAWN}` | The wounded pawn: a name, or what it is, "muffalo". | Everything the game's texts can ask of a pawn: `{PAWN_definite}`, `{PAWN_gender ? … : …}`, `{PAWN_humanlike ? … : …}`, `{PAWN_kind}` and so on. |
 | `{NAME}`, `{DOCTOR}`, `{PERFORMER}`, `{ANIMAL}` | A name, "Mara"; a name with a number, "Warg 3"; or what it was, "warg", with no article. `{PERFORMER}` can include the animal that ate a part or the worker who extracted a skull. The pawn may be long gone. `{ANIMAL}` is always what it was. | `_definite`, `_indefinite`, `_gender`, `_pronoun`, `_possessive` and `_objective`, which go by the one named, and for what it was by the word. |
-| `{KIND}`, `{FACTION}`, `{WEAPON}` in `OldWounds.WeaponQuality`, `{QUALITY}`, `{TERRAIN}`, `{DAMAGE}`, `{PART}`, `{DISEASE}`, `{RITUAL}` | One word or name, as the game has it, with no article. | What the game's texts can ask of a word: the six above, by the word's gender, and `_plural`. |
+| `{KIND}`, `{FACTION}`, `{SOURCE}`, `{WEAPON}` in `OldWounds.WeaponQuality`, `{QUALITY}`, `{TERRAIN}`, `{DAMAGE}`, `{PART}`, `{DISEASE}`, `{RITUAL}` | One word or name, as the game has it, with no article. | What the game's texts can ask of a word: the six above, by the word's gender, and `_plural`. |
 | `{CAUSE}`, `{ATTACKER}`, `{DETAILS}`, `{WEAPON}` in `OldWounds.AttackerWithWeapon` | Mostly a whole phrase made from the other texts, with its own articles, commas and brackets: "Vex (pirate gunner, Red Fang Band), with revolver (good)". | Nothing that depends on one word: change the text that makes the phrase instead. `{WEAPON}` can still go through `{lookup: …}` where the language's lookup finds a word with more after it, as Russian's does. |
 | `{OPERATION}` | The operation as the bill named it, often with a part in brackets: "remove part (left arm)". | As a whole phrase. |
 | `{OUTCOME}` | The game's translated fishing letter title, such as "Flying frostfish". | Use the whole title in `OldWounds.FishingNamed`. Give `OldWounds.Fishing` a complete phrase for accidents with no known title. |
@@ -44,7 +44,7 @@ The colors for names and times are put on after all of that, so leave them out o
 
 Which text makes which phrase is in the comments: `{ATTACKER}`, for one, is `OldWounds.Attacker` or `OldWounds.AttackerDetails`, and `{DETAILS}` in the latter is `OldWounds.KindAndFaction`, or the kind or the faction alone where only one is known.
 
-`OldWounds.BlastSource` uses `{CAUSE}` for the event that set off an explosion. It follows the game's battle sentence. The same short phrase can stand on its own after the cause label or explain what made an older wound worse. Keep `OldWounds.FallingObject` generic and avoid identifying an obelisk's subtype.
+`OldWounds.BlastSource` follows the game's battle sentence. Its `{CAUSE}` is the event that set off an explosion, "lightning strike"; the thing that exploded, "IED trap"; or the weapon the fire came from, "hellcat rifle (good)". An event's short phrase can also stand on its own after the cause label or explain what made an older wound worse. Without the battle sentence, `OldWounds.SetOffBy` names the thing that exploded, in `{SOURCE}`, and who set it off. Where the attacker is lost, `OldWounds.Attacker` names the thing alone. Keep `OldWounds.FallingObject` generic and avoid identifying an obelisk's subtype.
 
 ## What changes with the language
 

@@ -4,8 +4,11 @@ Changes for players, newest first. The latest release matches the version in `Ab
 
 ## Unreleased
 
-Old Wounds does a little less work behind the scenes. What it records and shows stays the same, and you can continue existing saves as usual.
+Old Wounds now names traps, other explosives and fire-spraying weapons, and no longer dates scars that returning pawns got while away. You can continue existing saves as usual. Wounds recorded before the update keep what they say.
 
+- RimWorld blames whoever set off your IED trap for the injuries, even their own. The tooltip now adds "Blast source: IED trap". Without the game's battle log sentence it reads "an IED trap, set off by Vex". The same goes for shells, chemfuel, turrets and anything else that explodes when someone damages it.
+- Burns from the burner of a hellcat rifle or an incinerator (Anomaly), or of a unique weapon (Odyssey with Anomaly), now name the weapon, with its quality if it has one. Burns from a scorcher's mini-flameblaster (Biotech) name it too.
+- With Ideology, the game can add ritual scars to a pawn who left and comes back. They used to appear as made just now. They still say "ritual scarification", with no date, age or place.
 - Some tooltips, injuries without an attacker and loading a save now use slightly less temporary memory. The savings are small, so don't expect to notice them in play.
 - The description in the game's mod list now says that Old Wounds replaces Tixiv's "Who shot my leg off?" and explains how the tooltips avoid spoiling what the game keeps hidden. It also gives the addresses of the source code and this changelog. The Workshop page already has this text.
 - The preview image in the mod list has a new background of stars and a shaded title.

@@ -331,18 +331,20 @@ namespace OldWounds
         internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report, HediffDef disease = null)
         {
             WoundCause cause = new WoundCause();
+            bool inAction = ActionContexts.TryFind(pawn, hediff, ref dinfo, out ActionContexts.Frame frame);
+            bool undated = inAction && frame.undated;
             // Made with the pawn, or added again to it, with no damage, from a copy that holds no record: an old wound,
-            // whose time and place are unknown.
-            if (Current.ProgramState != ProgramState.Playing || PawnGenerator.IsBeingGenerated(pawn) || !dinfo.HasValue && Rebuilding(pawn))
+            // whose time and place are unknown. Only a returning pawn's scars say more, also as the game makes a map and
+            // brings the pawn back to live there.
+            if (!undated && (Current.ProgramState != ProgramState.Playing || PawnGenerator.IsBeingGenerated(pawn) || !dinfo.HasValue && Rebuilding(pawn)))
             {
                 cause.evidence = Evidence.PreExisting;
                 return cause;
             }
-            bool inAction = ActionContexts.TryFind(pawn, hediff, ref dinfo, out ActionContexts.Frame frame);
-            if (inAction && frame.context == WoundContext.FoundWounded)
+            if (undated || inAction && frame.context == WoundContext.FoundWounded)
             {
                 cause.evidence = Evidence.PreExisting;
-                cause.context = WoundContext.FoundWounded;
+                cause.context = frame.context;
                 return cause;
             }
             StampTimeAndPlace(cause, pawn, frame.origin);
@@ -431,13 +433,13 @@ namespace OldWounds
                         // The damage is what downed the pawn: its attacker and weapon, as for a hit.
                         if (dinfo.HasValue)
                         {
-                            Attribute(cause, dinfo.Value);
+                            Attribute(cause, pawn, dinfo.Value);
                         }
                         break;
                 }
                 return cause;
             }
-            if (dinfo.HasValue && Attribute(cause, dinfo.Value))
+            if (dinfo.HasValue && Attribute(cause, pawn, dinfo.Value))
             {
                 cause.evidence = Evidence.Observed;
                 return cause;
@@ -532,12 +534,21 @@ namespace OldWounds
         internal static bool NamesAttacker(DamageInfo dinfo) => dinfo.Instigator != null || dinfo.Weapon != null || dinfo.WeaponLinkedHediff != null;
 
         /// <summary>
-        /// Who or what dealt the damage, and with what. False when the damage names neither an attacker nor a weapon.
+        /// Who or what dealt the damage, and with what. False when the damage names neither an attacker nor a weapon, and
+        /// isn't that of a blast whose source is known.
         /// </summary>
-        private static bool Attribute(WoundCause cause, DamageInfo dinfo)
+        private static bool Attribute(WoundCause cause, Pawn pawn, DamageInfo dinfo)
         {
             Thing instigator = dinfo.Instigator;
             cause.sourceId = instigator?.thingIDNumber ?? -1;
+            BlastSource blast = ActionContexts.BlastOf(pawn, dinfo, out Thing explosion);
+            if (blast != null)
+            {
+                // One attacker can set off two traps at once, so by the blast. What exploded says nothing of who set it off,
+                // so it stays with an unseen attacker too.
+                cause.sourceId = explosion.thingIDNumber;
+                cause.explodedIs = blast.Exploded;
+            }
             if (instigator is Pawn attacker && attacker.IsHiddenFromPlayer())
             {
                 // Unseen when it struck: nothing about it, not even its weapon, which could name what it was.
@@ -547,6 +558,13 @@ namespace OldWounds
             if (instigator != null)
             {
                 Describe(cause, instigator);
+            }
+            if (blast?.Weapon != null)
+            {
+                cause.weaponDef = blast.Weapon;
+                cause.weaponLabel = blast.WeaponLabel;
+                cause.quality = blast.Quality;
+                cause.blastWeapon = true;
             }
             ThingDef weapon = dinfo.Weapon;
             if (dinfo.WeaponLinkedHediff != null)
@@ -577,7 +595,7 @@ namespace OldWounds
                     cause.quality = Quality(instigator, weapon, dinfo);
                 }
             }
-            return NamesAttacker(dinfo);
+            return blast != null || NamesAttacker(dinfo);
         }
 
         /// <summary>

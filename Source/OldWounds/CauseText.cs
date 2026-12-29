@@ -195,9 +195,9 @@ namespace OldWounds
             }
             // The battle sentence describes the blast, but the explosion's origin
             // isn't part of it. Without that sentence the cause line already names it.
-            if (recorded && BlastSource.IsBlast(cause.context) && (gameShowsCause || !string.IsNullOrWhiteSpace(sentence)))
+            if (recorded && (gameShowsCause || !string.IsNullOrWhiteSpace(sentence)) && BlastText(cause, hediff) is string blast)
             {
-                lines.Add(Fill("OldWounds.BlastSource", Description(cause, hediff).Named("CAUSE")));
+                lines.Add(Fill("OldWounds.BlastSource", blast.Named("CAUSE")));
             }
             // A part lost as the pawn was downed: what downed them.
             if (recorded && cause.evidence == Evidence.Contextual && cause.context == WoundContext.Downed && Attacked(cause))
@@ -617,6 +617,10 @@ namespace OldWounds
                 {
                     return "OldWounds.QuestWounded".Translate().RawText;
                 }
+                if (cause.context == WoundContext.Scarification)
+                {
+                    return "OldWounds.Scarification".Translate().RawText;
+                }
                 return Fill("OldWounds.PreExisting", Patient(hediff?.pawn).Named("PAWN"));
             }
             if (cause.evidence == Evidence.Contextual && cause.context == WoundContext.Downed)
@@ -792,17 +796,43 @@ namespace OldWounds
             }
         }
 
-        /// <summary>Whether the cause names anything that attacked: an attacker, seen or not, or a weapon.</summary>
+        /// <summary>Whether the cause names anything that attacked: an attacker, seen or not, a weapon or what exploded.</summary>
         private static bool Attacked(WoundCause cause) =>
-            cause.unseen || !cause.Attacker.NullOrEmpty() || cause.weaponDef != null || cause.bodyWeapon != null;
+            cause.unseen || !cause.Attacker.NullOrEmpty() || cause.weaponDef != null || cause.bodyWeapon != null || cause.explodedIs != null;
+
+        /// <summary>
+        /// What a blast came from, where the game's sentence leaves it out: what set off one that names no attacker, or what
+        /// exploded or the weapon that fired where it names only the attacker. Null for any other cause.
+        /// </summary>
+        private static string BlastText(WoundCause cause, Hediff hediff)
+        {
+            if (BlastSource.IsBlast(cause.context))
+            {
+                return Description(cause, hediff);
+            }
+            if (cause.evidence != Evidence.Observed)
+            {
+                return null;
+            }
+            string from = cause.explodedIs != null ? cause.Exploded
+                : cause.blastWeapon && !LabelNames(hediff, cause) ? WeaponText(cause) : null;
+            return from.NullOrEmpty() ? null : from;
+        }
 
         private static string AttackText(WoundCause cause, Hediff hediff)
         {
+            string attacker = cause.unseen ? "OldWounds.UnseenAttacker".Translate().RawText : AttackerText(cause);
+            if (cause.Exploded is string exploded && exploded.Length > 0)
+            {
+                // Without the attacker, lost as the game was saved, what exploded is all there is to blame.
+                Noun source = Noun.Label(exploded);
+                return attacker != null ? Fill("OldWounds.SetOffBy", source.Named("SOURCE"), attacker.Named("ATTACKER"))
+                    : Fill("OldWounds.Attacker", source.Named("NAME"));
+            }
             if (cause.unseen)
             {
-                return "OldWounds.UnseenAttacker".Translate().RawText;
+                return attacker;
             }
-            string attacker = AttackerText(cause);
             if (attacker == null)
             {
                 return WeaponText(cause) ?? "OldWounds.Unrecorded".Translate().RawText;

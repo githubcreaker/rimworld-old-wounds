@@ -201,9 +201,14 @@ namespace OWTest
         // and inspect the surviving wounds after the game has returned to play.
         private static List<(string source, Pawn pawn)> generated;
         private static Pawn podBiteTarget;
+        private static Pawn resident;
 
-        private Map MapGenerationChecks(PlanetTile tile)
+        private Map MapGenerationChecks(Map home, PlanetTile tile)
         {
+            // Someone from before, whom the game brings back to live on the new map.
+            Pawn returning = !ModsConfig.IdeologyActive ? null
+                : PawnWhoLeft("Egret", AllTestPawns(home).First(p => ((NameTriple)p.Name).Nick == "Zed").Faction);
+            resident = returning;
             var harmony = new Harmony("owtest.mapgeneration");
             var callback = AccessTools.Method(typeof(MapComponentUtility), nameof(MapComponentUtility.MapGenerated));
             generated = new List<(string, Pawn)>();
@@ -244,11 +249,16 @@ namespace OWTest
                         && !tip.Contains("just now") && !tip.Contains("ago)") && !tip.Contains("On record for")),
                         source + " has no invented attacker or date after map generation", string.Join("\n", wounds.Select(h => Describe(h) + "\n" + Tip(h, pawn))));
                 }
+                if (returning != null)
+                {
+                    CheckOldScars(ListedWounds(returning), returning, "the scars of a pawn brought back as a map is made have a cause and no date");
+                }
                 return map;
             }
             finally
             {
                 harmony.Unpatch(callback, HarmonyPatchType.Postfix, harmony.Id);
+                resident = null;
                 generated = null;
                 podBiteTarget = null;
             }
@@ -313,6 +323,11 @@ namespace OWTest
                 Find.WorldPawns.PassToWorld(killer, PawnDiscardDecideMode.Discard);
                 generated.Add(("a simulated killing by another pawn", victim));
                 SiteCorpses(map);
+                if (resident != null)
+                {
+                    AskingForScars(resident, () => PawnGenerator.RedressPawn(resident,
+                        new PawnGenerationRequest(resident.kindDef, resident.Faction, tile: map.Tile, forceNoGear: true)));
+                }
             }
             finally { Rand.PopState(); }
         }

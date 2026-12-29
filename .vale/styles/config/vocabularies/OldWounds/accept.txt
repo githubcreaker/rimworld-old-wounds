@@ -1,13 +1,18 @@
 [A-Za-z]'s
+[Aa]erodrones?
 [Bb]ioferrite
 [Bb]iosculpt(er|ers|ing)
 [Bb]iosignatures?
+[Bb]oomalopes?
+[Bb]oomrats?
+[Cc]hemfuel
 [Cc]hronophagy
 [Cc]ryptosleep
 [Dd]ecompil(e|ed|es|ing|ation)
 [Dd]ef(s|'s)?
 [Dd]espawn(s|ed)?
 [Dd]evourer(s|'s)?
+[Dd]iabolus
 [Ee]lectroharvesters?
 [Ff]leshbeast(s|'s)?
 [Ff]rostfish
@@ -15,6 +20,7 @@
 [Gg]ravships?
 [Hh]ediffs?
 [Hh]umanlikes?
+[Ii]deoligions?
 [Ll]uciferium
 [Mm]echanitors?
 [Mm]echanoids?
@@ -39,6 +45,7 @@
 [Ss]ubcores?
 [Ss]ublinks?
 [Ss]ubparts?
+[Tt]argeters?
 [Tt]ranspilers?
 [Uu]nmodded
 [Vv]acskin

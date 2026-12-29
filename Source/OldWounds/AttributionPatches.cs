@@ -149,6 +149,11 @@ namespace OldWounds
                 __state = 0;
                 try
                 {
+                    if (pawn != null && pawn == redressed)
+                    {
+                        __state = ActionContexts.PushOldScar(pawn, part);
+                        return;
+                    }
                     Pawn doer = scarifying?.job?.targetA.Thing == pawn ? scarifying?.pawn : null;
                     __state = Ritual(WoundContext.Scarification, pawn, part, doer);
                 }
@@ -159,6 +164,29 @@ namespace OldWounds
             }
 
             private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        // The game brings back a pawn who left the map as a new visitor, raider or quest pawn, and gives them the scars
+        // their ideoligion asks for by then. They got those while away, so the moment the game adds them isn't their date.
+        [ThreadStatic] private static Pawn redressed;
+
+        [HarmonyPatch(typeof(PawnGenerator), nameof(PawnGenerator.RedressPawn))]
+        private static class ReturningPawn
+        {
+            private static void Prefix(Pawn pawn, out Pawn __state)
+            {
+                __state = redressed;
+                redressed = pawn;
+            }
+
+            // Where another mod's prefix skipped this one, the mark isn't this pawn's to end.
+            private static void Finalizer(Pawn pawn, Pawn __state)
+            {
+                if (redressed == pawn)
+                {
+                    redressed = __state;
+                }
+            }
         }
 
         private static int Ritual(WoundContext context, Pawn patient, BodyPartRecord part = null, Pawn performer = null, PsychicRitual ritual = null)

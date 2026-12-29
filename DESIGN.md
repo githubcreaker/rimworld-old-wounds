@@ -395,14 +395,26 @@ doesn't count as bad: it keeps no cause, which `load` checks.
 Every pawn's eligible hediffs carry their cause, so a captured raider's wounds
 stay explained after recruitment.
 
-**Pending explosions.** The game creates an explosion before it damages
-its victims. A second weak table holds the source on the explosion until
-it reaches them. `Explosion.ExposeData` saves `oldWoundsBlast` and, for
-recognized incoming objects, `oldWoundsIncoming` on the explosion. Neither
-field refers to another game object. Removing the mod drops this information
-on the next save. When damage lands, the wound gets its own record dated
-at that hit. The explosion's thing ID distinguishes otherwise identical
-blasts in one tick and stays out of the wound's save.
+**Pending explosions.** The game creates an explosion before it damages its
+victims. A second weak table holds the source on the explosion until it
+reaches them. `Explosion.ExposeData` saves `oldWoundsBlast` and, for
+recognized incoming objects, `oldWoundsIncoming` on the explosion. For a
+blast that names its attacker it saves what exploded, as
+`oldWoundsExploded…`, or the weapon and its quality, as `oldWoundsWeapon…`.
+No field refers to another game object. Removing the mod drops this
+information on the next save. When damage lands, the wound gets its own
+record dated at that hit. The explosion's thing ID distinguishes otherwise
+identical blasts in one tick and stays out of the wound's save.
+
+RimWorld drops references to destroyed things when it saves. A pending
+blast can lose the fire that set off chemfuel, a pawn who died or the
+explosive itself. For example, when a colonist steps on an enemy IED,
+RimWorld credits the trap. While the trap is the attacker, the tooltip
+names it once. If the trap is destroyed before the save, Old Wounds saves
+its label in the same fields it uses for other explosives. After reload,
+the wound names the trap alone. This also covers a shell that goes off by
+itself. Old Wounds skips this backup for a pawn that explodes and omits a
+burner's weapon if the shooter is lost. Either could identify a hidden pawn.
 
 #### Action contexts
 
@@ -423,9 +435,11 @@ over the surgical inspection that made it emerge.
 | Damage with an instigator | `DamageInfo` | observed |
 | Roof collapse | During `RoofCollapserImmediate.DropRoofInCellPhaseOne`, check the pawn's map and cell when the hit starts. Require anonymous crush damage in the collapse category. | contextual |
 | Environmental blast | Match a strike, short circuit, battery detonation, incoming object's impact or the scenario part that makes characters explode on death at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Armor that takes half of sharp damage makes it blunt before the wound is added (`ArmorUtility.ApplyArmor`), so the hit is matched as it is dealt and a blunt wound from sharp damage still counts, here, in unnatural darkness and for a fishing bite, unless the damage ignores armor. The record keeps the damage the wound has. Later fires receive no such attribution. | contextual |
+| Blast that names only its attacker | The game blames a colony's IED trap, or chemfuel and shells that anyone sets off, on whoever stepped on or shot it (`CompExplosive.Detonate`), and passes a burner's or a mini-flameblaster's fire on without the weapon (`CompAbilityEffect_FireSpew.Apply`, `Verb_SpewFire.TryCastShot`). What exploded, or the weapon and its quality, is held on the explosion, matched as an environmental blast is and by the attacker the game is about to blame, and goes on the wound beside that attacker. The game's own fields and sentence are never changed. If the game credits the explosive itself, its label is a backup for reload (see **Pending explosions** above). The weapon of a burner is the one that gives the pawn that very ability, so a gene's fire takes none. The frame that `Thing.TakeDamage` opens for the blast's hit carries the source, and another attacker's hit inside it doesn't take it. Two blasts one attacker sets off at one moment count as two events, by the explosion's ID. | observed |
 | Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker. It takes such damage for the hit's own doing: damage that another mod deals the same pawn for another reason while the hit is applied, naming no one, would take the hit's attacker too. None of the tested mods does | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn or map | `PawnGenerator.IsBeingGenerated(pawn)` or a game state other than `ProgramState.Playing`. This covers `AgeInjuryUtility`'s peg leg, ancient pod occupants and simulated killings during map initialization. A mod that runs the same helpers after play resumes can give those wounds an apparent current date and attacker. | pre-existing, date unknown |
+| Scars of a pawn the game brings back | `PawnGenerator.RedressPawn` reuses a pawn who left the map and adds the scars their ideoligion asks for by then, through the ritual's own method. `PawnGenerator.IsBeingGenerated` is false there, so a mark on the pawn, while the method runs, says that these scars are from before. It comes ahead of the rule for generated maps below, as the game also brings pawns back while it makes one. The record keeps the scarification without a date, place or performer. "From before Joe was first seen" would be untrue of a pawn the player knows. | pre-existing, date unknown |
 | Pawn loaded from a Character Editor preset | A mark on the pawn while the preset gives it its wounds again, which happens when the editor clones a pawn, imports one saved in another game or changes a pawn's race. The preset keeps each wound's kind, part and severity, none of Old Wounds' records, and gives them back with no damage. Damage dealt meanwhile, as by another mod, is recorded as any other, and so is a wound added in the editor one at a time. Patched only where Character Editor is loaded, on its method of that exact signature, `static void (Pawn, string)`; where it is but without it, as after an update that changed it, a warning says once that a preset's wounds will read "not recorded". | pre-existing, date unknown |
 | Exposure | Frames on `HediffGiver_Hypothermia`, `HediffGiver_Heat`, `HediffGiver_Terrain` and `HediffGiver_VacuumBurn`. A frame applies only to damage with no attacker and no weapon, neither a thing nor a hediff such as an implanted claw, as each giver deals, and to the parts it destroys, which carry that damage: a hit another mod deals there names its attacker, and a wound added with no damage isn't the exposure's. An anonymous burn with no frame is "burn, cause unrecorded", never guessed as heat. | contextual |
 | Ritual blinding and scarification | `JobDriver_Blind.Blind` identifies the performer of an anonymous surgical cut to an eye. `JobDriver_Scarify.Scarify` applies only to a scarification added without damage to the specified part. Its performer comes from the executing scarification toil if its target matches. Hidden or unknown performers are omitted. | contextual |
@@ -438,7 +452,7 @@ over the surgical inspection that made it emerge.
 | Found wounded | `DownedRefugeeQuestUtility`, `GenStep_DownedRefugee` and `ThingSetMaker_RefugeePod` prepare a refugee. Only the anonymous, targeted damage from their downing or leg injury helpers counts. The time and place of injury are unknown. | pre-existing |
 | Quest injuries | A matching signal to `QuestPart_DamageUntilDowned` identifies its targets for the downing helper. A non-player pawn off the map with no known place or tile gets "found wounded during a quest" without a date. Other targets get "injured during a quest" with the recorded time. | pre-existing or contextual |
 | Tutorial | `Instruction_DownRaider.LessonUpdate` identifies the lesson. Only the downing helper's anonymous, targeted damage to an enemy of the player counts. | contextual |
-| Unnatural darkness (Anomaly) | `Hediff_DarknessExposure.TickInterval` identifies the exposed pawn. Only an anonymous cut, scratch or bite with no part selected as the hit starts counts. Another anonymous hit dealt inside that one, as by another mod's patch, gets a frame with no context, so that it takes nothing from the attack. The same goes for every action known by its own hit: blasts, roofs, fishing, the captive entities' and Void Awakening. The tooltip keeps the game's sentence. | contextual |
+| Unnatural darkness (Anomaly) | `Hediff_DarknessExposure.TickInterval` identifies the exposed pawn. Only an anonymous cut, scratch or bite with no part selected as the hit starts counts. Another anonymous hit dealt inside that one, as by another mod's patch, gets a frame with no context, so that it takes nothing from the attack. This also applies to environmental blasts, roof collapses, fishing, the captive entities' injuries and Void Awakening. Inside a blast that names its attacker, anonymous damage to the same pawn inherits the attacker and the blast source. The tooltip keeps the game's sentence. | contextual |
 | Lost part growing back (Anomaly) | Regeneration removes the missing part, then adds a plain wound with no damage. A postfix on `Pawn_HealthTracker.RemoveHediff` notes the part and the tick, so a wound of that kind on that part in the same tick is the regrowth's. This avoids a patch on the health tick of every pawn. The parts directly under it, still missing and with no record of their own, take a copy of the lost part's cause, as the health tab lists them from then on. Only the last part to come back is remembered, over all pawns, which is all the game needs. | contextual |
 | Disease part loss | Before `AddDirect` removes conditions on a missing part, check for one visible condition on that part whose current stage has `destroyPart`. Only infer a cause with no damage, last injury or matching action. Show the uncertainty explicitly. | inferred |
 | Parts lost after death | `Corpse.IngestedCalculateAmounts` identifies a bite, `JobDriver_ExtractSkull.MakeNewToils` the job's final head removal and `CompHarbingerTreeConsumable.GetNutritionFromCorpse` actual digestion. Each record dates the loss. A visible eater or worker is the performer. | contextual |
@@ -475,17 +489,20 @@ tests until the list is reviewed.
 1. **Tooltip.** A `Hediff.GetTooltip` postfix adds what vanilla doesn't
    show, in vanilla's gray, with names and the time since in vanilla's
    colors for them, as vanilla's own cause line has them. If vanilla's
-   "Cause:" line is present (live log entry, or as another mod makes it show:
-   4.8), the mod keeps the sentence and adds the time and place details.
-   For an identified environmental blast, it adds a line such as
-   "Blast source: lightning strike" because the sentence can say only
-   that a blast hit. Without a sentence the source appears once on the
-   cause line. If the entry has expired
-   but the injury still has vanilla's sentence (`combatLogText`), the mod
-   shows that sentence as the cause. The mod's own line and the settings
-   preview use `OldWounds.CauseLine` with the whole cause in `{CAUSE}`.
-   Without a translation they use the game's label and a colon.
-   Where there is no sentence the mod shows the saved cause,
+   "Cause:" line is present (live log entry, or as another mod makes it
+   show: 4.8), the mod keeps the sentence and adds the time and place
+   details. For an identified environmental blast, it adds a line such as
+   "Blast source: lightning strike" because the sentence can say only that a
+   blast hit. Without a sentence the source appears once on the cause line.
+   For a trap or another explosive somebody set off it says "Blast source:
+   IED trap", and for a burner "Blast source: hellcat rifle (good)". Without
+   a sentence those read "an IED trap, set off by Vex" and "Vex, with
+   hellcat rifle (good)", each with the attacker's description. If the entry
+   has expired but the injury still has vanilla's sentence
+   (`combatLogText`), the mod shows that sentence as the cause. The mod's
+   own line and the settings preview use `OldWounds.CauseLine` with the
+   whole cause in `{CAUSE}`. Without a translation they use the game's label
+   and a colon. Where there is no sentence the mod shows the saved cause,
    once:
 
    > Cause: Vex (pirate gunner, Red Fang Band), with revolver (good)
@@ -774,7 +791,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 1.0.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 55 method(s):` with their names, `Other mods:
+  line of its own, `Patched 59 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
@@ -1031,8 +1048,9 @@ with Odyssey, six fishing accidents. The orbit map also tests ancient pod
 occupants and simulated killings while a new map is being made. It runs
 the corpse steps for rooms, settlements, gravship wreckage and, with
 Anomaly, distress calls. The harness checks executions, roof collapses,
-electrical faults, lightning strikes and falling objects. It also saves two
-explosions before they reach their victims and checks the injuries on load.
+electrical faults, lightning strikes, falling objects, traps, explosives set
+off by damage and weapons that spray fire. It also saves explosions before
+they reach their victims and checks the injuries on load.
 Both scenarios also inspect [injuries at death and changes to corpses](INJURY-SOURCES.md#injuries-at-death-and-changes-to-corpses).
 The checks include an eater hidden from the player, a meal one tick after
 death, a power cell running out in both a mech and a drone, and a devourer

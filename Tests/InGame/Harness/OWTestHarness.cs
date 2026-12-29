@@ -71,6 +71,8 @@ namespace OWTest
             (typeof(HealthUtility), "DamageUntilDowned"), (typeof(HealthUtility), "DamageLegsUntilIncapableOfMoving"),
             (typeof(Pawn_HealthTracker), "RemoveHediff"), (typeof(ScenPart_OnPawnDeathExplode), "Notify_PawnDied"),
             (typeof(Hediff_DarknessExposure), "TickInterval"), (typeof(Instruction_DownRaider), "LessonUpdate"),
+            (typeof(PawnGenerator), "RedressPawn"), (typeof(CompExplosive), "Detonate"), (typeof(CompAbilityEffect_FireSpew), "Apply"),
+            (typeof(Verb_SpewFire), "TryCastShot"),
         };
 
         private readonly bool active;
@@ -414,9 +416,10 @@ namespace OWTest
                 preview == null ? "none" : preview.width + " x " + preview.height);
             foreach ((Type type, string method) in Patched)
             {
-                var target = type == typeof(ThingSetMaker_RefugeePod)
-                    ? AccessTools.DeclaredMethod(type, method, new[] { typeof(ThingSetMakerParams), typeof(List<Thing>) })
-                    : AccessTools.Method(type, method);
+                // By its parameters too, where the game has others of that name.
+                Type[] parameters = type == typeof(ThingSetMaker_RefugeePod) ? new[] { typeof(ThingSetMakerParams), typeof(List<Thing>) }
+                    : type == typeof(CompAbilityEffect_FireSpew) ? new[] { typeof(LocalTargetInfo), typeof(LocalTargetInfo) } : null;
+                var target = parameters != null ? AccessTools.DeclaredMethod(type, method, parameters) : AccessTools.Method(type, method);
                 HarmonyLib.Patches info = Harmony.GetPatchInfo(target);
                 Check(info != null && info.Owners.Contains("githubcreaker.OldWounds"), "Old Wounds patches " + type.Name + "." + method);
             }
@@ -3303,6 +3306,7 @@ namespace OWTest
             + "<unseen>True</unseen><weaponDef>Gun_Revolver</weaponDef><weaponLabel>revolver</weaponLabel><quality>3</quality>"
             + "<bodyWeapon>power claw</bodyWeapon><bodyWeaponHediff>PowerClaw</bodyWeaponHediff><bodyWeaponGroup>Teeth</bodyWeaponGroup>"
             + "<damageDef>Bullet</damageDef><damageLabel>gunshot</damageLabel>"
+            + "<explodedIsLabel>IED trap</explodedIsLabel><explodedIsThing>TrapIED_HighExplosive</explodedIsThing><blastWeapon>True</blastWeapon>"
             + "<operation>amputate (left arm)</operation><operationRecipe>RemoveBodyPart</operationRecipe><operationBody>Human</operationBody>"
             + "<operationIndex>22</operationIndex><operationPart>Arm</operationPart><operationSide>left arm</operationSide>"
             + "<operationWording>Amputate</operationWording><operationImplant>BionicArm</operationImplant>"
@@ -3318,11 +3322,11 @@ namespace OWTest
         // What Fields gives for that node, and for the whole one.
         private static readonly string BareFields = string.Join("|", "Observed", "None", "-1", "-1", "False", "0", "-1", "", "",
             "", "False", "", "", "False", "", "", "-1", "", "", "", "", "",
-            "", "", "True", "", "False", "", "", "", "", "", "False", "", "0", "-");
+            "", "False", "", "", "True", "", "False", "", "", "", "", "", "False", "", "0", "-");
 
         private static readonly string SavedFields = string.Join("|", "Contextual", "Operation", "1201", "3601202", "True", "12.5", "34", "Fort: alpha", "1204,0",
             "Vex", "True", "wooden spike trap///-1/False/TrapSpike/WoodLog", "Red Fang Band", "True", "Gun_Revolver", "revolver", "3",
-            "power claw", "PowerClaw", "Teeth", "Bullet", "gunshot",
+            "power claw", "PowerClaw", "Teeth", "Bullet", "gunshot", "IED trap///-1/False/TrapIED_HighExplosive/", "True",
             new SavedOperation("amputate (left arm)", "RemoveBodyPart", "Human", 22, "Arm", "left arm", "Amputate", "BionicArm"),
             "Paramedic 1", "False", "paramedic//Male/-1/True//", "True", "LavaShallow", "shallow lava", "OWTestContext", "test context",
             "Sol", "True", "muffalo/Muffalo/Female/2/False//", "2", "701,702")
@@ -3367,6 +3371,9 @@ namespace OWTest
             {
                 "<oldWoundsBlast>Lightning</oldWoundsBlast>",
                 "<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast><oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>",
+                "<oldWoundsExplodedLabel>IED trap</oldWoundsExplodedLabel><oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>",
+                "<oldWoundsWeapon>Gun_HellcatRifle</oldWoundsWeapon><oldWoundsWeaponLabel>hellcat rifle</oldWoundsWeaponLabel>"
+                    + "<oldWoundsWeaponQuality>3</oldWoundsWeaponQuality>",
             })
             {
                 Explosion blast = (Explosion)ThingMaker.MakeThing(ThingDefOf.Explosion);
@@ -6372,7 +6379,7 @@ namespace OWTest
             {
                 return;
             }
-            Map space = MapGenerationChecks(tile);
+            Map space = MapGenerationChecks(home, tile);
             if (!Check(space != null && space.Biome.inVacuum, "a space map in orbit is made, in vacuum"))
             {
                 return;
@@ -8547,7 +8554,7 @@ namespace OWTest
         private static string Fields(WoundCause c) => c == null ? "none" : string.Join("|", new object[]
         {
             c.evidence, c.context, c.tick, c.absTick, c.hasLongitude, c.longitude.ToString("R"), c.age, c.place, c.tile, c.attacker, c.attackerNamed,
-            c.attackerIs, c.attackerFaction, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.bodyWeaponHediff, c.bodyWeaponGroup, c.damageDef, c.damageLabel, c.operation, c.doctor, c.doctorNamed, c.doctorIs, c.failed,
+            c.attackerIs, c.attackerFaction, c.unseen, c.weaponDef, c.weaponLabel, c.quality, c.bodyWeapon, c.bodyWeaponHediff, c.bodyWeaponGroup, c.damageDef, c.damageLabel, c.explodedIs, c.blastWeapon, c.operation, c.doctor, c.doctorNamed, c.doctorIs, c.failed,
             c.terrainDef, c.terrainLabel, c.contextDef, c.contextLabel, c.performer, c.performerNamed, c.performerIs,
             c.merges, c.sharedMerges == null ? "-" : string.Join(",", c.sharedMerges),
         }) + (c.last != null ? "|last:" + Fields(c.last) : "");

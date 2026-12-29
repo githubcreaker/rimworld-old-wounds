@@ -54,6 +54,10 @@ namespace OWTest
                     ArmoredDarknessCheck(map);
                 }
                 OrganDecayCheck(map, "Milo", HediffDefOf.OrganDecay);
+                if (ModsConfig.IdeologyActive)
+                {
+                    ReturningScarCheck(attacker);
+                }
                 TutorialCheck(map);
                 CheckAttributionRecords(map, false);
                 Check(ActionContexts.Depth == 0, "the injury checks leave no action in progress");
@@ -61,6 +65,85 @@ namespace OWTest
             finally
             {
                 Rand.PopState();
+            }
+        }
+
+        /// <summary>
+        /// A pawn the game brings back gets the scars their ideoligion asks for by then. They say what they are, with no date,
+        /// as they are from while the pawn was away. The wounds and the scar the pawn left with keep their records.
+        /// </summary>
+        private void ReturningScarCheck(Pawn attacker)
+        {
+            Pawn pawn = PawnWhoLeft("Heron", attacker.Faction);
+            AskingForScars(pawn, () =>
+            {
+                pawn.TakeDamage(Plain(DamageDefOf.Cut, 3f, attacker, PartNamed(pawn, "Leg")));
+                JobDriver_Scarify.Scarify(pawn, JobDriver_Scarify.GetPartsToApplyOn(pawn).First(p => JobDriver_Scarify.AvailableOnNow(pawn, p)));
+                var before = ListedWounds(pawn).ToDictionary(h => h, h => Fields(Cause(h)));
+                PawnGenerator.RedressPawn(pawn, new PawnGenerationRequest(pawn.kindDef, pawn.Faction, forceNoGear: true));
+                var after = ListedWounds(pawn);
+                var scars = after.Where(h => !before.ContainsKey(h)).ToList();
+                CheckOldScars(scars, pawn, "the scars a returning pawn got while away have a cause and no date");
+                // A removed wound keeps its record for as long as something holds the wound, so it has to be there too.
+                Check(before.Count == 2 && before.All(b => after.Contains(b.Key) && Fields(Cause(b.Key)) == b.Value) && before.Keys.All(h => Cause(h).Tick >= 0),
+                    "the cut and the scar the pawn left with are still there, with their dates", string.Join("; ", after.Select(Describe)));
+                JobDriver_Scarify.Scarify(pawn, PartNamed(pawn, "Torso"));
+                Hediff later = ListedWounds(pawn).Except(after).SingleOrDefault();
+                Check(Cause(later) is WoundCause l && l.Evidence == Evidence.Contextual && l.Context == WoundContext.Scarification && l.Tick >= 0,
+                    "a scar the pawn gets after coming back is dated", Describe(later));
+                if (scars.Count > 0)
+                {
+                    Sample("a returning pawn's scar", Tip(scars[0], pawn));
+                }
+            });
+        }
+
+        private void CheckOldScars(List<Hediff> scars, Pawn pawn, string description) =>
+            Check(scars.Count > 0 && scars.All(h => h.def == HediffDefOf.Scarification && Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting
+                && c.Context == WoundContext.Scarification && c.Tick == -1 && c.Place == null && c.Performer == null
+                && Tip(h, pawn) is string tip && tip.EndsWith("Cause: ritual scarification", StringComparison.Ordinal)),
+                description, string.Join("\n", scars.Select(h => Describe(h) + "\n" + Tip(h, pawn))));
+
+        /// <summary>A pawn of this faction kept in the world with no wounds, old enough for scars and not opposed to them.</summary>
+        private static Pawn PawnWhoLeft(string name, Faction faction)
+        {
+            Pawn pawn = null;
+            for (int i = 0; i < 50 && (pawn?.Ideo == null || pawn.story.traits.HasTrait(TraitDefOf.Wimp)); i++)
+            {
+                pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(faction), faction, forceGenerateNewPawn: true,
+                    canGeneratePawnRelations: false, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f, forceNoGear: true));
+            }
+            pawn.Name = new NameTriple(name, name, LastName);
+            pawn.health.Reset();
+            Find.WorldPawns.PassToWorld(pawn, PawnDiscardDecideMode.KeepForever);
+            return pawn;
+        }
+
+        /// <summary>Runs an action while this pawn's ideoligion, and the colony's, ask for scars they didn't ask for before.</summary>
+        private static void AskingForScars(Pawn pawn, Action action)
+        {
+            var required = AccessTools.Field(typeof(Ideo), "requiredScarsCached");
+            var added = new List<(Ideo ideo, Precept precept)>();
+            void Ask(Ideo ideo, string precept)
+            {
+                added.Add((ideo, PreceptMaker.MakePrecept(DefDatabase<PreceptDef>.GetNamed(precept))));
+                ideo.PreceptsListForReading.Add(added[added.Count - 1].precept);
+                required.SetValue(ideo, -1);
+            }
+            try
+            {
+                // The game picks parts for scars only where the colony's own ideoligion asks for them too.
+                Ask(pawn.Ideo, "Scarification_Extreme");
+                Ask(Faction.OfPlayer.ideos.PrimaryIdeo, "Scarification_Minor");
+                action();
+            }
+            finally
+            {
+                foreach (var (ideo, precept) in added)
+                {
+                    ideo.PreceptsListForReading.Remove(precept);
+                    required.SetValue(ideo, -1);
+                }
             }
         }
 
