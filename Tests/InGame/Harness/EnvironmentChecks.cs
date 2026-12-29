@@ -17,6 +17,11 @@ namespace OWTest
             yield return ("ShipChunkIncoming", "falling ship chunk");
             yield return ("ShipChunkIncoming_SmallExplosion", "falling ship chunk");
             yield return ("CrashedShipPartIncoming", "crashed ship part");
+            yield return ("ShuttleCrashing", "crashing shuttle");
+            if (ModsConfig.BiotechActive)
+            {
+                yield return ("ShuttleCrashing_Mechanitor", "crashing mechanitor ship");
+            }
             if (ModsConfig.OdysseyActive)
             {
                 yield return ("LavaRockIncoming", "falling lava rock");
@@ -60,6 +65,11 @@ namespace OWTest
                 RoofChecks(map, attacker, ClearArea);
                 ElectricalChecks(map, attacker, ClearArea);
                 DeathExplosionChecks(map, ClearArea);
+                // A game update can add an object that explodes as it lands. It needs a name here and in BlastSource.
+                var exploding = DefDatabase<ThingDef>.AllDefs.Where(d => d.modContentPack?.IsOfficialMod == true
+                    && d.skyfaller?.CausesExplosion == true).Select(d => d.defName).ToList();
+                Check(exploding.ToHashSet().SetEquals(IncomingObjects().Select(o => o.def)) && exploding.All(d => BlastSource.ImpactKey(d) != null),
+                    "every object of the game's that explodes on impact has a name", string.Join(", ", exploding));
                 foreach (var (def, label) in IncomingObjects())
                 {
                     IntVec3 cell = ClearArea();

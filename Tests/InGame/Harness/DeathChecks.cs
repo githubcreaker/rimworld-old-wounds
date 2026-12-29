@@ -20,6 +20,7 @@ namespace OWTest
                 CorpseMealCheck(map, attacker);
                 LuciferiumCheck(map);
                 AcidifierCheck(map);
+                DecayedHeartCheck(map);
                 if (ModsConfig.IdeologyActive)
                 {
                     SkullCheck(map, worker);
@@ -183,6 +184,42 @@ namespace OWTest
                 "the missing finger still identifies the acidifier that burned it off", Parts(patient, finger));
         }
 
+        private void DecayedHeartCheck(Map map)
+        {
+            Pawn patient = MakeColonist("Sable", map);
+            var set = patient.health.hediffSet;
+            BodyPartRecord heart = PartNamed(patient, "Heart");
+            BodyPartRecord kidney = PartNamed(patient, "Kidney");
+            Hediff disease = patient.health.AddHediff(HediffDefOf.OrganDecay, heart);
+            var direct = HediffMaker.MakeHediff(HediffDefOf.Decayed, patient, heart);
+            void During(BodyPartRecord part, Action action)
+            {
+                int token = ActionContexts.Push(WoundContext.OrganDecay, patient, part: part);
+                try { action(); }
+                finally { ActionContexts.PopTo(token); }
+            }
+            WoundContext Recorded() => OldWounds.Capture.Record(patient, direct, null, false).Context;
+            During(heart, () => Check(Recorded() == WoundContext.None,
+                "a decayed heart added to a living pawn is not the game's organ decay"));
+
+            // At full severity the disease itself kills, before its component can destroy the heart.
+            disease.Severity = disease.def.lethalSeverity;
+            Check(patient.Dead && !set.hediffs.Contains(disease) && MissingPart(patient, heart) == null
+                && set.hediffs.Count(h => h.def == HediffDefOf.Decayed && h.Part == heart) == 1,
+                "organ decay in the heart kills Sable and leaves a decayed heart", Parts(patient, heart));
+            During(kidney, () => Check(Recorded() == WoundContext.None, "decay in Sable's kidney cannot explain the decayed heart"));
+            Check(Recorded() == WoundContext.None, "a decayed organ added after the decay has finished gets no cause");
+
+            // An organ with little health left goes missing instead of showing the decay.
+            var cut = HediffMaker.MakeHediff(HediffDef.Named("Cut"), patient, kidney);
+            cut.Severity = set.GetPartHealth(kidney) - 0.75f;
+            patient.health.AddHediff(cut, kidney);
+            Check(set.GetPartHealth(kidney) == 1 && MissingPart(patient, kidney) == null, "the cut leaves Sable's kidney one point of health");
+            During(kidney, () => patient.health.AddHediff(HediffDefOf.Decayed, kidney));
+            Check(Cause(MissingPart(patient, kidney))?.Context == WoundContext.OrganDecay,
+                "the missing kidney still identifies the decay that destroyed it", Parts(patient, kidney));
+        }
+
         private void SkullCheck(Map map, Pawn worker)
         {
             Pawn victim = MakeColonist("Otto", map);
@@ -303,6 +340,9 @@ namespace OWTest
             Expect("Bram", WoundContext.DeathAcidifier, "death acidifier", h => h.def.defName == "ChemicalBurn");
             Expect("Bram", WoundContext.DeathAcidifier, "death acidifier", h => h is Hediff_MissingPart lost
                 && lost.Part.def.defName == "Finger" && lost.lastInjury?.defName == "ChemicalBurn");
+            Expect("Sable", WoundContext.OrganDecay, "organ decay", h => h.def == HediffDefOf.Decayed && h.Part.def.defName == "Heart");
+            Expect("Sable", WoundContext.OrganDecay, "organ decay", h => h is Hediff_MissingPart lost
+                && lost.Part.def.defName == "Kidney" && lost.lastInjury == HediffDefOf.Decayed);
             if (ModsConfig.IdeologyActive)
             {
                 Expect("Otto", WoundContext.SkullExtraction, "skull extraction by Mara",

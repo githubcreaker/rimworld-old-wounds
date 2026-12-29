@@ -387,8 +387,7 @@ namespace OldWounds
                 case WoundContext.DeathAcidifier:
                     // A burn that uses up the last of a part's health leaves a missing
                     // part in its place. AddDirect supplies the burn as its last injury.
-                    return !dinfo.HasValue && hediff?.Part != null
-                        && (hediff is Hediff_Injury ? hediff.def : (hediff as Hediff_MissingPart)?.lastInjury)?.defName == "ChemicalBurn";
+                    return !dinfo.HasValue && hediff?.Part != null && InjuryOf(hediff)?.defName == "ChemicalBurn";
                 case WoundContext.Ripscanner:
                     return BrainHit(frame, hediff, dinfo, DamageDefOf.ExecutionCut) && !dinfo.Value.AllowDamagePropagation;
                 case WoundContext.VoidAwakening:
@@ -397,9 +396,15 @@ namespace OldWounds
                 case WoundContext.Electroharvester:
                     return IsAnonymous(dinfo) && PlatformDamage(frame.context, dinfo.Value.Def);
                 case WoundContext.OrganDecay:
-                    return hediff is Hediff_MissingPart && hediff.Part == frame.part && IsAnonymous(dinfo)
-                        && dinfo.Value.HitPart == frame.part && !dinfo.Value.AllowDamagePropagation
-                        && dinfo.Value.Def?.defName == "Decayed";
+                    if (hediff?.Part != frame.part)
+                    {
+                        return false;
+                    }
+                    // On a body the game adds the decayed organ itself, with no damage.
+                    return dinfo.HasValue
+                        ? hediff is Hediff_MissingPart && IsAnonymous(dinfo) && dinfo.Value.HitPart == frame.part
+                            && !dinfo.Value.AllowDamagePropagation && dinfo.Value.Def?.defName == "Decayed"
+                        : frame.patient.Dead && InjuryOf(hediff) == HediffDefOf.Decayed;
                 case WoundContext.Blinding:
                     return IsAnonymous(dinfo) && dinfo.Value.Def == DamageDefOf.SurgicalCut
                         && hediff?.Part?.def == BodyPartDefOf.Eye && dinfo.Value.HitPart == hediff.Part;
@@ -430,6 +435,10 @@ namespace OldWounds
             within.SetHitPart(inner.HitPart);
             return within;
         }
+
+        // A missing part keeps the injury that used up the last of its health.
+        private static HediffDef InjuryOf(Hediff hediff) =>
+            hediff is Hediff_Injury ? hediff.def : (hediff as Hediff_MissingPart)?.lastInjury;
 
         private static bool DirectLoss(Hediff hediff, DamageInfo? dinfo, HediffDef injury = null) =>
             !dinfo.HasValue && hediff is Hediff_MissingPart lost && lost.def == HediffDefOf.MissingBodyPart

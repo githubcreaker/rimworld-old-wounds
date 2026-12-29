@@ -76,6 +76,7 @@ namespace OldWounds
 
         // The disease is removed before the organ is destroyed. Remember only the
         // affected part, never how the pawn acquired the disease or when it began.
+        // A heart's decay kills first, and the game then adds the decayed organ to the body.
         [HarmonyPatch(typeof(HediffComp_DestroyOrgan), "DoDecayEffect")]
         private static class OrganDecay
         {
@@ -85,7 +86,7 @@ namespace OldWounds
                 try
                 {
                     Hediff disease = __instance.parent;
-                    if (disease?.Part != null && disease.pawn != null && !disease.pawn.Dead && disease.Visible
+                    if (disease?.Part != null && disease.pawn != null && disease.Visible
                         && (disease.def == HediffDefOf.OrganDecay || disease.def == HediffDefOf.OrganDecayCreepjoiner))
                     {
                         __state = ActionContexts.Push(WoundContext.OrganDecay, disease.pawn, part: disease.Part);

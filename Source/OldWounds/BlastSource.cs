@@ -55,6 +55,8 @@ namespace OldWounds
             "LavaRockIncoming" => "OldWounds.LavaRock",
             "WarpedObeliskIncoming" => "OldWounds.Obelisk",
             "NoctolithIncoming" => "OldWounds.Noctolith",
+            "ShuttleCrashing" => "OldWounds.CrashingShuttle",
+            "ShuttleCrashing_Mechanitor" => "OldWounds.CrashingMechanitorShip",
             _ => null
         };
 
