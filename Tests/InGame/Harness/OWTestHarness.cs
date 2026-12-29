@@ -7559,6 +7559,13 @@ namespace OWTest
             }
         }
 
+        private static List<string> RunningMods() =>
+            LoadedModManager.RunningModsListForReading.Select(m => m.PackageId.ToLowerInvariant()).ToList();
+
+        /// <summary>The mods loaded besides the game, its expansions and those every test needs.</summary>
+        private static List<string> OtherMods() =>
+            RunningMods().Where(id => !OfficialPackages.Contains(id) && !TestPackages.Contains(id)).ToList();
+
         /// <summary>
         /// Every condition def Core and the loaded expansions define, with how Old Wounds handles it, against the reviewed
         /// list, so that a game update that adds or removes a condition, or changes one's class or whether it can be
@@ -7568,9 +7575,9 @@ namespace OWTest
         /// </summary>
         private void CoverageChecks()
         {
-            List<string> running = LoadedModManager.RunningModsListForReading.Select(m => m.PackageId.ToLowerInvariant()).ToList();
+            List<string> running = RunningMods();
             HashSet<string> loaded = new HashSet<string>(running.Where(id => OfficialPackages.Contains(id)));
-            List<string> otherMods = running.Where(id => !OfficialPackages.Contains(id) && !TestPackages.Contains(id)).ToList();
+            List<string> otherMods = OtherMods();
             List<string[]> rows = DefDatabase<HediffDef>.AllDefsListForReading
                 .Select(d => new[]
                 {

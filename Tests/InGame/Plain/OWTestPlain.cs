@@ -95,11 +95,16 @@ namespace OWTest
                 "Old Wounds isn't loaded");
             string loaded = File.ReadAllText(GenFilePaths.FilePathForSavedGame(SaveName));
             Check(loaded.Contains("<oldWounds>"), "the colony loaded was saved with Old Wounds' causes");
-            Check(loaded.Contains("<oldWoundsBlast>Lightning</oldWoundsBlast>") && loaded.Contains("<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast>")
-                && loaded.Contains("<oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>")
+            Check(loaded.Contains("<oldWoundsBlast>Lightning</oldWoundsBlast>")
                 && loaded.Contains("<oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>")
                 && loaded.Contains("<oldWoundsExplodedThing>Shell_HighExplosive</oldWoundsExplodedThing>"),
-                "the original save identified the pending explosions");
+                "the original save identified the pending lightning, IED and shell explosions");
+            // The same extra mods run in main and remove. Only an exploding ship chunk leaves a blast on its way to Drift.
+            bool explodes = DefDatabase<ThingDef>.GetNamedSilentFail("ShipChunkIncoming")?.skyfaller?.CausesExplosion == true;
+            bool savedChunk = loaded.Contains("<oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>");
+            Check(explodes ? savedChunk && loaded.Contains("<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast>") : !savedChunk,
+                explodes ? "the original save identified the pending ship chunk explosion"
+                    : "the original save has no pending ship chunk explosion");
             Check(Find.CurrentMap.mapPawns.AllPawns.Any(p => (p.Name as NameTriple)?.Last == "Testwound"), "the test pawns are in the loaded colony");
             // Saved without the loader's components, this one and the benchmark's, which the game adds to every game, so
             // that the harness can load the colony with no error about a missing class.

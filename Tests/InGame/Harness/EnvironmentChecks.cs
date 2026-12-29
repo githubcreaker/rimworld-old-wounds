@@ -10,11 +10,14 @@ namespace OWTest
 {
     public partial class OWTestComponent
     {
+        // Its blast is still spreading when the game is saved.
+        private const string DelayedObject = "ShipChunkIncoming";
+
         private static IEnumerable<(string def, string label)> IncomingObjects()
         {
             yield return ("MeteoriteIncoming", "meteorite impact");
             yield return ("MeteoriteCraterIncoming", "meteorite impact");
-            yield return ("ShipChunkIncoming", "falling ship chunk");
+            yield return (DelayedObject, "falling ship chunk");
             yield return ("ShipChunkIncoming_SmallExplosion", "falling ship chunk");
             yield return ("CrashedShipPartIncoming", "crashed ship part");
             yield return ("ShuttleCrashing", "crashing shuttle");
@@ -31,6 +34,55 @@ namespace OWTest
                 yield return ("WarpedObeliskIncoming", "obelisk impact");
                 yield return ("NoctolithIncoming", "noctolith impact");
             }
+        }
+
+        // Another mod can stop one of the game's objects exploding. The tests then leave it out.
+        private static bool Explodes(string def) => DefDatabase<ThingDef>.GetNamedSilentFail(def)?.skyfaller?.CausesExplosion == true;
+
+        private static List<(string def, string label)> ExplodingObjects() => IncomingObjects().Where(o => Explodes(o.def)).ToList();
+
+        private static List<string> IncomingDifferences()
+        {
+            var exploding = DefDatabase<ThingDef>.AllDefs.Where(d => d.modContentPack?.IsOfficialMod == true && d.skyfaller?.CausesExplosion == true)
+                .Select(d => d.defName).ToHashSet();
+            var named = IncomingObjects().Select(o => o.def).ToHashSet();
+            return exploding.Except(named).Select(d => "new: " + d).Concat(named.Except(exploding).Select(d => "gone: " + d)).ToList();
+        }
+
+        /// <summary>
+        /// A game update can add an object that explodes as it lands. It needs a name in IncomingObjects and BlastSource.
+        /// Another mod can change the game's own objects, so with one loaded a difference is reported and doesn't fail.
+        /// </summary>
+        private void IncomingObjectCoverage()
+        {
+            List<string> differences = IncomingDifferences();
+            List<string> otherMods = OtherMods();
+            if (otherMods.Count == 0)
+            {
+                Check(differences.Count == 0 && IncomingObjects().All(o => BlastSource.ImpactKey(o.def) != null),
+                    "each of the game's " + IncomingObjects().Count() + " objects that explode on impact has a name", string.Join(", ", differences));
+            }
+            else if (differences.Count > 0)
+            {
+                Log.Message(P + "NOTE exploding objects, with " + string.Join(", ", otherMods) + " loaded: " + string.Join(", ", differences)
+                    + ". Only the named objects that still explode are tested.");
+            }
+
+            // Without its blast a ship chunk must leave every list the tests use.
+            SkyfallerProperties chunk = DefDatabase<ThingDef>.GetNamedSilentFail(DelayedObject)?.skyfaller;
+            if (chunk == null)
+            {
+                return;
+            }
+            float radius = chunk.explosionRadius;
+            chunk.explosionRadius = 0f;
+            try
+            {
+                Check(!Explodes(DelayedObject) && ExplodingObjects().All(o => o.def != DelayedObject)
+                    && IncomingDifferences().Contains("gone: " + DelayedObject),
+                    "a ship chunk that another mod stops exploding is reported and left out of the tests", string.Join(", ", IncomingDifferences()));
+            }
+            finally { chunk.explosionRadius = radius; }
         }
 
         private void EnvironmentChecks(Map map, Pawn attacker)
@@ -65,12 +117,8 @@ namespace OWTest
                 RoofChecks(map, attacker, ClearArea);
                 ElectricalChecks(map, attacker, ClearArea);
                 DeathExplosionChecks(map, ClearArea);
-                // A game update can add an object that explodes as it lands. It needs a name here and in BlastSource.
-                var exploding = DefDatabase<ThingDef>.AllDefs.Where(d => d.modContentPack?.IsOfficialMod == true
-                    && d.skyfaller?.CausesExplosion == true).Select(d => d.defName).ToList();
-                Check(exploding.ToHashSet().SetEquals(IncomingObjects().Select(o => o.def)) && exploding.All(d => BlastSource.ImpactKey(d) != null),
-                    "every object of the game's that explodes on impact has a name", string.Join(", ", exploding));
-                foreach (var (def, label) in IncomingObjects())
+                IncomingObjectCoverage();
+                foreach (var (def, label) in ExplodingObjects())
                 {
                     IntVec3 cell = ClearArea();
                     Skyfaller sky = SkyfallerMaker.SpawnSkyfaller(ThingDef.Named(def), cell, map);
@@ -106,8 +154,11 @@ namespace OWTest
                         name + " is safe before the delayed blast arrives");
                 }
                 Pending(LightningAt(map, ClearArea()).Single(), "Afterglow");
-                var chunk = SkyfallerMaker.SpawnSkyfaller(ThingDef.Named("ShipChunkIncoming"), ClearArea(), map);
-                Pending(CreatedBlasts(map, () => AccessTools.Method(typeof(Skyfaller), "Impact").Invoke(chunk, null)).Single(), "Drift");
+                if (Explodes(DelayedObject))
+                {
+                    var chunk = SkyfallerMaker.SpawnSkyfaller(ThingDef.Named(DelayedObject), ClearArea(), map);
+                    Pending(CreatedBlasts(map, () => AccessTools.Method(typeof(Skyfaller), "Impact").Invoke(chunk, null)).Single(), "Drift");
+                }
                 Pending(SetOffTrap(map, ClearArea(), "TrapIED_HighExplosive", Faction.OfPlayer, attacker), "Scree");
                 // The game blames the explosive itself in both cases. Its reference lasts only until the reload.
                 Pawn user = TestPawn(map, "Dray");
@@ -140,8 +191,14 @@ namespace OWTest
         private void EnvironmentReload(Map map)
         {
             CheckEnvironmentRecords(map, true);
-            Resume("Afterglow", WoundContext.Lightning, "lightning strike", null, "Flame");
-            Resume("Drift", WoundContext.SkyfallerImpact, "falling ship chunk", "ShipChunkIncoming", "Bomb");
+            if (Land("Afterglow") is Pawn struck)
+            {
+                CheckBlast(struck, WoundContext.Lightning, "lightning strike", null, "Flame", true);
+            }
+            if (Explodes(DelayedObject) && Land("Drift") is Pawn hit)
+            {
+                CheckImpact(hit, DelayedObject, "falling ship chunk", true);
+            }
             NamedBlastRecords(map, true);
             string trap = ThingDef.Named("TrapIED_HighExplosive").label;
             if (Land("Scree") is Pawn caught)
@@ -162,14 +219,6 @@ namespace OWTest
                 if (Land(name) is Pawn victim)
                 {
                     NamedBlastRecord(victim, name, null, explosive, null, -1, explosive, true);
-                }
-            }
-
-            void Resume(string name, WoundContext context, string label, string def, string damage)
-            {
-                if (Land(name) is Pawn victim)
-                {
-                    CheckBlast(victim, context, label, def, damage, true);
                 }
             }
 
@@ -517,11 +566,15 @@ namespace OWTest
             CheckBlast(FindVictim("Keg"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Bomb", reload);
             CheckBlast(FindVictim("Husk"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Blunt", reload);
             CheckBlast(FindVictim("Torch"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Flame", reload);
-            foreach (var (def, label) in IncomingObjects())
+            foreach (var (def, label) in ExplodingObjects())
             {
-                CheckBlast(FindVictim(def), WoundContext.SkyfallerImpact, label, def, ThingDef.Named(def).skyfaller.explosionDamage.defName, reload);
+                CheckImpact(FindVictim(def), def, label, reload);
             }
         }
+
+        // A mod can change the damage of an impact, including the one saved on its way to Drift.
+        private void CheckImpact(Pawn victim, string def, string label, bool reload) =>
+            CheckBlast(victim, WoundContext.SkyfallerImpact, label, def, ThingDef.Named(def).skyfaller.explosionDamage.defName, reload);
 
         private void CheckBlast(Pawn victim, WoundContext context, string label, string def, string damage, bool reload)
         {

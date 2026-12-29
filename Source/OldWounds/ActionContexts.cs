@@ -400,11 +400,11 @@ namespace OldWounds
                     {
                         return false;
                     }
-                    // On a body the game adds the decayed organ itself, with no damage.
-                    return dinfo.HasValue
-                        ? hediff is Hediff_MissingPart && IsAnonymous(dinfo) && dinfo.Value.HitPart == frame.part
-                            && !dinfo.Value.AllowDamagePropagation && dinfo.Value.Def?.defName == "Decayed"
-                        : frame.patient.Dead && InjuryOf(hediff) == HediffDefOf.Decayed;
+                    // The game damages a living pawn's organ. On a body it adds the decayed organ itself, with no damage.
+                    return frame.patient.Dead
+                        ? !dinfo.HasValue && InjuryOf(hediff) == HediffDefOf.Decayed
+                        : hediff is Hediff_MissingPart && IsAnonymous(dinfo) && dinfo.Value.HitPart == frame.part
+                            && !dinfo.Value.AllowDamagePropagation && dinfo.Value.Def?.defName == "Decayed";
                 case WoundContext.Blinding:
                     return IsAnonymous(dinfo) && dinfo.Value.Def == DamageDefOf.SurgicalCut
                         && hediff?.Part?.def == BodyPartDefOf.Eye && dinfo.Value.HitPart == hediff.Part;

@@ -21,6 +21,7 @@ namespace OWTest
                 LuciferiumCheck(map);
                 AcidifierCheck(map);
                 DecayedHeartCheck(map);
+                LastKidneyCheck(map);
                 if (ModsConfig.IdeologyActive)
                 {
                     SkullCheck(map, worker);
@@ -38,6 +39,7 @@ namespace OWTest
                 {
                     HarbingerCheck(map);
                     AwakeningCheck(map, worker);
+                    AcceleratedDecayCheck(map);
                 }
                 Check(ActionContexts.Depth == 0, "all death and corpse actions have closed");
                 CheckDeathRecords(map, false);
@@ -201,6 +203,12 @@ namespace OWTest
             WoundContext Recorded() => OldWounds.Capture.Record(patient, direct, null, false).Context;
             During(heart, () => Check(Recorded() == WoundContext.None,
                 "a decayed heart added to a living pawn is not the game's organ decay"));
+            // The game deals decay damage only to the living. Another mod's hit on the body can look the same.
+            var lost = (Hediff_MissingPart)HediffMaker.MakeHediff(HediffDefOf.MissingBodyPart, patient, heart);
+            lost.lastInjury = HediffDef.Named("Cut");
+            DamageInfo damage = Plain(DefDatabase<DamageDef>.GetNamed("Decayed"), 100f, null, heart);
+            WoundContext Damaged() => OldWounds.Capture.Record(patient, lost, damage, false).Context;
+            During(heart, () => Check(Damaged() == WoundContext.OrganDecay, "decay damage explains a living pawn's lost heart"));
 
             // At full severity the disease itself kills, before its component can destroy the heart.
             disease.Severity = disease.def.lethalSeverity;
@@ -208,6 +216,7 @@ namespace OWTest
                 && set.hediffs.Count(h => h.def == HediffDefOf.Decayed && h.Part == heart) == 1,
                 "organ decay in the heart kills Sable and leaves a decayed heart", Parts(patient, heart));
             During(kidney, () => Check(Recorded() == WoundContext.None, "decay in Sable's kidney cannot explain the decayed heart"));
+            During(heart, () => Check(Damaged() == WoundContext.None, "decay damage to Sable's body is not the game's organ decay"));
             Check(Recorded() == WoundContext.None, "a decayed organ added after the decay has finished gets no cause");
 
             // An organ with little health left goes missing instead of showing the decay.
@@ -218,6 +227,29 @@ namespace OWTest
             During(kidney, () => patient.health.AddHediff(HediffDefOf.Decayed, kidney));
             Check(Cause(MissingPart(patient, kidney))?.Context == WoundContext.OrganDecay,
                 "the missing kidney still identifies the decay that destroyed it", Parts(patient, kidney));
+        }
+
+        /// <summary>The decay destroys the last kidney while its owner lives, and the loss then kills them.</summary>
+        private void LastKidneyCheck(Map map)
+        {
+            Pawn patient = MakeColonist("Vesper", map);
+            var kidneys = patient.RaceProps.body.AllParts.Where(p => p.def.defName == "Kidney").ToList();
+            patient.health.AddHediff(HediffDefOf.MissingBodyPart, kidneys[0]);
+            Hediff disease = patient.health.AddHediff(HediffDefOf.OrganDecay, kidneys[1]);
+            disease.Severity = disease.def.maxSeverity;
+            Check(kidneys.Count == 2 && !patient.Dead, "Vesper lives with one kidney until the decay destroys it");
+            disease.PostTickInterval(1);
+            Check(patient.Dead && MissingPart(patient, kidneys[1])?.lastInjury == HediffDefOf.Decayed,
+                "losing the last kidney to organ decay kills Vesper", Parts(patient, kidneys[1]));
+        }
+
+        /// <summary>The game adds no decayed heart for the accelerated form, so the body keeps the disease and has no wound.</summary>
+        private void AcceleratedDecayCheck(Map map)
+        {
+            Pawn patient = MakeColonist("Thorne", map);
+            Hediff disease = patient.health.AddHediff(HediffDefOf.OrganDecayCreepjoiner, PartNamed(patient, "Heart"));
+            disease.Severity = disease.def.lethalSeverity;
+            Check(patient.Dead, "accelerated organ decay in the heart kills Thorne");
         }
 
         private void SkullCheck(Map map, Pawn worker)
@@ -343,6 +375,8 @@ namespace OWTest
             Expect("Sable", WoundContext.OrganDecay, "organ decay", h => h.def == HediffDefOf.Decayed && h.Part.def.defName == "Heart");
             Expect("Sable", WoundContext.OrganDecay, "organ decay", h => h is Hediff_MissingPart lost
                 && lost.Part.def.defName == "Kidney" && lost.lastInjury == HediffDefOf.Decayed);
+            Expect("Vesper", WoundContext.OrganDecay, "organ decay", h => h is Hediff_MissingPart lost
+                && lost.lastInjury == HediffDefOf.Decayed, damage: "Decayed");
             if (ModsConfig.IdeologyActive)
             {
                 Expect("Otto", WoundContext.SkullExtraction, "skull extraction by Mara",
@@ -365,6 +399,12 @@ namespace OWTest
                     h => h is Hediff_MissingPart eaten && eaten.lastInjury == HediffDefOf.Digested);
                 Expect("Ember", WoundContext.VoidAwakening, "Void Awakening", Brain, damage: "Burn");
                 Expect("Cinder", WoundContext.VoidAwakening, "Void Awakening", Brain, damage: "Burn");
+                Pawn host = pawns.FirstOrDefault(p => ((NameTriple)p.Name).Nick == "Thorne");
+                Hediff decay = host?.health.hediffSet.hediffs.FirstOrDefault(h => h.def == HediffDefOf.OrganDecayCreepjoiner);
+                Check(host?.Dead == true && decay != null && ListedWounds(host).Count == 0 && Cause(decay) == null
+                    && !Tip(decay, host).Contains("Cause:"),
+                    (reload ? "after reload " : "") + "Thorne's body keeps the accelerated decay, with no wound and no cause",
+                    host == null ? "no saved pawn" : string.Join("\n", host.health.hediffSet.hediffs.Select(Describe)));
             }
 
             bool Brain(Hediff h) => h is Hediff_MissingPart && h.Part.def.tags.Contains(BodyPartTagDefOf.ConsciousnessSource);

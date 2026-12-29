@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Patch>
+  <Operation Class="PatchOperationReplace">
+    <xpath>Defs/ThingDef[defName="ShipChunkIncoming"]/skyfaller/explosionDamage</xpath>
+    <value><explosionDamage>Flame</explosionDamage></value>
+  </Operation>
+</Patch>
