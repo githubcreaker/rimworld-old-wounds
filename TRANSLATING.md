@@ -105,4 +105,4 @@ This part is for anyone who changes Old Wounds' own texts, the code that shows t
 
 - **Never count on a text staying untranslated.** A real German translation would then fail the tests. `GermanChecks` first sets aside any German text that isn't the tests' own. Run new checks after that step.
 - **Check the game's language first.** If the game can't find the language it was asked for, it uses English and logs no error. A test that accepts whichever language loaded would still pass.
-- **Keep rules for English away from translations.** `.vale/lint.py` skips the files that match `TRANSLATION`, and `.vale.ini` turns the rules off for plain `vale`. Give any new spelling or wording check the same exception. The XML check still covers every language.
+- **Keep rules for English away from translations.** The shared Vale check skips the files that match `TRANSLATION` in `rimworld-common`'s [`prose.py`](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/Release/prose.py), and `.vale.ini` turns the rules off for plain `vale`. Give any new spelling or wording check the same exception. The XML check still covers every language.
