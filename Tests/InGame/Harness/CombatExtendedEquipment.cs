@@ -71,9 +71,11 @@ namespace OWTest
             var shield = (Apparel)ThingMaker.MakeThing(ThingDef.Named("CE_Apparel_MeleeShield"), ThingDefOf.Steel);
             shield.GetComp<CompQuality>().SetQuality(QualityCategory.Excellent, ArtGenerationContext.Colony);
             defender.apparel.Wear(shield);
-            Verb attack = victim.meleeVerbs.TryGetMeleeVerb(defender);
-            // Choose the parry and riposte deterministically. Let CE deal the actual shield blow.
-            var parry = AccessTools.Method(attack.GetType(), "DoParry");
+            // Choose the attack, the parry and the riposte deterministically. Let CE deal the actual shield blow. The game's own
+            // choice can be to kick sand or dirt, which can't be parried.
+            Type melee = AccessTools.TypeByName("CombatExtended.Verb_MeleeAttackCE");
+            Verb attack = victim.meleeVerbs.GetUpdatedAvailableVerbsList(terrainTools: false).Select(e => e.verb).First(melee.IsInstanceOfType);
+            var parry = AccessTools.Method(melee, "DoParry");
             AimHit(victim, PartNamed(victim, "Leg"), () => PastArmor(victim, () =>
                 parry.Invoke(attack, new object[] { defender, shield, true, true })));
             var wounds = ListedWounds(victim);

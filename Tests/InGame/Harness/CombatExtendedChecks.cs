@@ -263,14 +263,17 @@ namespace OWTest
             }
         }
 
-        /// <summary>Armor that takes part of a hit leaves the wound and a bruise beside it: both are the hit's.</summary>
+        /// <summary>
+        /// Armor that takes part of a hit leaves the wound and a bruise beside it: both are the hit's, whether it reaches an
+        /// inside part, whose bruise lands on the part around it, or is a blast's.
+        /// </summary>
         private void ArmorBlowCheck(Map map, Pawn zed, Pawn vex, Thing gun, Action<Pawn, string> ofRifle)
         {
             ThingDef vest = ThingDef.Named("Apparel_FlakVest");
-            BodyPartRecord Dress(Pawn pawn)
+            BodyPartRecord Dress(Pawn pawn, ThingDef worn = null)
             {
                 pawn.apparel.DestroyAll();
-                pawn.apparel.Wear((Apparel)Rated(vest, QualityCategory.Normal));
+                pawn.apparel.Wear((Apparel)Rated(worn ?? vest, QualityCategory.Normal));
                 return pawn.RaceProps.body.corePart;
             }
             bool Bruised(Pawn pawn) => ListedWounds(pawn).Any(h => Cause(h)?.damageDef == "Blunt") && ListedWounds(pawn).Any(h => Cause(h)?.damageDef != "Blunt");
@@ -289,6 +292,31 @@ namespace OWTest
                 AimHit(mail, torso, () => Hit(Fired(map, piercing, vex, gun, mail.Position), mail));
                 Check(Bruised(mail), "the vest takes part of a bullet, which leaves a bruise too", piercing.defName + ": " + All(mail));
                 ofRifle(mail, "a wound and a bruise of a bullet through a vest");
+
+                Pawn baldric = MakeColonist("Baldric", map);
+                torso = Dress(baldric);
+                BodyPartRecord stomach = PartNamed(baldric, "Stomach");
+                AimHit(baldric, stomach, () => Hit(Fired(map, piercing, vex, gun, baldric.Position), baldric));
+                Check(stomach.depth == BodyPartDepth.Inside && ListedWounds(baldric).Any(h => h.Part == stomach && Cause(h)?.damageDef != "Blunt")
+                    && ListedWounds(baldric).Any(h => h.Part == torso && Cause(h)?.damageDef == "Blunt"), "a bullet in the stomach leaves its bruise on the torso", All(baldric));
+                ofRifle(baldric, "a wound in the stomach and its bruise on the torso");
+            }
+
+            // Fire arrows and bolts make the only sharp blasts. A trap's is blunt.
+            ThingDef arrow = ThingDef.Named("Projectile_Arrow_Flame");
+            Thing bow = Rated(ThingDef.Named("Bow_Short"), QualityCategory.Excellent);
+            Thing flaming = Fired(map, arrow, vex, bow, CombatCell(map));
+            List<Explosion> blasts = null;
+            WithExplosionMerging(false, () => blasts = CreatedBlasts(map, () => Hit(flaming, null)));
+            if (Check(blasts.Count == 1 && blasts[0].damType.armorCategory == DamageArmorCategoryDefOf.Sharp, "a fire arrow goes off in a sharp blast",
+                string.Join(", ", blasts.Select(b => b.damType))))
+            {
+                Pawn tunic = MakeColonist("Tunic", map, position: blasts[0].Position);
+                torso = Dress(tunic, ThingDef.Named("Apparel_Jacket"));
+                AdvanceBlast(blasts[0], tunic, (pawn, blow) => AimHit(pawn, torso, blow));
+                Check(Bruised(tunic), "a jacket takes part of the blast, which leaves a bruise too", All(tunic));
+                Check(ListedWounds(tunic).All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Attacker == "Vex" && c.WeaponDef == bow.def.defName
+                    && c.quality == (int)QualityCategory.Excellent && c.blastWeapon), "a fire arrow's wound and the bruise beside it both record Vex's excellent bow", All(tunic));
             }
 
             Pawn cuir = MakeColonist("Cuir", map);

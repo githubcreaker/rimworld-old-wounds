@@ -663,6 +663,10 @@ namespace OldWounds
 
             private static bool Prepare()
             {
+                if (target != null)
+                {
+                    return true;
+                }
                 var method = CombatExtended.Method(CombatExtended.TravelingShell, "LaunchProjectile", false, typeof(void),
                     new[] { typeof(IntVec3), typeof(LocalTargetInfo), typeof(Map) }, Without);
                 if (method == null)
