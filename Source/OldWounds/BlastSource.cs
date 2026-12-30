@@ -217,7 +217,7 @@ namespace OldWounds
                     self ? exploding : setOffBy, map, cell, damage, radius);
             }
 
-            /// <summary>A weapon that sprays fire, whose damage the game deals without naming it; null for no weapon.</summary>
+            /// <summary>A weapon that sprays fire or emits an EMP pulse, omitted from the damage. Null for no weapon.</summary>
             internal static Creation Firing(Thing weapon, Thing shooter, IntVec3 cell, DamageDef damage)
             {
                 if (weapon == null || shooter == null)
@@ -301,21 +301,25 @@ namespace OldWounds
             // Only after loading a pending merge. Never look outside its map or guess from names.
             if (shared == null && blast?.Map != null)
             {
+                Thing found = null;
                 foreach (Thing candidate in blast.Map.listerThings.AllThings)
                 {
                     if (candidate.thingIDNumber == combinedBy)
                     {
-                        shared = new System.WeakReference<Thing>(candidate);
+                        found = candidate;
                         break;
                     }
                 }
-                if (shared == null)
-                {
-                    combinedBy = 0;
-                }
+                // Cache a miss too. Keep the ID across more hits and saves: zero would mean there never
+                // was a shared attacker whose visibility needed checking.
+                shared = new System.WeakReference<Thing>(found);
             }
             return shared != null && shared.TryGetTarget(out Thing by) ? by : null;
         }
+
+        // A weapon can identify a hidden attacker. When a shared attacker can't be found, even a later
+        // merge mustn't promote that weapon to one shared by different, visible shooters.
+        internal string PublicWeapon(Thing attacker) => combinedBy > 0 && attacker == null ? null : Weapon;
 
         // Read the original attribution before CE changes either explosion. A third merge must compare against
         // the facts common to the first two, even when all of those facts were lost.
@@ -325,16 +329,17 @@ namespace OldWounds
             sources.TryGetValue(b, out var right);
             Thing Attacker(Explosion blast, ref BlastSource source) =>
                 source?.Combined == true ? source.SharedAttacker(blast) : CombatExtended.Shooter(blast.instigator, blast.weapon, ref source);
-            string Gun(Explosion blast, BlastSource source) =>
-                source?.Combined == true ? source.Weapon : source?.Weapon ?? blast.weapon?.defName;
+            string Gun(Explosion blast, BlastSource source, Thing attacker) =>
+                source?.Combined == true ? source.PublicWeapon(attacker)
+                    : source?.Weapon ?? (blast.weapon == attacker?.def ? null : blast.weapon?.defName);
 
             Thing first = Attacker(a, ref left);
             Thing second = Attacker(b, ref right);
             Thing by = first == second ? first : null;
             SavedLabel exploded = left?.Exploded != null && SavedLabel.Same(left.Exploded, right?.Exploded) ? left.Exploded : null;
-            string weapon = Gun(a, left);
+            string weapon = Gun(a, left, first);
             // If there's no shared shooter, there won't be a visibility check on them when the damage lands.
-            bool sameGun = weapon != null && weapon == Gun(b, right) && (by != null
+            bool sameGun = weapon != null && weapon == Gun(b, right, second) && (by != null
                 || !(first is Pawn p && p.IsHiddenFromPlayer() || second is Pawn q && q.IsHiddenFromPlayer()));
             return new BlastSource(exploded, sameGun ? weapon : null, sameGun ? left?.WeaponLabel ?? a.weapon?.label : null,
                 sameGun && left != null && left.Quality == right?.Quality ? left.Quality : -1)
@@ -516,20 +521,20 @@ namespace OldWounds
             [HarmonyPriority(Priority.First)]
             private static void Postfix(BlastSource.Creation __state) => __state?.End();
             private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+        }
 
-            /// <summary>The weapon in the pawn's hands that gives it this very ability, or null.</summary>
-            private static Thing WeaponOf(Ability ability)
+        /// <summary>The weapon in the pawn's hands that gives it this very ability, or null.</summary>
+        private static Thing WeaponOf(Ability ability)
+        {
+            var held = ability.pawn?.equipment?.AllEquipmentListForReading;
+            for (int i = 0; held != null && i < held.Count; i++)
             {
-                var held = ability.pawn?.equipment?.AllEquipmentListForReading;
-                for (int i = 0; held != null && i < held.Count; i++)
+                if (held[i].GetComp<CompEquippableAbility>()?.AbilityForReading == ability)
                 {
-                    if (held[i].GetComp<CompEquippableAbility>()?.AbilityForReading == ability)
-                    {
-                        return held[i];
-                    }
+                    return held[i];
                 }
-                return null;
             }
+            return null;
         }
 
         // The scorcher's mini-flameblaster (Biotech).

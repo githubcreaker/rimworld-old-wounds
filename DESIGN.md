@@ -198,12 +198,13 @@ and a list view to read the result.
   a faction. An attacker hidden from the player is "an unseen attacker",
   with no identity (section 4.6). A doctor is recorded the same way, name or not: with Biotech a mech can operate, and one no
   one has named reads as its number ("Paramedic 1").
-- With what: weapon def name, with its quality only when known: from the
-  `DamageInfo` unless it says Normal, which it says when nothing set it (a
-  bullet's extra damage doesn't), else from the weapon in the attacker's
-  hands, if it is that weapon; otherwise none. The damage's comes first, as a
-  mod may change the attacker's weapon between the shot and the hit; tool or
-  body part used; damage def.
+- The weapon def name, known quality, tool or body part used and damage def.
+  Ordinary hits use the quality in `DamageInfo` unless it says Normal, also
+  the default when unset. Then the weapon of the same kind in the attacker's
+  hands can supply it. A Combat Extended projectile uses its own firing item.
+  If that item is lost, the quality stays unknown even if the attacker now
+  holds another weapon of the same kind. A shield riposte uses the quality
+  of the shield involved in that counterattack.
 - The action, including a ritual's performer when known. A suspected disease,
   psychic ritual or identified fishing outcome keeps its def name and a
   fallback label for language changes. A recognized incoming object keeps
@@ -405,8 +406,12 @@ blast that names its attacker it saves what exploded, as
 For a combined blast, `oldWoundsCombinedBy` holds the shared attacker's
 thing ID, or zero when no attacker is shared. The field is absent for
 ordinary blasts. A pending blast keeps only a weak reference in memory.
-After a load, it can find that ID on its own map and checks visibility
-when the wound occurs. Removing the mod drops this
+After a load, it looks for that ID on its own map and checks visibility
+when the wound occurs. If the shooter is missing or on another map,
+the lookup keeps the ID for the next save but withholds the weapon and
+quality. A third blast cannot restore the missing weapon. With zero for
+the ID, different visible shooters can still share a weapon type.
+Removing the mod drops this
 information on the next save. When damage lands, the wound gets its own
 record dated at that hit. The explosion's thing ID distinguishes otherwise
 identical blasts in one tick and stays out of the wound's save.
@@ -451,7 +456,7 @@ over the surgical inspection that made it emerge.
 | Environmental blast | Match a strike, short circuit, battery detonation, incoming object's impact or the scenario part that makes characters explode on death at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Armor that takes half of sharp damage makes it blunt before the wound is added (`ArmorUtility.ApplyArmor`), so the hit is matched as it is dealt and a blunt wound from sharp damage still counts, here, in unnatural darkness and for a fishing bite, unless the damage ignores armor. The record keeps the damage the wound has. Later fires receive no such attribution. | contextual |
 | Blast that names only its attacker | The game blames a colony's IED trap, or chemfuel and shells that anyone sets off, on whoever stepped on or shot it (`CompExplosive.Detonate`), and passes a burner's or a mini-flameblaster's fire on without the weapon (`CompAbilityEffect_FireSpew.Apply`, `Verb_SpewFire.TryCastShot`). What exploded, or the weapon and its quality, is held on the explosion, matched as an environmental blast is and by the attacker the game is about to blame, and goes on the wound beside that attacker. The game's own fields and sentence are never changed. If the game credits the explosive itself, its label is a backup for reload (see **Pending explosions** above). The weapon of a burner is the one that gives the pawn that very ability, so a gene's fire takes none. The frame that `Thing.TakeDamage` opens for the blast's hit carries the source, and another attacker's hit inside it doesn't take it. Two blasts one attacker sets off at one moment count as two events, by the explosion's ID. | observed |
 | Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker. It takes such damage for the hit's own doing: damage that another mod deals the same pawn for another reason while the hit is applied, naming no one, would take the hit's attacker too. None of the tested mods does | observed |
-| Combat Extended | Old Wounds records the gun and its quality for bullets and pod interceptions, identifies fragments by their launcher and origin, and matches a bruise under armor to the hit on that part. A separate shot or blow keeps its own cause. An explosive round keeps its gun's quality even if the shooter changes weapons. Combined blasts keep only the details all sources share. An electrical burn from an EMP inherits the blast's source. Live shelling from another map can name the weapon. Earlier shelling at a site, including EMP damage, has no known time. An internal burn from burning prometheum names the fuel. The game's damage, injury label and battle sentence stay as they are. Only loaded mods are checked, each method by its exact signature. A missing method gets a warning once. | observed |
+| Combat Extended | Old Wounds records the gun and its quality for bullets and pod interceptions, identifies fragments by their launcher and origin, and matches a bruise under armor to the hit on that part. A separate shot or blow keeps its own cause. A shield riposte gets its quality from the worn shield. A unique weapon must grant the exact EMP ability used to get credit for a pulse. Ammunition that fires on its own is named once, even for its blast and fragments. An explosive round keeps its gun's quality even if the shooter changes weapons. Combined blasts keep only the details all sources share. An electrical burn from an EMP inherits the blast's source. Live shelling from another map can name the weapon. Earlier shelling at a site, including EMP damage, has no known time. An internal burn from burning prometheum names the fuel. The game's damage, injury label and battle sentence stay as they are. Only loaded mods are checked, each method by its exact signature. A missing method gets a warning once. | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn or map | `PawnGenerator.IsBeingGenerated(pawn)` or a game state other than `ProgramState.Playing`. This covers `AgeInjuryUtility`'s peg leg, ancient pod occupants and simulated killings during map initialization. A mod that runs the same helpers after play resumes can give those wounds an apparent current date and attacker. | pre-existing, date unknown |
 | Scars of a pawn the game brings back | `PawnGenerator.RedressPawn` reuses a pawn who left the map and adds the scars their ideoligion asks for by then, through the ritual's own method. `PawnGenerator.IsBeingGenerated` is false there, so a mark on the pawn, while the method runs, says that these scars are from before. It comes ahead of the rule for generated maps below, as the game also brings pawns back while it makes one. The record keeps the scarification without a date, place or performer. "From before Joe was first seen" would be untrue of a pawn the player knows. | pre-existing, date unknown |
@@ -961,21 +966,28 @@ vanilla's fields at draw time:
   back after a save made without it, and it leaves the cause of the mother's
   earlier cut as it was.
   Combat Extended (`CETeam.CombatExtended`) has checks in `core` and `all`.
-  They cover direct shots, extra damage, armor, intercepting a pod,
+  They cover direct shots, extra damage, armor, shield ripostes, beanbags,
+  venom, taser stabs, ammunition ignited by fire, pod interceptions,
   fragments, shells, a weapon change before impact, internal burns on a
   mechanoid and injuries left by earlier artillery fire. The same IED and
   rocket are tested in both orders, with explosion merging enabled and
   disabled. A third blast cannot restore a detail lost in a previous
   merge. The charges of two shells from the same gun retain the shooter
   and weapon. The EMP cases cover a trap, a weapon swap, merged rounds
-  and earlier shelling. For live artillery from another map the harness
-  checks direct hits, blast and fragment wounds with and without a known
-  weapon, and reads the saved weapon onto a fresh projectile. It also
-  checks the renamed rifle with Quality Colors loaded in a separate run.
+  and earlier shelling. With Odyssey they also cover an EMP pulser and
+  the same ability used independently of the weapon. The harness checks
+  the dead passenger of a destroyed pod again on load. For live artillery
+  from another map the harness checks direct hits, blasts and fragments
+  with and without a known weapon. It reads the saved weapon onto a fresh
+  projectile. It also reloads a shell and a bullet in flight after the
+  shooter loses the original rifle and equips a replacement of a different
+  quality. A separate run checks the renamed rifle with Quality Colors.
   A fragment in flight can lose its origin on reload. An intact
   shell can keep the shooter and weapon. Saving unfinished explosions
   can cause Combat Extended to log errors on load, even without Old
-  Wounds, so the harness removes unfinished blasts before saving.
+  Wounds, so the harness removes unfinished blasts before saving. It
+  saves and restores the mod's fields separately for merged blasts with
+  visible, hidden, absent and off-map shooters.
   RimHUD (`Jaxe.RimHUD`), which shows a pawn's details in a taller pane of
   its own: `core` and `all` pass as without it, and in the preview scene the
   health tab's tooltips for the missing leg and the three cut scars each have

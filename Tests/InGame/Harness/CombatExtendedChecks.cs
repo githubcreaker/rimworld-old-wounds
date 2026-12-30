@@ -23,11 +23,15 @@ namespace OWTest
         // Its methods that Old Wounds patches, as the developer summary names them.
         private static readonly string[] CombatExtendedPatched =
         {
+            "Verb_MeleeAttackCE.DoParry", "CompAbilityEffect_ExplosionCE.Apply",
             "TravelingShell.LaunchProjectile", "ProjectileCE.ExposeData",
             "ProjectileCE.Impact", "ProjectileCE_CIWS.Impact", "ArmorUtilityCE.GetAfterArmorDamage", "GenStep_Attrition.Generate",
             "WorldObjectDamageWorker.DamagePawn", "WorldObjectDamageWorker.ProcessFragmentsComp", "HediffComp_Prometheum.CompPostTickInterval",
             "ExplosionCE.StartExplosionCE", "ExplosionCE.MergeWith", "BulletCE.Impact", "CompFragments.Throw", "CompFragments.FragRoutine", "ProjectileCE.Launch",
         };
+
+        private static IEnumerable<string> ActiveCombatExtendedPatches =>
+            CombatExtendedPatched.Where(m => ModsConfig.OdysseyActive || m != "CompAbilityEffect_ExplosionCE.Apply");
 
         private static readonly string[] CombatExtendedUses =
         {
@@ -107,11 +111,11 @@ namespace OWTest
         private static List<Thing> Flying(Map map) => map.listerThings.AllThings.Where(t => ProjectileCE.IsInstanceOfType(t)).ToList();
 
         /// <summary>One of its projectiles, launched as its verbs launch one, just before it hits.</summary>
-        private static Thing Fired(Map map, ThingDef projectile, Thing by, Thing weapon, IntVec3 at)
+        private static Thing Fired(Map map, ThingDef projectile, Thing by, Thing weapon, IntVec3 at, float height = 1f)
         {
             Thing shot = GenSpawn.Spawn(ThingMaker.MakeThing(projectile), at, map);
             AccessTools.Method(ProjectileCE, "Launch", new[] { typeof(Thing), typeof(Vector2), typeof(float), typeof(float), typeof(float), typeof(float), typeof(Thing), typeof(float) })
-                .Invoke(shot, new object[] { by, new Vector2(at.x + 0.5f, at.z + 0.5f), 0f, 0f, 1f, projectile.projectile.speed, weapon, -1f });
+                .Invoke(shot, new object[] { by, new Vector2(at.x + 0.5f, at.z + 0.5f), 0f, 0f, height, projectile.projectile.speed, weapon, -1f });
             return shot;
         }
 
@@ -172,7 +176,7 @@ namespace OWTest
 
         private void CombatExtendedChecks(Map map, Pawn zed, Pawn vex, ThingDef rifle)
         {
-            foreach (string method in CombatExtendedPatched)
+            foreach (string method in ActiveCombatExtendedPatches)
             {
                 string[] names = method.Split('.');
                 Type type = AccessTools.TypeByName("CombatExtended." + names[0]);
@@ -215,9 +219,21 @@ namespace OWTest
             RocketWallCheck(map, vex);
             EmpBlastChecks(map, zed, vex);
             IncomingShellChecks(map, vex);
-            InterceptionCheck(map);
+            InterceptionCheck(map, destroy: false);
+            InterceptionCheck(map, destroy: true);
             EarlierShellingCheck(map, vex, gun);
             PrometheumCheck(map);
+            SpecialistChecks(map, vex);
+            ShieldCheck(map);
+            WithExplosionMerging(false, () =>
+            {
+                CookOffChecks(map);
+                if (ModsConfig.OdysseyActive)
+                {
+                    PulserCheck(map);
+                }
+            });
+            WithExplosionMerging(true, () => SharedShooterChecks(map, zed));
 
             // Ammunition in a fire shoots by itself: the ammunition did it, with no gun.
             Thing ammo = ThingMaker.MakeThing(DefDatabase<ThingDef>.AllDefs.First(d => d.thingClass?.FullName == "CombatExtended.AmmoThing"));
@@ -227,7 +243,8 @@ namespace OWTest
                 && c.Attacker == ammo.def.label && c.WeaponDef == null), "ammunition that goes off by itself is named, and no gun", string.Join("; ", ListedWounds(cooper).Select(Describe)));
             Check(ActionContexts.Depth == 0 && AccessTools.Field(typeof(CombatExtended), "current").GetValue(null) == null && CombatExtended.thrower == null
                 && CombatExtended.impacting == null && CombatExtended.ArmorPatient == null && CombatExtended.replay == null
-                && CombatExtended.shellHit.patient == null && !CombatExtended.replayFragments && CombatExtended.arriving.map == null,
+                && CombatExtended.shellHit.patient == null && !CombatExtended.replayFragments && CombatExtended.arriving.map == null
+                && CombatExtended.riposte.shield == null,
                 "no bullet's or explosion's frame is left open");
 
             void OfRifle(Pawn victim, string what)

@@ -84,6 +84,7 @@ Ola('s)?
 Orrik('s)?
 Pardeike
 Pia
+pulser(s)?
 Quin
 RimWorld
 rumdl('s)?

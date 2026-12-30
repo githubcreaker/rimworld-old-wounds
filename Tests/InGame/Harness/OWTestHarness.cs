@@ -458,7 +458,14 @@ namespace OWTest
             scar.TryGetComp<HediffComp_GetsPermanent>().IsPermanent = true;
             Check(Cause(scar) is WoundCause scarCause && scarCause.Evidence == Evidence.Observed && scarCause.Attacker == "Zed",
                 "a cut on Bob's hand from Zed is recorded as Zed's", Describe(scar));
-            SaveArmCheckpoint(ArmStage.Scar);
+            if (WithCombatExtended)
+            {
+                SaveWithShotsInFlight(map, rifle);
+            }
+            else
+            {
+                SaveArmCheckpoint(ArmStage.Scar);
+            }
 
             // Vex shoots the arm off with a good assault rifle: more than twice the arm's health, which the game doesn't
             // reduce to spare the part.
@@ -5384,7 +5391,7 @@ namespace OWTest
             ModMetaData combat = ModLister.GetActiveModWithIdentifier(CombatExtendedId, ignorePostfix: true);
             List<string> patched = Patched.Select(p => p.type.Name + "." + p.method)
                 .Concat(editor != null ? new[] { "HealthTool.SetHediffsFromSeparatedString" } : new string[0])
-                .Concat(combat != null ? CombatExtendedPatched : new string[0])
+                .Concat(combat != null ? ActiveCombatExtendedPatches : new string[0])
                 .OrderBy(name => name, StringComparer.Ordinal).ToList();
             List<string> uses = new List<string>();
             if (editor != null)
@@ -6443,6 +6450,10 @@ namespace OWTest
                 && tip.Contains("Cause: exposure to vacuum") && tip.Contains("at " + orbitPlace) && HasTimeSince(tip),
                 "a vacuum burn in orbit is the vacuum's, dated and placed at " + orbitPlace, burn != null ? Describe(burn) + "\n" + tip : "no vacuum burn");
             Sample("a vacuum burn in orbit", tip);
+            if (WithCombatExtended)
+            {
+                WithExplosionMerging(true, () => RemoteShooterCheck(home, pax));
+            }
             pax.DeSpawn();
             GenSpawn.Spawn(pax, CellFinder.RandomClosewalkCellNear(home.Center, home, 10), home);
             MapParent parent = space.Parent;
@@ -7814,6 +7825,10 @@ namespace OWTest
             CheckDeathRecords(map, true);
             CheckAttributionRecords(map, true);
             EnvironmentReload(map);
+            if (WithCombatExtended)
+            {
+                InterceptionRecord(AllTestPawns(map).SingleOrDefault(p => ((NameTriple)p.Name).Nick == "FallenPod"), destroyed: true, reload: true);
+            }
             Pawn sal = TestPawn(map, "Sal");
             Hediff back = sal?.health.hediffSet.hediffs.FirstOrDefault(h => h.def.defName == "BadBack");
             Check(back != null && Cause(back) == null, "Sal's bad back loads without the cause it was saved with, as a condition of its kind gets none",

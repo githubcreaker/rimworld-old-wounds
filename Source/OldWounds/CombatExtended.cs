@@ -88,7 +88,8 @@ namespace OldWounds
         {
             if (equipmentDef(projectile) is ThingDef weapon)
             {
-                return weapon != projectile.def ? BlastSource.Of(weapon, QualityOf(projectile)) : null;
+                // A fragment supplies itself, and ammunition cooking off supplies its own stack as the gun.
+                return weapon != projectile.def && weapon != launcher(projectile)?.def ? BlastSource.Of(weapon, QualityOf(projectile)) : null;
             }
             return ArrivedFrom(projectile) is ThingDef gun ? BlastSource.FromArtillery(gun) : null;
         }
@@ -255,7 +256,7 @@ namespace OldWounds
         /// Puts right what the damage says, where Combat Extended dealt it: the gun for the bullet; for a fragment, what it
         /// came from; and for a shell, who fired it and with what. Damage of any other kind stays as it is.
         /// </summary>
-        internal static void Complete(DamageInfo dinfo, ref Thing attacker, ref ThingDef weapon, ref int quality, ref BlastSource blast, ref int sourceId)
+        internal static void Complete(Pawn patient, DamageInfo dinfo, ref Thing attacker, ref ThingDef weapon, ref int? quality, ref BlastSource blast, ref int sourceId)
         {
             if (projectileType == null || blast?.Combined == true)
             {
@@ -272,11 +273,19 @@ namespace OldWounds
                 else if (current.selfEquipped || current.gun != null)
                 {
                     weapon = current.GunIsShooter ? null : current.gun;
+                    // -1 means the original item is unavailable. A replacement of the same kind says nothing about it.
                     quality = current.quality;
                 }
             }
+            else if (riposte.shield != null && patient == riposte.target && attacker == riposte.defender
+                && dinfo.Def == DamageDefOf.Blunt && weapon == riposte.shield.def && riposte.shield.TryGetQuality(out QualityCategory rating))
+            {
+                quality = (int)rating;
+            }
             attacker = Shooter(attacker, weapon, ref blast);
         }
+
+        [ThreadStatic] internal static (Pawn defender, Thing target, Apparel shield) riposte;
 
         // A shell's charge and fragments blame the shell. Resolve this before comparing two blasts too,
         // since two different shells can have come from the same launcher.
@@ -332,6 +341,52 @@ namespace OldWounds
 
     internal static partial class Patches
     {
+        // A shield is worn, not held. Only the defender's counterattack uses this item's quality.
+        [HarmonyPatch]
+        private static class CombatExtended_Parry
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => (target ??= CombatExtended.Method("CombatExtended.Verb_MeleeAttackCE", "DoParry", false,
+                typeof(void), new[] { typeof(Pawn), typeof(Thing), typeof(bool), typeof(bool) }, "a shield strike won't name the shield's quality.")) != null;
+            private static MethodBase TargetMethod() => target;
+
+            private static void Prefix(Verb __instance, Pawn __0, Thing __1, bool __2, out (Pawn, Thing, Apparel) __state)
+            {
+                __state = CombatExtended.riposte;
+                CombatExtended.riposte = __2 && __1 is Apparel shield ? (__0, __instance.caster, shield) : default;
+            }
+
+            private static void Finalizer((Pawn, Thing, Apparel) __state) => CombatExtended.riposte = __state;
+        }
+
+        // Odyssey's pulser is centered on the user. A pawn can use an identical ability without the weapon.
+        [HarmonyPatch]
+        private static class CombatExtended_Pulse
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => ModsConfig.OdysseyActive && (target ??= CombatExtended.Method("CombatExtended.CompAbilityEffect_ExplosionCE",
+                "Apply", false, typeof(void), new[] { typeof(LocalTargetInfo), typeof(LocalTargetInfo) }, "an EMP pulse won't name the weapon that fired it.")) != null;
+            private static MethodBase TargetMethod() => target;
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(CompAbilityEffect __instance, out BlastSource.Creation __state)
+            {
+                __state = null;
+                try
+                {
+                    Ability ability = __instance.parent;
+                    if (ability?.def?.defName == "EMPPulse" && ability.pawn != null)
+                    {
+                        __state = BlastSource.Creation.Firing(WeaponOf(ability), ability.pawn, ability.pawn.PositionHeld, DamageDefOf.EMP);
+                    }
+                }
+                catch (Exception e) { WoundCauses.ReportOnce("EMP pulser", e); }
+            }
+            [HarmonyPriority(Priority.First)]
+            private static void Postfix(BlastSource.Creation __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+        }
+
         /// <summary>A trap's or any other explosive's blast, which Combat Extended starts by a method of its own.</summary>
         [HarmonyPatch]
         private static class CombatExtended_StartExplosionCE

@@ -1,0 +1,163 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using OldWounds;
+using RimWorld;
+using Verse;
+
+namespace OWTest
+{
+    public partial class OWTestComponent
+    {
+        private static ThingDef Mortar => ThingDef.Named("Artillery_Mortar");
+        private static ThingDef MortarRound => ThingDef.Named("Bullet_81mmMortarShell_HE");
+
+        // Bob's first checkpoint is used by load alone. Give the shots enough height to survive the first ticks
+        // after loading. Clear them out of main so they can't hit anyone in the other scenarios.
+        private void SaveWithShotsInFlight(Map map, ThingDef rifle)
+        {
+            var before = Flying(map);
+            Pawn shooter = MakeColonist("Slinger", map, violent: true);
+            shooter.equipment.DestroyAllEquipment();
+            ThingWithComps original = Rated(rifle, QualityCategory.Good);
+            shooter.equipment.AddEquipment(original);
+            try
+            {
+                Fired(map, rifle.Verbs[0].defaultProjectile, shooter, original, CombatCell(map), height: 5f);
+                shooter.equipment.DestroyAllEquipment();
+                shooter.equipment.AddEquipment(Rated(rifle, QualityCategory.Legendary));
+                ArrivingRound(map, shooter, Mortar, MortarRound);
+                Check(original.Destroyed && Flying(map).Except(before).Count() == 2, "the fired rifle is gone with both shots still in flight");
+                SaveArmCheckpoint(ArmStage.Scar);
+            }
+            finally { Clear(map, before); }
+        }
+
+        private void ShotsAfterReload(Map map)
+        {
+            Pawn shooter = TestPawn(map, "Slinger");
+            ThingDef rifle = ThingDef.Named("Gun_AssaultRifle");
+            var rounds = Flying(map).Where(t => AccessTools.Field(ProjectileCE, "launcher").GetValue(t) == shooter).ToList();
+            Thing bullet = rounds.SingleOrDefault(t => t.def == rifle.Verbs[0].defaultProjectile);
+            Thing shell = rounds.SingleOrDefault(t => t.def == MortarRound);
+            if (!Check(shooter != null && bullet != null && shell != null && rounds.Count == 2,
+                "both of Slinger's projectiles survived a full reload", string.Join(", ", rounds.Select(t => t.def.defName))))
+            {
+                return;
+            }
+            Check(AccessTools.Field(ProjectileCE, "equipment").GetValue(bullet) == null && AccessTools.Field(ProjectileCE, "equipmentDef").GetValue(bullet) == rifle
+                && shooter.equipment.Primary.def == rifle && shooter.equipment.Primary.TryGetQuality(out var rating) && rating == QualityCategory.Legendary,
+                "only the replacement rifle has a quality to read");
+            Pawn target = MakeColonist("Flintlock", map, position: Over(bullet, CombatCell(map)));
+            PastArmor(target, () => Hit(bullet, target));
+            var wounds = ListedWounds(target);
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == "Slinger" && c.WeaponDef == rifle.defName
+                && c.quality == -1 && c.damageDef == "Bullet" && WithoutSentence(h, () => Tip(h, target)) is string tip
+                && tip.Contains(", with " + rifle.label) && !tip.Contains("legendary")),
+                "a loaded bullet never borrows the replacement rifle's quality", Details(target));
+
+            Over(shell, CombatCell(map));
+            Explosion blast = null;
+            HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shell, null)).Single());
+            Pawn victim = Strike(map, "Flintstone", blast, 14);
+            var injuries = ListedWounds(victim);
+            Check(injuries.Count > 0 && injuries.All(h => Cause(h) is WoundCause c && c.Attacker == "Slinger" && c.WeaponDef == Mortar.defName
+                && c.quality == -1 && c.blastWeapon && c.damageDef == "Bomb" && c.Place == map.Parent.LabelCap
+                && WithoutSentence(h, () => Tip(h, victim)).Contains(", with " + Mortar.label)),
+                "a shell loaded in flight keeps its mortar and shooter", Details(victim));
+        }
+
+        // Use a mortar whose local blast has neither a gun nor a shooter after merging. Only Old Wounds
+        // knows the shared gun, so the game's label cannot conceal a mistake in the test.
+        private Explosion MergedMortars(Map map, Pawn by, bool third = false)
+        {
+            IntVec3 cell = CombatCell(map);
+            Explosion Fire()
+            {
+                Thing shell = ArrivingRound(map, by, Mortar, MortarRound, cell);
+                Over(shell, cell);
+                Explosion blast = null;
+                HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shell, null)).Single());
+                return blast;
+            }
+
+            Explosion first = Fire();
+            Explosion merged = Fire();
+            Check(WasMerged(first) && merged.instigator == null && merged.weapon == null, "the combined mortar blast has no local shooter or weapon");
+            DropBlast(first);
+            ReloadFields(() => BlastSource.Expose(merged), () => BlastSource.Expose(merged));
+            if (third)
+            {
+                Explosion next = Fire();
+                Check(WasMerged(merged), "a third shell joined the restored blast");
+                DropBlast(merged);
+                merged = next;
+            }
+            return merged;
+        }
+
+        private static bool WasMerged(Explosion blast) => (bool)AccessTools.Field(blast.GetType(), "toBeMerged").GetValue(blast);
+
+        private void RemoteShooterCheck(Map map, Pawn shooter)
+        {
+            Check(shooter.Spawned && shooter.Map != map, "the mortar's shooter is on another map");
+            NoSharedWeapon(Strike(map, "FarSide", MergedMortars(map, shooter), 15), "the attacker is on a different map");
+        }
+
+        private void NoSharedWeapon(Pawn victim, string reason)
+        {
+            var wounds = ListedWounds(victim);
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Unrecorded && c.damageDef == "Bomb"
+                && c.Attacker == null && c.WeaponDef == null && c.quality == -1 && !c.blastWeapon && !Tip(h, victim).Contains("Blast source:")
+                && !WithoutSentence(h, () => Tip(h, victim)).Contains(Mortar.label)), "no weapon disclosed when " + reason, Details(victim));
+        }
+
+        private void SharedShooterChecks(Map map, Pawn zed)
+        {
+            Pawn visible = MakeColonist("Beacon", map, violent: true);
+            Pawn seen = Strike(map, "Glass", MergedMortars(map, visible), 15);
+            var hits = ListedWounds(seen);
+            Check(hits.Count > 0 && hits.All(h => Cause(h) is WoundCause c && c.Attacker == "Beacon" && c.WeaponDef == Mortar.defName
+                && c.blastWeapon && WithoutSentence(h, () => Tip(h, seen)).Contains(", with " + Mortar.label)),
+                "a restored merged blast finds its visible shooter on the map", Details(seen));
+
+            // Two distinct, visible turrets can merge without a common attacker. Their common gun remains public.
+            IntVec3 cell = CombatCell(map);
+            ThingDef launcher = ThingDef.Named("CE_GrenadeLauncher");
+            Explosion Grenade()
+            {
+                Thing turret = ThingMaker.MakeThing(ThingDef.Named("Turret_AutoChargeBlaster"));
+                Thing shot = Fired(map, ThingDef.Named("Bullet_40x46mmGrenade_EMP"), turret, Rated(launcher, QualityCategory.Good), cell);
+                return CreatedBlasts(map, () => Hit(shot, null)).Single();
+            }
+            Explosion first = Grenade(), both = Grenade();
+            Check(WasMerged(first), "blasts from two different turrets merged");
+            DropBlast(first);
+            ReloadFields(() => BlastSource.Expose(both), () => BlastSource.Expose(both));
+            Pawn shared = Strike(map, "Bridge", both, 22);
+            var burns = ListedWounds(shared);
+            Check(burns.Count > 0 && burns.All(h => Cause(h) is WoundCause c && c.Attacker == null && c.WeaponDef == launcher.defName
+                && c.quality == (int)QualityCategory.Good && c.blastWeapon && !c.Unseen), "different visible shooters keep the shared weapon", Details(shared));
+
+            if (!ModsConfig.AnomalyActive)
+            {
+                return;
+            }
+            Pawn ghost = MakeAttacker("Veil", zed.Faction);
+            GenSpawn.Spawn(ghost, CombatCell(map), map);
+            ghost.health.AddHediff(HediffDef.Named("HoraxianInvisibility"));
+            ghost.mindState.lastBecameVisibleTick = -999999;
+            ghost.mindState.lastBecameInvisibleTick = Find.TickManager.TicksGame - 100000;
+            Check(ghost.IsHiddenFromPlayer(), "the shared shooter is hidden");
+            Pawn unseen = Strike(map, "Mist", MergedMortars(map, ghost), 15);
+            var wounds = ListedWounds(unseen);
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Unseen && c.Attacker == null && c.WeaponDef == null
+                && !Tip(h, unseen).Contains("Blast source:") && WithoutSentence(h, () => Tip(h, unseen)).Contains("Cause: an unseen attacker")),
+                "a restored blast with a hidden shooter keeps them unseen", Details(unseen));
+            ghost.DeSpawn();
+            NoSharedWeapon(Strike(map, "Fog", MergedMortars(map, ghost), 15), "the hidden shooter is absent");
+            NoSharedWeapon(Strike(map, "ThirdShell", MergedMortars(map, ghost, third: true), 15), "a third shell follows the missing shooter");
+        }
+    }
+}

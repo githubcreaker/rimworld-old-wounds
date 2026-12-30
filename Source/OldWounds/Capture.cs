@@ -545,16 +545,17 @@ namespace OldWounds
         {
             Thing instigator = dinfo.Instigator;
             ThingDef weapon = dinfo.Weapon;
-            int quality = -1;
+            // Null lets ordinary damage supply its quality. A projectile can explicitly say it is unknown (-1).
+            int? quality = null;
             BlastSource blast = ActionContexts.BlastOf(pawn, dinfo, out Thing explosion);
             // One attacker can set off two traps at once, so by the blast.
             cause.sourceId = (blast != null ? explosion : instigator)?.thingIDNumber ?? -1;
-            CombatExtended.Complete(dinfo, ref instigator, ref weapon, ref quality, ref blast, ref cause.sourceId);
+            CombatExtended.Complete(pawn, dinfo, ref instigator, ref weapon, ref quality, ref blast, ref cause.sourceId);
             if (blast?.Combined == true)
             {
                 instigator = blast.SharedAttacker(explosion as Explosion);
                 weapon = null;
-                if (instigator == null && blast.Exploded == null && blast.Weapon == null)
+                if (instigator == null && blast.Exploded == null && blast.PublicWeapon(instigator) == null)
                 {
                     return false;
                 }
@@ -571,10 +572,10 @@ namespace OldWounds
             {
                 Describe(cause, instigator);
             }
-            if (blast?.Weapon != null)
+            if (blast?.PublicWeapon(instigator) is string firingWeapon)
             {
                 weapon = null;
-                cause.weaponDef = blast.Weapon;
+                cause.weaponDef = firingWeapon;
                 cause.weaponLabel = blast.WeaponLabel;
                 cause.quality = blast.Quality;
                 cause.blastWeapon = true;
@@ -604,7 +605,7 @@ namespace OldWounds
                 cause.weaponLabel = weapon.label;
                 if (weapon.HasComp(typeof(CompQuality)))
                 {
-                    cause.quality = quality >= 0 ? quality : Quality(instigator, weapon, dinfo);
+                    cause.quality = quality ?? Quality(instigator, weapon, dinfo);
                 }
             }
             return blast != null || NamesAttacker(dinfo);

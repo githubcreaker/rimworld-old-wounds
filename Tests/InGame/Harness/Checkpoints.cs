@@ -123,6 +123,10 @@ namespace OWTest
             switch (stage)
             {
                 case ArmStage.Scar:
+                    if (WithCombatExtended)
+                    {
+                        ShotsAfterReload(map);
+                    }
                     Hediff_Injury scar = parts.OfType<Hediff_Injury>().FirstOrDefault(h => h.Part == hand && h.def.defName == "Cut");
                     if (!Check(scar != null && scar.IsPermanent() && Cause(scar)?.Attacker == "Zed" && Tip(scar, bob).Contains("Cause: Zed ("),
                         "Bob's permanent hand scar still names Zed after loading", detail))

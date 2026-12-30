@@ -296,10 +296,52 @@ namespace OWTest
             }
         }
 
+        private Thing ArrivingRound(Map map, Pawn shooter, ThingDef weapon, ThingDef round, IntVec3? target = null)
+        {
+            Type type = AccessTools.TypeByName("CombatExtended.TravelingShell");
+            object shell = Activator.CreateInstance(type);
+            AccessTools.Field(type, "launcher").SetValue(shell, shooter);
+            AccessTools.Field(type, "shellDef").SetValue(shell, round);
+            AccessTools.Field(type, "equipmentDef").SetValue(shell, weapon);
+            // At launch CE checks the roof at the entry cell on the shooter's map too. Orbit is only 50 by 50.
+            IntVec3 at = shooter.Spawned && shooter.Map != map ? shooter.Map.Center : target ?? CombatCell(map);
+            var before = Flying(map);
+            AccessTools.Method(type, "LaunchProjectile").Invoke(shell, new object[] { at + IntVec3.South * 2, new LocalTargetInfo(at), map });
+            Thing shot = Flying(map).Except(before).Single();
+            Check(AccessTools.Field(ProjectileCE, "equipmentDef").GetValue(shot) == null && CombatExtended.arriving.map == null,
+                "the arriving shell has no local gun and the launch scope is closed");
+            return shot;
+        }
+
+        private static IntVec3 Over(Thing shot, IntVec3 cell)
+        {
+            AccessTools.Property(ProjectileCE, "ExactPosition").SetValue(shot, cell.ToVector3Shifted());
+            shot.Position = cell;
+            return cell;
+        }
+
+        // Round-trip only the extra fields. Loading a whole unfinished CE explosion can itself log errors.
+        private static void ReloadFields(Action save, Action load)
+        {
+            string path = Path.Combine(GenFilePaths.SaveDataFolderPath, "OWTestArtillery.xml");
+            try
+            {
+                Scribe.saver.InitSaving(path, "source");
+                save();
+                Scribe.saver.FinalizeSaving();
+                Scribe.loader.InitLoading(path);
+                load();
+            }
+            finally
+            {
+                Scribe.ForceStop();
+                File.Delete(path);
+            }
+        }
+
         // Recreate the arrival at the destination, then land the projectile at a known clear cell.
         private void IncomingShellChecks(Map map, Pawn vex)
         {
-            Type type = AccessTools.TypeByName("CombatExtended.TravelingShell");
             ThingDef mortar = ThingDef.Named("Artillery_Mortar");
             ThingDef round = ThingDef.Named("Bullet_81mmMortarShell_HE");
             ThingDef rocket = ThingDef.Named("Bullet_80mmRocket_HEAT_indirect");
@@ -309,20 +351,7 @@ namespace OWTest
                 Thing unknown = Arrive(null);
                 Thing reloaded = Arrive(null);
                 // Only Old Wounds' extra field, read onto another projectile without the original weak-table entry.
-                string path = Path.Combine(GenFilePaths.SaveDataFolderPath, "OWTestArtillery.xml");
-                try
-                {
-                    Scribe.saver.InitSaving(path, "shell");
-                    CombatExtended.ExposeArrival(incoming);
-                    Scribe.saver.FinalizeSaving();
-                    Scribe.loader.InitLoading(path);
-                    CombatExtended.ExposeArrival(reloaded);
-                }
-                finally
-                {
-                    Scribe.ForceStop();
-                    File.Delete(path);
-                }
+                ReloadFields(() => CombatExtended.ExposeArrival(incoming), () => CombatExtended.ExposeArrival(reloaded));
                 Land(incoming, "Gabbro", true);
                 Land(unknown, "Quartz", false);
                 Land(reloaded, "Slate", true);
@@ -330,35 +359,14 @@ namespace OWTest
                 Direct(null, "Gneiss");
             });
 
-            Thing Arrive(ThingDef weapon, ThingDef shellDef = null)
-            {
-                object shell = Activator.CreateInstance(type);
-                AccessTools.Field(type, "launcher").SetValue(shell, vex);
-                AccessTools.Field(type, "shellDef").SetValue(shell, shellDef ?? round);
-                AccessTools.Field(type, "equipmentDef").SetValue(shell, weapon);
-                IntVec3 at = CombatCell(map);
-                var before = Flying(map);
-                AccessTools.Method(type, "LaunchProjectile").Invoke(shell, new object[] { at + IntVec3.South * 2, new LocalTargetInfo(at), map });
-                Thing shot = Flying(map).Except(before).Single();
-                Check(AccessTools.Field(ProjectileCE, "equipmentDef").GetValue(shot) == null && CombatExtended.arriving.map == null,
-                    "the arriving shell has no local gun and the launch scope is closed");
-                return shot;
-            }
-
-            IntVec3 Over(Thing shot)
-            {
-                IntVec3 cell = CombatCell(map);
-                AccessTools.Property(ProjectileCE, "ExactPosition").SetValue(shot, cell.ToVector3Shifted());
-                shot.Position = cell;
-                return cell;
-            }
+            Thing Arrive(ThingDef weapon, ThingDef shellDef = null) => ArrivingRound(map, vex, weapon, shellDef ?? round);
 
             // This rocket deals a hit of its own to whoever it strikes, beside its blast. Only an add-on's turret fires one
             // at another map. Without a known weapon the damage names the rocket.
             void Direct(ThingDef weapon, string name)
             {
                 Thing shot = Arrive(weapon, rocket);
-                Pawn victim = MakeColonist(name, map, position: Over(shot));
+                Pawn victim = MakeColonist(name, map, position: Over(shot, CombatCell(map)));
                 HoldingFragments(() => CreatedBlasts(map, () => AimHit(victim, PartNamed(victim, "Arm"), () => PastArmor(victim, () => Hit(shot, victim))))
                     .ForEach(DropBlast));
                 ThingDef expected = weapon ?? rocket;
@@ -372,7 +380,7 @@ namespace OWTest
 
             void Land(Thing shot, string name, bool known)
             {
-                Over(shot);
+                Over(shot, CombatCell(map));
                 Explosion blast = null;
                 var held = HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shot, null)).Single());
                 // Fragments move on launch. Keep the blast victim out of their path until the spare fragments are gone.
@@ -396,30 +404,44 @@ namespace OWTest
             }
         }
 
-        private void InterceptionCheck(Map map)
+        private void InterceptionCheck(Map map, bool destroy)
         {
             IntVec3 cell = CombatCell(map);
-            Pawn occupant = MakeColonist("Inbound", map);
+            Pawn occupant = MakeColonist(destroy ? "FallenPod" : "Inbound", map);
             occupant.DeSpawn();
             var info = new ActiveTransporterInfo();
             info.innerContainer.TryAdd(occupant);
             DropPodUtility.MakeDropPodAt(cell, map, info);
             Skyfaller pod = cell.GetThingList(map).OfType<Skyfaller>().Single();
+            // CE drops the occupant at the pod's position in flight. Just after launch that can be outside the map.
+            pod.ticksToImpact = 1;
             var handler = pod.AllComps.Single(c => c.GetType().Name == "CompCIWSImpactHandler_Skyfaller");
-            // Leave the pod intact so the occupant takes the interceptor's own hit.
-            AccessTools.Property(handler.GetType(), "HP").SetValue(handler, 200f);
+            AccessTools.Property(handler.GetType(), "HP").SetValue(handler, destroy ? 1f : 200f);
             Thing turret = ThingMaker.MakeThing(ThingDef.Named("Turret_AutoChargeBlaster"));
             Thing gun = Rated(ThingDef.Named("Gun_ChargeBlasterHeavyTurret"), QualityCategory.Normal);
             Thing round = Fired(map, ThingDef.Named("Bullet_8x35mmChargedCIWS"), turret, gun, cell);
             var impact = AccessTools.Method(round.GetType(), "Impact", new[] { typeof(Thing) });
             AimHit(occupant, PartNamed(occupant, "Leg"), () => PastArmor(occupant, () => impact.Invoke(round, new object[] { pod })));
-            var wounds = ListedWounds(occupant);
-            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == turret.def.label && c.WeaponDef == gun.def.defName
-                && WithoutSentence(h, () => Tip(h, occupant)).Contains(gun.def.label)), "interception of a pod records the turret and its gun",
-                string.Join("; ", wounds.Select(Describe)));
-            info.innerContainer.Remove(occupant);
-            Remove(pod);
-            GenSpawn.Spawn(occupant, cell, map);
+            Check(pod.Destroyed == destroy, destroy ? "the interceptor destroys the pod" : "the pod survives interception");
+            InterceptionRecord(occupant, destroy, reload: false);
+            if (!pod.Destroyed)
+            {
+                info.innerContainer.Remove(occupant);
+                Remove(pod);
+                GenSpawn.Spawn(occupant, cell, map);
+            }
+        }
+
+        private void InterceptionRecord(Pawn occupant, bool destroyed, bool reload)
+        {
+            ThingDef gun = ThingDef.Named("Gun_ChargeBlasterHeavyTurret");
+            var wounds = occupant == null ? new List<Hediff>() : ListedWounds(occupant);
+            Check(occupant?.Dead == destroyed && (!destroyed || occupant.Corpse?.Spawned == true)
+                && wounds.Any(h => Cause(h)?.damageDef == "Bullet") && wounds.Any(h => Cause(h)?.damageDef == "Bomb_Secondary")
+                && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == ThingDef.Named("Turret_AutoChargeBlaster").label && c.WeaponDef == gun.defName
+                    && WithoutSentence(h, () => Tip(h, occupant)).Contains(gun.label)),
+                (reload ? "after loading, " : "") + (destroyed ? "the corpse" : "the passenger") + " names the turret and its gun for both interception wounds",
+                $"dead={occupant?.Dead}, corpse on map={occupant?.Corpse?.Spawned}, " + string.Join("; ", wounds.Select(Describe)));
         }
 
         // Supply the victims deterministically. Run Combat Extended's damage and a fragment impact without a launcher

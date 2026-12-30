@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using HarmonyLib;
+using OldWounds;
+using RimWorld;
+using Verse;
+
+namespace OWTest
+{
+    public partial class OWTestComponent
+    {
+        // The loaded list of wound defs says which kinds get records. Deal the damage too, so that e.g. a
+        // beanbag that stops naming its gun or a venomous bite that loses its attacker fails here.
+        private void SpecialistChecks(Map map, Pawn vex)
+        {
+            Shoot("Bean", "Bullet_12Gauge_Beanbag", "Gun_PumpShotgun", "Leg", "BruiseBeanbag");
+            Shoot("Bag", "Bullet_12Gauge_Beanbag", "Gun_PumpShotgun", "Skull", "CrackBeanbag");
+            Shoot("Fletch", "Projectile_Arrow_Venom", "Bow_Recurve", "Leg", "VenomousArrow");
+            Venom("Fang", "ToxicBite", "VenomousBite", "teeth");
+            Venom("Talon", "ScratchToxic", "VenomousScratch", "claw");
+
+            // The damage is available in CE alone. With a taser installed, check the round and gun as well.
+            Pawn target = MakeColonist("Prong", map);
+            target.TakeDamage(Plain(DefDatabase<DamageDef>.GetNamed("Taser"), 4, vex, PartNamed(target, "Leg")));
+            var stabs = ListedWounds(target);
+            Check(stabs.Any(h => h.def.defName == "TaserStab") && stabs.All(h => Cause(h) is WoundCause c && c.Attacker == "Vex"
+                && c.WeaponDef == null && c.damageDef == "Taser" && c.Tick >= 0), "a taser stab with no gun supplied keeps Vex", Details(target));
+            ThingDef taser = DefDatabase<ThingDef>.GetNamedSilentFail("VWE_Gun_Taser");
+            if (taser != null)
+            {
+                Shoot("Volt", "Bullet_Taser", taser.defName, "Leg", "TaserStab");
+            }
+
+            void Shoot(string name, string projectile, string gun, string part, string wound)
+            {
+                Pawn victim = MakeColonist(name, map);
+                Thing weapon = Rated(ThingDef.Named(gun), QualityCategory.Good);
+                AimHit(victim, PartNamed(victim, part), () => PastArmor(victim, () =>
+                    Hit(Fired(map, ThingDef.Named(projectile), vex, weapon, victim.Position), victim)));
+                var wounds = ListedWounds(victim);
+                Check(wounds.Any(h => h.def.defName == wound) && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed
+                    && c.Tick >= 0 && c.Attacker == "Vex" && c.WeaponDef == gun && c.quality == (int)QualityCategory.Good
+                    && WithoutSentence(h, () => Tip(h, victim)).Contains(", with " + weapon.def.label + " (good)")),
+                    wound + " names Vex and the good " + weapon.def.label, Details(victim));
+            }
+
+            void Venom(string name, string damage, string wound, string tool)
+            {
+                Pawn victim = MakeColonist(name, map);
+                DamageInfo hit = Plain(DefDatabase<DamageDef>.GetNamed(damage), 5, vex, PartNamed(victim, "Leg"), vex.def);
+                hit.SetTool(new Tool { label = tool });
+                victim.TakeDamage(hit);
+                var wounds = ListedWounds(victim);
+                Check(wounds.Any(h => h.def.defName == wound) && wounds.All(h => Cause(h) is WoundCause c && c.Tick >= 0
+                    && c.Attacker == "Vex" && c.damageDef == damage && c.WeaponDef == null && c.bodyWeapon == tool),
+                    wound + " names the attacker and the " + tool, Details(victim));
+            }
+        }
+
+        private static string Details(Pawn pawn) => string.Join("; ", ListedWounds(pawn).Select(Describe));
+
+        private void ShieldCheck(Map map)
+        {
+            IntVec3 at = CombatCell(map);
+            Pawn defender = MakeColonist("Buckler", map, violent: true, position: at);
+            Pawn victim = MakeColonist("Riposte", map, violent: true, position: at + IntVec3.North);
+            defender.apparel.DestroyAll();
+            defender.equipment.DestroyAllEquipment();
+            victim.equipment.DestroyAllEquipment();
+            var shield = (Apparel)ThingMaker.MakeThing(ThingDef.Named("CE_Apparel_MeleeShield"), ThingDefOf.Steel);
+            shield.GetComp<CompQuality>().SetQuality(QualityCategory.Excellent, ArtGenerationContext.Colony);
+            defender.apparel.Wear(shield);
+            Verb attack = victim.meleeVerbs.TryGetMeleeVerb(defender);
+            // Choose the parry and riposte deterministically. Let CE deal the actual shield blow.
+            var parry = AccessTools.Method(attack.GetType(), "DoParry");
+            AimHit(victim, PartNamed(victim, "Leg"), () => PastArmor(victim, () =>
+                parry.Invoke(attack, new object[] { defender, shield, true, true })));
+            var wounds = ListedWounds(victim);
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == "Buckler" && c.damageDef == "Blunt"
+                && c.WeaponDef == shield.def.defName && c.quality == (int)QualityCategory.Excellent
+                && Strip(CauseText.Description(c, null)).Contains(shield.def.label + " (excellent)")),
+                "a riposte records the excellent shield the defender wore", Details(victim));
+            Pawn other = MakeColonist("Parry", map);
+            other.TakeDamage(Plain(DamageDefOf.Blunt, 3, defender, PartNamed(other, "Arm"), shield.def));
+            Check(ListedWounds(other).Count > 0 && ListedWounds(other).All(h => Cause(h)?.quality == -1),
+                "a later blow with only the shield type doesn't borrow the worn item's quality", Details(other));
+        }
+
+        private void PulserCheck(Map map)
+        {
+            ThingDef gun = ThingDef.Named("Gun_ChargeRifle_Unique");
+            Pawn user = MakeColonist("Ampere", map, violent: true, position: CombatCell(map));
+            Ability pulse = Arm(user, gun, DefDatabase<WeaponTraitDef>.GetNamed("EMPPulser"));
+            Fire(pulse, "Watt", true);
+            // Exactly the same ability def, on the same pawn holding the same rifle, from another source.
+            Fire(new Ability(user, pulse.def), "Ohm", false);
+
+            void Fire(Ability ability, string name, bool fromGun)
+            {
+                IntVec3 at = user.Position;
+                Explosion blast = CreatedBlasts(map, () => ability.Activate(new LocalTargetInfo(user), LocalTargetInfo.Invalid)).Single();
+                user.Position = CombatCell(map);
+                user.Notify_Teleported();
+                // The pulse skips its center. Apply just the victim's cell so the wave can't hit another test pawn.
+                Pawn victim = MakeColonist(name, map, position: at + IntVec3.North * 2);
+                PastArmor(victim, () => AccessTools.Method(typeof(Explosion), "AffectCell").Invoke(blast, new object[] { victim.Position }));
+                DropBlast(blast);
+                var wounds = ListedWounds(victim);
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == "Ampere" && c.damageDef == "Electrical"
+                    && c.Tick >= 0 && c.WeaponDef == (fromGun ? gun.defName : null) && c.quality == (fromGun ? (int)QualityCategory.Good : -1)
+                    && c.blastWeapon == fromGun && WithoutSentence(h, () => Tip(h, victim)).Contains(gun.label + " (good)") == fromGun),
+                    fromGun ? "an EMP pulser names its unique charge rifle and quality" : "a separate EMP ability doesn't name the rifle",
+                    Details(victim));
+            }
+        }
+
+        private void CookOffChecks(Map map)
+        {
+            object settings = AccessTools.Field(AccessTools.TypeByName("CombatExtended.Controller"), "settings").GetValue(null);
+            var field = AccessTools.Field(settings.GetType(), "realisticCookOff");
+            object original = field.GetValue(settings);
+            try
+            {
+                field.SetValue(settings, false);
+                Cook("HE");
+                Cook("HEDP");
+            }
+            finally { field.SetValue(settings, original); }
+
+            void Cook(string kind)
+            {
+                Thing ammo = GenSpawn.Spawn(ThingMaker.MakeThing(ThingDef.Named("Ammo_30x113mmBGrenade_" + kind)), CombatCell(map), map);
+                var before = Flying(map);
+                try
+                {
+                    AccessTools.Method(ammo.GetType(), "TryLaunchCookOffProjectile").Invoke(ammo, null);
+                    Thing round = Flying(map).Except(before).Single();
+                    Over(round, CombatCell(map));
+                    Explosion blast = null;
+                    var held = HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(round, null)).Single());
+                    Pawn chip = MakeColonist("Chip" + kind, map);
+                    if (Check(HitWithFragment(map, held, chip), kind + " ammunition throws fragments"))
+                    {
+                        Once(chip, ammo.def, "Fragment");
+                    }
+                    Once(Strike(map, "Cook" + kind, blast, 22), ammo.def, "Bomb");
+                }
+                finally
+                {
+                    Clear(map, before);
+                    Remove(ammo);
+                }
+            }
+
+            void Once(Pawn victim, ThingDef ammo, string damage)
+            {
+                var wounds = ListedWounds(victim);
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.damageDef == damage
+                    && c.Attacker == ammo.label && c.WeaponDef == null && !c.blastWeapon && c.Exploded == null
+                    && !Tip(h, victim).Contains("Blast source:") && CountOf(CauseText.Description(c, h), ammo.label) == 1
+                    && WithoutSentence(h, () => Tip(h, victim)).Contains("Cause: " + CauseText.Description(c, h))),
+                    damage + " damage from " + ammo.label + " names the ammunition once as the cause", Details(victim));
+            }
+        }
+    }
+}
