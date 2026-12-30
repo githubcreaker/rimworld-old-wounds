@@ -8337,9 +8337,10 @@ namespace OWTest
         private static Pawn struckPawn;
         private static Action insideHit;
 
-        private static void InsideHit(Thing thing)
+        // By position: the damage workers' Apply methods name the thing they hit differently.
+        private static void InsideHit(Thing __1)
         {
-            if (thing == struckPawn && insideHit is Action action)
+            if (__1 == struckPawn && insideHit is Action action)
             {
                 insideHit = null;
                 action();

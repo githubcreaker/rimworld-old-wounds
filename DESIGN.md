@@ -416,7 +416,8 @@ one projectile by its definition, launcher, map and entry cell. It keeps
 the firing weapon's definition in a weak table and saves its name as
 `oldWoundsArtillery` on that projectile. The pending blast has the usual
 weapon fields and `oldWoundsFromArtillery` so it can use them when the
-shooter is still known and the local round supplied no weapon. The shell
+shooter is still known and the local round supplied no weapon. A round
+that hits someone directly takes the weapon from the same table. The shell
 carries no quality. Neither field changes the wound record.
 
 RimWorld drops references to destroyed things when it saves. A pending
@@ -968,9 +969,9 @@ vanilla's fields at draw time:
   merge. The charges of two shells from the same gun retain the shooter
   and weapon. The EMP cases cover a trap, a weapon swap, merged rounds
   and earlier shelling. For live artillery from another map the harness
-  checks blast and fragment wounds with and without a known weapon, and
-  reads the saved weapon onto a fresh projectile. It also checks the
-  renamed rifle with Quality Colors loaded in a separate run.
+  checks direct hits, blast and fragment wounds with and without a known
+  weapon, and reads the saved weapon onto a fresh projectile. It also
+  checks the renamed rifle with Quality Colors loaded in a separate run.
   A fragment in flight can lose its origin on reload. An intact
   shell can keep the shooter and weapon. Saving unfinished explosions
   can cause Combat Extended to log errors on load, even without Old

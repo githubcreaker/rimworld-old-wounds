@@ -90,8 +90,12 @@ namespace OldWounds
             {
                 return weapon != projectile.def ? BlastSource.Of(weapon, QualityOf(projectile)) : null;
             }
-            return launcher(projectile) != null && arrivals.TryGetValue(projectile, out var gun) ? BlastSource.FromArtillery(gun) : null;
+            return ArrivedFrom(projectile) is ThingDef gun ? BlastSource.FromArtillery(gun) : null;
         }
+
+        /// <summary>The weapon that fired a shell from another map, while its shooter is known; null for any other projectile.</summary>
+        private static ThingDef ArrivedFrom(Thing projectile) =>
+            launcher(projectile) != null && arrivals.TryGetValue(projectile, out var gun) ? gun : null;
 
         // Combat Extended's ordinary explosive rounds pass their gun definition to the explosion, but leave its quality behind.
         // The blast of a round that hits a wall can start in the next cell, inside the wall, so the cells aren't compared.
@@ -223,7 +227,7 @@ namespace OldWounds
                 bullet = projectile.def;
                 shooter = launcher(projectile);
                 selfEquipped = equipment(projectile) == projectile;
-                gun = selfEquipped ? null : equipmentDef(projectile);
+                gun = selfEquipped ? null : equipmentDef(projectile) ?? ArrivedFrom(projectile);
                 quality = QualityOf(projectile);
                 origins.TryGetValue(projectile, out origin);
                 outer = current;

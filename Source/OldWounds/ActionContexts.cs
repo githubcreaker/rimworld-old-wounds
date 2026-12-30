@@ -129,9 +129,7 @@ namespace OldWounds
         {
             int hit = HitOn(patient);
             explosion = hit >= 0 ? stack[hit].source : null;
-            // A matching EMP burn gets its own frame. An unrelated anonymous hit must not inherit the EMP blast.
-            return hit >= 0 && stack[hit].blast != null && (stack[hit].damage.Def != DamageDefOf.EMP || dinfo.Def == DamageDefOf.EMP)
-                && IsBy(dinfo, stack[hit].damage.Instigator, stack[hit].damage.Weapon) ? stack[hit].blast : null;
+            return hit >= 0 && stack[hit].blast != null && IsBy(dinfo, stack[hit].damage.Instigator, stack[hit].damage.Weapon) ? stack[hit].blast : null;
         }
 
         /// <summary>The innermost hit being applied to this pawn, by its place in the stack, or -1.</summary>

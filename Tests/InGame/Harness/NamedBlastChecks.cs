@@ -111,7 +111,8 @@ namespace OWTest
             {
                 LostShooterCheck(map, user, clearArea());
             }
-            InsideBlastCheck(map, attacker, user, clearArea());
+            InsideBlastCheck(map, attacker, user, clearArea(), "TrapIED_HighExplosive", "Splint");
+            InsideBlastCheck(map, attacker, user, clearArea(), "TrapIED_EMP", "Shunt");
             UnseenTriggerCheck(map, clearArea());
         }
 
@@ -365,18 +366,20 @@ namespace OWTest
         /// Inside the blast's hit, another mod's damage that names no one is the hit's, trap and all, as it is for any hit.
         /// Damage that names someone else has nothing to do with the trap.
         /// </summary>
-        private void InsideBlastCheck(Map map, Pawn attacker, Pawn other, IntVec3 at)
+        private void InsideBlastCheck(Map map, Pawn attacker, Pawn other, IntVec3 at, string def, string name)
         {
-            Explosion blast = SetOffTrap(map, at, "TrapIED_HighExplosive", Faction.OfPlayer, attacker);
-            string trap = ThingDef.Named("TrapIED_HighExplosive").label;
+            Explosion blast = SetOffTrap(map, at, def, Faction.OfPlayer, attacker);
+            string trap = ThingDef.Named(def).label;
+            // An EMP wounds a colonist only with Combat Extended, which adds electrical burns.
+            bool emp = blast.damType == DamageDefOf.EMP;
             Hediff theirs = null, anonymous = null;
             var harmony = new Harmony("owtest.insideblast");
-            var apply = AccessTools.Method(typeof(DamageWorker_AddInjury), nameof(DamageWorker_AddInjury.Apply));
+            var apply = AccessTools.Method(blast.damType.Worker.GetType(), nameof(DamageWorker.Apply)).GetDeclaredMember();
             Pawn victim = null;
             try
             {
                 harmony.Patch(apply, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(InsideHit)));
-                victim = MakeColonist("Splint", map, position: at);
+                victim = MakeColonist(name, map, position: at);
                 struckPawn = victim;
                 insideHit = () =>
                 {
@@ -389,7 +392,7 @@ namespace OWTest
                     theirs = Deal(other, "Arm");
                     anonymous = Deal(null, "Leg");
                 };
-                blast.damAmount = 6;
+                blast.damAmount = emp ? 22 : 6;
                 AdvanceBlast(blast, victim);
             }
             finally
@@ -399,10 +402,10 @@ namespace OWTest
                 insideHit = null;
             }
             var own = ListedWounds(victim).Where(h => h != theirs && h != anonymous).ToList();
-            Check(Cause(theirs) is WoundCause t && t.Attacker == "Dray" && t.Exploded == null, "a hit by someone else inside the trap's isn't the trap's", Describe(theirs));
-            Check(Cause(anonymous) is WoundCause a && a.Attacker == "Zed" && a.Exploded == trap, "one that names no one there is the trap's", Describe(anonymous));
-            Check(own.Count > 0 && own.All(h => Cause(h)?.Exploded == trap && Cause(h).Attacker == "Zed"), "the trap's own hit is still the trap's after both",
-                string.Join("; ", own.Select(Describe)));
+            Check(Cause(theirs) is WoundCause t && t.Attacker == "Dray" && t.Exploded == null, "a hit by someone else inside that of an " + trap + " isn't the trap's", Describe(theirs));
+            Check(Cause(anonymous) is WoundCause a && a.Attacker == "Zed" && a.Exploded == trap, "one that names no one there is the " + trap + "'s", Describe(anonymous));
+            Check(own.Count > 0 == (!emp || WithCombatExtended) && own.All(h => Cause(h)?.Exploded == trap && Cause(h).Attacker == "Zed"),
+                "the " + trap + "'s own hit is still the trap's after both", string.Join("; ", own.Select(Describe)));
         }
 
         /// <summary>The player's trap, set off by someone they can't see: the trap is named, and nothing of who it was.</summary>

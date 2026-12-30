@@ -302,6 +302,7 @@ namespace OWTest
             Type type = AccessTools.TypeByName("CombatExtended.TravelingShell");
             ThingDef mortar = ThingDef.Named("Artillery_Mortar");
             ThingDef round = ThingDef.Named("Bullet_81mmMortarShell_HE");
+            ThingDef rocket = ThingDef.Named("Bullet_80mmRocket_HEAT_indirect");
             WithExplosionMerging(false, () =>
             {
                 Thing incoming = Arrive(mortar);
@@ -325,13 +326,15 @@ namespace OWTest
                 Land(incoming, "Gabbro", true);
                 Land(unknown, "Quartz", false);
                 Land(reloaded, "Slate", true);
+                Direct(mortar, "Schist");
+                Direct(null, "Gneiss");
             });
 
-            Thing Arrive(ThingDef weapon)
+            Thing Arrive(ThingDef weapon, ThingDef shellDef = null)
             {
                 object shell = Activator.CreateInstance(type);
                 AccessTools.Field(type, "launcher").SetValue(shell, vex);
-                AccessTools.Field(type, "shellDef").SetValue(shell, round);
+                AccessTools.Field(type, "shellDef").SetValue(shell, shellDef ?? round);
                 AccessTools.Field(type, "equipmentDef").SetValue(shell, weapon);
                 IntVec3 at = CombatCell(map);
                 var before = Flying(map);
@@ -342,11 +345,34 @@ namespace OWTest
                 return shot;
             }
 
-            void Land(Thing shot, string name, bool known)
+            IntVec3 Over(Thing shot)
             {
                 IntVec3 cell = CombatCell(map);
                 AccessTools.Property(ProjectileCE, "ExactPosition").SetValue(shot, cell.ToVector3Shifted());
                 shot.Position = cell;
+                return cell;
+            }
+
+            // This rocket deals a hit of its own to whoever it strikes, beside its blast. Only an add-on's turret fires one
+            // at another map. Without a known weapon the damage names the rocket.
+            void Direct(ThingDef weapon, string name)
+            {
+                Thing shot = Arrive(weapon, rocket);
+                Pawn victim = MakeColonist(name, map, position: Over(shot));
+                HoldingFragments(() => CreatedBlasts(map, () => AimHit(victim, PartNamed(victim, "Arm"), () => PastArmor(victim, () => Hit(shot, victim))))
+                    .ForEach(DropBlast));
+                ThingDef expected = weapon ?? rocket;
+                var wounds = ListedWounds(victim);
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.damageDef == "Bullet"
+                    && c.Tick >= 0 && c.Place != null && c.Attacker == "Vex" && c.WeaponDef == expected.defName && c.quality == -1 && !c.blastWeapon
+                    && c.Exploded == null && WithoutSentence(h, () => Tip(h, victim)) is string tip && tip.Contains("Cause: Vex (") && tip.Contains(expected.label)),
+                    "a direct hit of an incoming rocket on " + name + " names Vex and the " + (weapon == null ? "rocket" : "mortar without a quality"),
+                    string.Join("; ", wounds.Select(Describe)));
+            }
+
+            void Land(Thing shot, string name, bool known)
+            {
+                Over(shot);
                 Explosion blast = null;
                 var held = HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shot, null)).Single());
                 // Fragments move on launch. Keep the blast victim out of their path until the spare fragments are gone.
