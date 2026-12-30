@@ -43,7 +43,7 @@ changelog = "CHANGELOG.md"
 tag = "v{version}"
 lint = [
     ["rumdl", "check", "."],
-    ["{python}", ".vale/lint.py"],
+    ["{python}", "-I", "{common}/run.py", "vale", "--only", "required"],
 ]
 # What a release needs that no tool checks, listed for whoever publishes it.
 manual_checks = [

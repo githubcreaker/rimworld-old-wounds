@@ -2,8 +2,7 @@
 # Vale's built-in dictionary accepts British spellings too (colour, organise, centre, cancelled), so Vale.Spelling
 # passes them; this rule flags the common ones and names the American form. Each key is a regular expression matched
 # as a whole word, ignoring case, and $1, $2 in its value repeat the key's groups. Words that are also American, such
-# as analyses, dialogue, cancellation and controlled, aren't listed. The list is rimworld-same-room-lovin's, whose
-# .vale/tests check every pattern in it.
+# as analyses, dialogue, cancellation and controlled, aren't listed. The shared test-vale command checks every pattern.
 extends: substitution
 message: "Use the American spelling '%s' instead of '%s'."
 level: error

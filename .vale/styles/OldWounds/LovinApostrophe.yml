@@ -1,0 +1,8 @@
+# The game writes lovin' with an apostrophe. Identifiers (JobDefOf.Lovin, JobDriver_Lovin, srl-lovin-test),
+# code in backticks and cref="..." values aren't prose and are skipped; write vanilla's job def as `Lovin`.
+extends: existence
+message: "Write lovin' with its apostrophe (or `Lovin` in backticks for the job def)."
+level: warning
+nonword: true
+tokens:
+  - '(?<![\w./"-])[Ll]ovin\b(?![''\w-])'
