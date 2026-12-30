@@ -104,7 +104,11 @@ To copy the mod into RimWorld's `Mods` folder, ready to test in the game or to u
 dotnet build Source/OldWounds -c Release -p:DeployToRimWorld=true
 ```
 
-It mirrors the `Old Wounds` folder into `Mods/OldWounds` (`-p:RimWorldModFolderName=Name` for another name), deleting anything else there, and stops before it copies or deletes anything unless that folder is missing, empty or a copy of this mod. After the first upload, it copies `About/PublishedFileId.txt` back, to be committed.
+Direct deployment works offline with the usual build tools. In an IDE,
+select Release and set `DeployToRimWorld` to `true`. Deployment requires a
+Release build. Ordinary builds and design-time checks leave `Mods` alone.
+
+It mirrors the `Old Wounds` folder into `Mods/OldWounds` (`-p:RimWorldModFolderName=Name` for another name), deleting anything else there, and stops before it copies or deletes anything unless that folder is missing, empty or a copy of this mod. Use `-p:RimWorldModsDir="/path/to/Mods"` to choose another location. The target refuses links, Git checkouts, overlapping folders and builds that write the DLL elsewhere. After the first upload, it copies `About/PublishedFileId.txt` back, to be committed.
 
 `About/Manifest.xml` tells mod managers, such as Fluffy's Mod Manager, the mod's version and where to check for a newer one; the game itself doesn't read it. For a new version, change its `version` together with `modVersion` in `About/About.xml` and `<Version>` in `Source/OldWounds/OldWounds.csproj`.
 
@@ -153,7 +157,10 @@ runs can use it offline. To try local framework edits, use
 Release checks still follow the selected mod revision's pin.
 
 To use newer shared tools, [update the pin](https://github.com/githubcreaker/rimworld-common#manage-common-revisions)
-with `pins update`. It also sets the commit in the workflow.
+with `pins update`. It also sets the commit in the workflow and refreshes
+`Tests/Deploy/RimWorld.targets`. Commit those changes together. Edit the
+deployment target in `rimworld-common`, where both the shared command and
+direct builds get their safety checks.
 
 ### Development workflow
 
@@ -195,9 +202,9 @@ dotnet build Tests/Examples
 ```
 
 On macOS with the game and build tools installed, check the Workshop versions,
-rehearse the release groups with a stand-in for RimWorld and test the shared
-deployment targets on temporary copies. The mod's own deployment target stays
-in its project file.
+rehearse the release groups with a stand-in for RimWorld and test both
+`python3 -I Tests/run.py deploy` and the build's `DeployToRimWorld` option
+on temporary copies.
 
 ```bash
 python3 -I Tests/run.py workshop status
