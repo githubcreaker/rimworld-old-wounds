@@ -809,6 +809,12 @@ namespace OWTest
             try { PastArmor(captive, platform.DoTick); }
             finally { Rand.PopState(); }
             CheckNewWounds(WoundContext.Electroharvester, burn, "electroharvester");
+            // A small burn can heal to zero on the save tick and disappear on the first tick after loading.
+            // Once its actual damage has been checked, keep each burn large enough for the reload comparison.
+            foreach (var injury in wounds.Except(before).OfType<Hediff_Injury>())
+            {
+                injury.Severity = Math.Max(injury.Severity, 2f);
+            }
             foreach (var (action, kind) in new[] { (WoundContext.BioferriteExtraction, cut), (WoundContext.Electroharvester, burn) })
             {
                 WoundCause named = During(action, captive, new DamageInfo(kind, 2f, instigator: attacker));

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using HarmonyLib;
 using OldWounds;
@@ -165,8 +166,8 @@ namespace OWTest
         }
 
         // A launcher is used up as it fires, so only the rocket knows its quality. Flying west or south, its blast starts
-        // one cell past its own, inside the wall it hits. Combat Extended remembers each cell's cover for a tick, which all
-        // of this takes, so the four walls stand before the first rocket flies, and each rocket gets its own. The victims
+        // one cell past its own, inside the wall it hits. Combat Extended remembers each cell's cover for a tick. An earlier
+        // fragment can already have crossed an empty cell where a wall is about to stand. The victims
         // come once the walls are gone: suppressing a pawn inside a wall makes Combat Extended throw an exception.
         private void RocketWallCheck(Map map, Pawn vex)
         {
@@ -175,14 +176,27 @@ namespace OWTest
             var launch = AccessTools.Method(ProjectileCE, "Launch", new[] { typeof(Thing), typeof(Vector2), typeof(float), typeof(float), typeof(float), typeof(float), typeof(Thing), typeof(float) });
             IntVec3 cell = CombatCell(map);
             var flights = new[] { ("north", 0f, IntVec3.North), ("west", 90f, IntVec3.West), ("south", 180f, IntVec3.South), ("east", 270f, IntVec3.East) };
+            var tracker = map.GetComponent(AccessTools.TypeByName("CombatExtended.LightingTracker"));
+            var cover = AccessTools.Method(tracker.GetType(), "HighestCoverAt");
+            float Height(IntVec3 at) => (float)cover.Invoke(tracker, new object[] { at });
+            // Make the earlier lookup certain. Move the test clock forward without ticking the colony.
+            foreach (var flight in flights)
+            {
+                Height(cell + flight.Item3 * 2);
+            }
             List<Thing> walls = flights.Select(f => GenSpawn.Spawn(ThingMaker.MakeThing(ThingDefOf.Wall, ThingDefOf.Steel), cell + f.Item3 * 2, map)).ToList();
+            Find.TickManager.DebugSetTicksGame(Find.TickManager.TicksGame + 1);
+            Check(walls.All(w => Height(w.Position) >= 1f), "all four new walls give cover at the rockets' height after an earlier lookup");
             var landed = new List<(string way, IntVec3 wall, List<Explosion> blasts)>();
             WithExplosionMerging(false, () => HoldingFragments(() =>
             {
                 foreach (var (way, rotation, direction) in flights)
                 {
                     Thing rocket = GenSpawn.Spawn(ThingMaker.MakeThing(round), cell, map);
-                    launch.Invoke(rocket, new object[] { vex, new Vector2(cell.x + 0.5f, cell.z + 0.5f), 0f, rotation, 1f, round.projectile.speed, Rated(rockets, QualityCategory.Excellent), -1f });
+                    Thing launcher = Rated(rockets, QualityCategory.Excellent);
+                    launch.Invoke(rocket, new object[] { vex, new Vector2(cell.x + 0.5f, cell.z + 0.5f), 0f, rotation, 1f, round.projectile.speed, launcher, -1f });
+                    launcher.Destroy();
+                    Check(launcher.Destroyed && !rocket.Destroyed, "the launcher is used up while the rocket flies " + way);
                     landed.Add((way, cell + direction * 2, CreatedBlasts(map, () =>
                     {
                         for (int i = 0; i < 300 && !rocket.Destroyed; i++)
@@ -208,6 +222,152 @@ namespace OWTest
                 blasts.ForEach(DropBlast);
             }
             PutOutFires(map);
+        }
+
+        private void EmpBlastChecks(Map map, Pawn zed, Pawn vex)
+        {
+            ThingDef launcher = ThingDef.Named("CE_GrenadeLauncher");
+            ThingDef round = ThingDef.Named("Bullet_40x46mmGrenade_EMP");
+            ThingWithComps gun = Rated(launcher, QualityCategory.Good);
+            WithExplosionMerging(false, TrapBurn);
+            WithExplosionMerging(true, () =>
+            {
+                IntVec3 cell = CombatCell(map);
+                Explosion first = Fire(vex, cell);
+                Explosion second = Fire(vex, cell);
+                Check((bool)AccessTools.Field(first.GetType(), "toBeMerged").GetValue(first) && second.instigator == null,
+                    "two EMP grenades merge and the blast loses its shooter");
+                CheckGun(Strike(map, "Pulse", second, 22), "Vex", "a pair of merged EMP grenades");
+                DropBlast(first);
+            });
+            WithExplosionMerging(false, () =>
+            {
+                Pawn user = MakeColonist("Volta", map, violent: true);
+                user.equipment.DestroyAllEquipment();
+                user.equipment.AddEquipment(gun);
+                Thing shot = Fired(map, round, user, gun, CombatCell(map));
+                user.equipment.Remove(gun);
+                user.equipment.AddEquipment(Rated(launcher, QualityCategory.Legendary));
+                Explosion blast = CreatedBlasts(map, () => Hit(shot, null)).Single();
+                CheckGun(Strike(map, "Surge", blast, 22), "Volta", "an EMP grenade after a swap to a legendary launcher");
+            });
+
+            void TrapBurn()
+            {
+                Explosion trap = SetOffTrap(map, CombatCell(map), "TrapIED_EMP", Faction.OfPlayer, zed);
+                string label = ThingDef.Named("TrapIED_EMP").label;
+                // A separate electrical hit from the very same attacker inside the pulse, with ordinary penetration.
+                Pawn other = MakeColonist("Diode", map);
+                DamageInfo hit = Plain(DefDatabase<DamageDef>.GetNamed("Electrical"), 5f, zed, other.RaceProps.body.corePart);
+                int token = BlastSource.OnDamage(trap, other);
+                try
+                {
+                    Check(token > 0 && ActionContexts.PushHit(other, new DamageInfo(DamageDefOf.EMP, 20f, angle: hit.Angle, instigator: zed)) > token,
+                        "the unrelated hit runs inside the EMP trap's hit");
+                    other.TakeDamage(hit);
+                }
+                finally { ActionContexts.PopTo(token); }
+                var separate = ListedWounds(other);
+                Check(separate.Count > 0 && separate.All(h => Cause(h) is WoundCause c && c.damageDef == "Electrical" && c.Attacker == "Zed"
+                    && c.Exploded == null && !c.blastWeapon && c.WeaponDef == null), "a separate electrical hit by Zed keeps its own cause",
+                    string.Join("; ", separate.Select(Describe)));
+
+                Pawn victim = Strike(map, "Static", trap, 22);
+                var wounds = ListedWounds(victim);
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.damageDef == "Electrical" && c.Tick >= 0
+                    && c.Evidence == Evidence.Observed && c.Attacker == "Zed" && c.Exploded == label && c.WeaponDef == null
+                    && WithoutSentence(h, () => Tip(h, victim)).Contains(label + ", set off by Zed")),
+                    "an EMP burn names the trap and Zed, who set it off", string.Join("; ", wounds.Select(Describe)));
+            }
+
+            Explosion Fire(Pawn by, IntVec3 cell)
+            {
+                Thing shot = Fired(map, round, by, gun, cell);
+                return CreatedBlasts(map, () => Hit(shot, null)).Single();
+            }
+
+            void CheckGun(Pawn victim, string who, string what)
+            {
+                var wounds = ListedWounds(victim);
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed && c.Tick >= 0
+                    && c.damageDef == "Electrical" && c.Attacker == who && c.WeaponDef == launcher.defName && c.blastWeapon
+                    && c.quality == (int)QualityCategory.Good && c.Exploded == null && WithoutSentence(h, () => Tip(h, victim)).Contains("Cause: " + who)),
+                    what + " keeps the shooter and good launcher on each burn", string.Join("; ", wounds.Select(Describe)));
+            }
+        }
+
+        // Recreate the arrival at the destination, then land the projectile at a known clear cell.
+        private void IncomingShellChecks(Map map, Pawn vex)
+        {
+            Type type = AccessTools.TypeByName("CombatExtended.TravelingShell");
+            ThingDef mortar = ThingDef.Named("Artillery_Mortar");
+            ThingDef round = ThingDef.Named("Bullet_81mmMortarShell_HE");
+            WithExplosionMerging(false, () =>
+            {
+                Thing incoming = Arrive(mortar);
+                Thing unknown = Arrive(null);
+                Thing reloaded = Arrive(null);
+                // Only Old Wounds' extra field, read onto another projectile without the original weak-table entry.
+                string path = Path.Combine(GenFilePaths.SaveDataFolderPath, "OWTestArtillery.xml");
+                try
+                {
+                    Scribe.saver.InitSaving(path, "shell");
+                    CombatExtended.ExposeArrival(incoming);
+                    Scribe.saver.FinalizeSaving();
+                    Scribe.loader.InitLoading(path);
+                    CombatExtended.ExposeArrival(reloaded);
+                }
+                finally
+                {
+                    Scribe.ForceStop();
+                    File.Delete(path);
+                }
+                Land(incoming, "Gabbro", true);
+                Land(unknown, "Quartz", false);
+                Land(reloaded, "Slate", true);
+            });
+
+            Thing Arrive(ThingDef weapon)
+            {
+                object shell = Activator.CreateInstance(type);
+                AccessTools.Field(type, "launcher").SetValue(shell, vex);
+                AccessTools.Field(type, "shellDef").SetValue(shell, round);
+                AccessTools.Field(type, "equipmentDef").SetValue(shell, weapon);
+                IntVec3 at = CombatCell(map);
+                var before = Flying(map);
+                AccessTools.Method(type, "LaunchProjectile").Invoke(shell, new object[] { at + IntVec3.South * 2, new LocalTargetInfo(at), map });
+                Thing shot = Flying(map).Except(before).Single();
+                Check(AccessTools.Field(ProjectileCE, "equipmentDef").GetValue(shot) == null && CombatExtended.arriving.map == null,
+                    "the arriving shell has no local gun and the launch scope is closed");
+                return shot;
+            }
+
+            void Land(Thing shot, string name, bool known)
+            {
+                IntVec3 cell = CombatCell(map);
+                AccessTools.Property(ProjectileCE, "ExactPosition").SetValue(shot, cell.ToVector3Shifted());
+                shot.Position = cell;
+                Explosion blast = null;
+                var held = HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shot, null)).Single());
+                // Fragments move on launch. Keep the blast victim out of their path until the spare fragments are gone.
+                Pawn fragment = MakeColonist(name + "Chip", map);
+                if (Check(HitWithFragment(map, held, fragment), "a fragment from the incoming shell hits " + fragment.LabelShort))
+                {
+                    OfMortar(fragment, known, "Fragment");
+                }
+                OfMortar(Strike(map, name, blast, 15), known, "Bomb");
+            }
+
+            void OfMortar(Pawn victim, bool known, string damage)
+            {
+                var wounds = ListedWounds(victim);
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed
+                    && c.damageDef == damage && c.Tick >= 0 && c.Place != null && c.Attacker == "Vex" && c.WeaponDef == (known ? mortar.defName : null)
+                    && c.quality == -1 && c.blastWeapon == known && c.Exploded == null
+                    && WithoutSentence(h, () => Tip(h, victim)) is string tip && tip.Contains("Cause: Vex (") && tip.Contains(mortar.label) == known),
+                    victim.LabelShort + "'s " + damage + " damage names Vex" + (known ? " and the mortar without a quality" : " alone"),
+                    string.Join("; ", wounds.Select(Describe)));
+            }
         }
 
         private void InterceptionCheck(Map map)
@@ -236,7 +396,7 @@ namespace OWTest
             GenSpawn.Spawn(occupant, cell, map);
         }
 
-        // Supply the two victims deterministically. Run Combat Extended's damage and a fragment impact without a launcher
+        // Supply the victims deterministically. Run Combat Extended's damage and a fragment impact without a launcher
         // inside its generation step without shelling the whole test colony.
         private static Action duringReplay, duringShrapnel;
         private static void ReplayHits() => duringReplay();
@@ -245,6 +405,8 @@ namespace OWTest
         private void EarlierShellingCheck(Map map, Pawn vex, Thing gun)
         {
             Pawn blast = MakeColonist("Pumice", map), fragment = MakeColonist("Tuff", map), current = MakeColonist("Fresh", map);
+            Pawn pulse = MakeColonist("Fulgurite", map), lost = MakeColonist("Chert", map);
+            ThingDef emp = ThingDef.Named("Bullet_81mmMortarShell_EMP");
             // A large fragment goes through a flak jacket, which also lets part of the blow through as a bruise.
             Pawn armored = MakeColonist("Basalt", map);
             armored.apparel.DestroyAll();
@@ -270,6 +432,14 @@ namespace OWTest
                 duringReplay = () =>
                 {
                     PastArmor(blast, () => damage.Invoke(instance, new object[] { blast, grenade }));
+                    var state = Current.ProgramState;
+                    try
+                    {
+                        Current.ProgramState = ProgramState.MapInitializing;
+                        PastArmor(pulse, () => damage.Invoke(instance, new object[] { pulse, emp }));
+                    }
+                    finally { Current.ProgramState = state; }
+                    AimHit(lost, PartNamed(lost, "Finger"), () => PastArmor(lost, () => damage.Invoke(instance, new object[] { lost, emp })));
                     // The ordinary rifle round has no fragments of its own.
                     fragments.Invoke(instance, new object[] { gun.def.Verbs[0].defaultProjectile });
                 };
@@ -285,7 +455,9 @@ namespace OWTest
             var pierced = ListedWounds(armored);
             Check(pierced.Any(h => h.def == DamageDefOf.Blunt.hediffSkin) && pierced.Any(h => h.def.defName == "Shredded"),
                 "a fragment of earlier shelling leaves a wound and a bruise through a flak jacket", string.Join("; ", pierced.Select(Describe)));
-            foreach (Pawn victim in new[] { blast, fragment, armored })
+            Check(ListedWounds(pulse).Any(h => h.def.defName == "ElectricalBurn") && ListedWounds(lost).Any(h => h is Hediff_MissingPart),
+                "earlier EMP shelling leaves electrical burns during map generation and can destroy a part");
+            foreach (Pawn victim in new[] { blast, fragment, armored, pulse, lost })
             {
                 var wounds = ListedWounds(victim);
                 Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.PreExisting

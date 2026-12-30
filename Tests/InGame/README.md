@@ -93,7 +93,11 @@ And for the two together, with which Alpha Animals adds a psycast and a summoned
 python3 -I Tests/run.py game --config Royalty --config all --with-mod "$workshop/2023507013" --with-mod "$workshop/2842502659" --with-mod "$workshop/1541721856"
 ```
 
-For [Combat Extended](https://steamcommunity.com/sharedfiles/filedetails/?id=2890901044) (`CETeam.CombatExtended`), `main` checks gunshots, extra damage, a separate blow during a cut, armor bruises, an unrelated shot during a fragment launch, interception of an occupied pod, shell charges and internal burns on a mechanoid. It switches and drops guns before a burner round hits, and flies rockets into walls from four sides. It checks a trap and a rocket in both orders, a third blast joining them and two shells from the same gun. It restores the explosion merging setting afterward. Earlier shelling is tested inside the site generation step with chosen victims for a blast, a fragment, a fragment through armor and a live shot.
+For [Combat Extended](https://steamcommunity.com/sharedfiles/filedetails/?id=2890901044) (`CETeam.CombatExtended`), `main` checks gunshots, extra damage, a separate blow during a cut, armor bruises, an unrelated shot during a fragment launch, interception of an occupied pod, shell charges and internal burns on a mechanoid. It switches and drops guns before a burner round hits. It checks cover before placing four walls, advances the test clock one tick and checks that each wall now gives cover. It destroys each launcher while its rocket is still flying, then checks the quality after impact from each direction.
+
+The blast checks cover a trap and a rocket in both orders, a third blast joining them and two shells from the same gun. EMP burns must keep the trap and who set it off, the quality of the original launcher after a swap, and the shared shooter and quality of two merged grenades. A separate electrical hit by the same attacker must stay separate. The harness restores the explosion merging setting afterward.
+
+The artillery checks start at the destination map. They land a shell with a known mortar and one without a known weapon. Each fragment hits a separate pawn before the blast victim arrives. The checks require the right damage type and weapon on both. They also save the extra weapon field and read it onto a fresh projectile before impact. They skip the world journey. The site generation step uses chosen victims for an earlier blast, EMP burns and a missing part, a fragment, a fragment through armor and a live shot.
 
 Combat Extended changes several other tests. The mini-turret no longer explodes, blast wounds stay separate, armor lets an anonymous hit through and being downed never destroys a brain. The last check gets a `NOTE`. Before saving, the harness removes spilled fuel and cleans soaked pawns so they cannot catch fire again as the map loads. It leaves no unfinished Combat Extended explosions in the save because loading them can log errors even without Old Wounds. A separate check on 2026-12-29 found that an intact shell kept its shooter and weapon across a load. The extra origin of a fragment in flight is transient.
 
@@ -101,6 +105,12 @@ During `language`, the game reports duplicate short hashes for Combat Extended's
 
 ```bash
 python3 -I Tests/run.py game --config core --config all --with-mod "$workshop/2890901044"
+```
+
+To check Quality Colors with Combat Extended's renamed rifle, load both mods. The missing arm's tooltip must follow the quality color as it changes and when the harness restores it. A hit from a legendary rifle also has to keep the color on its quality label.
+
+```bash
+python3 -I Tests/run.py game --config core --with-mod "$workshop/2890901044" --with-mod "$workshop/3513846773" main
 ```
 
 And for Tixiv's [Who shot my leg off?](https://steamcommunity.com/sharedfiles/filedetails/?id=3491552121) (`Tixiv.WhoShotMyLegOff`), which shows the game's cause line on every wound the battle log wrote one for, with how long ago. It lists support up to 1.6, and the game loads it on 1.7 all the same:

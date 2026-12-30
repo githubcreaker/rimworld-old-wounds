@@ -76,7 +76,8 @@ namespace OldWounds
         {
             // The blast's own hit names no one where the game lost the attacker (BlastSource.OnDamage).
             bool blastHit = depth > 0 && IsBlastHit(in stack[depth - 1], patient, dinfo);
-            if (blastHit || Capture.NamesAttacker(dinfo))
+            // A reconstructed EMP shell names nobody. Keep the hit until its electrical damage has been applied.
+            if (blastHit || Capture.NamesAttacker(dinfo) || dinfo.Def == DamageDefOf.EMP && CombatExtended.shellHit.patient == patient)
             {
                 Frame hit = new Frame { patient = patient, hit = true, damage = dinfo };
                 if (blastHit)
@@ -106,10 +107,16 @@ namespace OldWounds
             return token == 0 && InActionHit(patient) ? Push(new Frame { patient = patient, struck = true }) : token;
         }
 
-        /// <summary>Whether this is the hit of the blast now reaching the pawn, including a CE round naming its gun.</summary>
+        /// <summary>The blast's own hit, or the electrical damage CE deals inside that hit.</summary>
         private static bool IsBlastHit(in Frame caller, Pawn patient, DamageInfo dinfo) =>
-            caller.blast != null && !caller.hit && caller.patient == patient && caller.source is Explosion blast
-            && dinfo.Def == blast.damType && IsBy(dinfo, blast.instigator, blast.weapon);
+            caller.blast != null && caller.patient == patient && caller.source is Explosion blast
+            && (caller.hit ? CombatExtended.IsEmpBurn(caller.damage, dinfo) : dinfo.Def == blast.damType)
+            && IsBy(dinfo, blast.instigator, blast.weapon);
+
+        // The anonymous burn has no hit frame of its own. Only its enclosing EMP can identify it.
+        internal static bool FromEmp(Pawn patient, DamageInfo damage) =>
+            depth > 0 && stack[depth - 1].hit && stack[depth - 1].patient == patient
+            && CombatExtended.IsEmpBurn(stack[depth - 1].damage, damage);
 
         private static bool IsBy(DamageInfo dinfo, Thing attacker, ThingDef weapon = null) =>
             dinfo.Instigator == attacker && dinfo.Weapon == weapon && dinfo.WeaponLinkedHediff == null;
@@ -122,7 +129,9 @@ namespace OldWounds
         {
             int hit = HitOn(patient);
             explosion = hit >= 0 ? stack[hit].source : null;
-            return hit >= 0 && stack[hit].blast != null && IsBy(dinfo, stack[hit].damage.Instigator, stack[hit].damage.Weapon) ? stack[hit].blast : null;
+            // A matching EMP burn gets its own frame. An unrelated anonymous hit must not inherit the EMP blast.
+            return hit >= 0 && stack[hit].blast != null && (stack[hit].damage.Def != DamageDefOf.EMP || dinfo.Def == DamageDefOf.EMP)
+                && IsBy(dinfo, stack[hit].damage.Instigator, stack[hit].damage.Weapon) ? stack[hit].blast : null;
         }
 
         /// <summary>The innermost hit being applied to this pawn, by its place in the stack, or -1.</summary>

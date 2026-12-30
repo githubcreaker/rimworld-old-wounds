@@ -24,6 +24,8 @@ namespace OldWounds
         internal readonly int Quality = -1;
         // When the explosive itself is the attacker, its label is needed only if the game loses that reference.
         private readonly bool fallbackOnly;
+        // The firing weapon of an arriving CE shell is known only from its journey.
+        private readonly bool artillery;
         // A CE merge can erase the attacker or choose one side. -1 for an ordinary blast, 0 for no common
         // attacker. Remember a shared attacker weakly so visibility can still be checked when the blast hits.
         private int combinedBy = -1;
@@ -36,17 +38,20 @@ namespace OldWounds
             SkyfallerDef = skyfallerDef;
         }
 
-        private BlastSource(SavedLabel exploded, string weapon, string weaponLabel, int quality, bool fallbackOnly = false)
+        private BlastSource(SavedLabel exploded, string weapon, string weaponLabel, int quality, bool fallbackOnly = false, bool artillery = false)
         {
             Exploded = exploded;
             Weapon = weapon;
             WeaponLabel = weaponLabel;
             Quality = quality;
             this.fallbackOnly = fallbackOnly;
+            this.artillery = artillery;
         }
 
         /// <summary>For damage that leaves out the weapon it was dealt with.</summary>
         internal static BlastSource Of(ThingDef weapon, int quality) => new BlastSource(null, weapon.defName, weapon.label, quality);
+
+        internal static BlastSource FromArtillery(ThingDef weapon) => new BlastSource(null, weapon.defName, weapon.label, -1, artillery: true);
 
         /// <summary>For damage that leaves out the thing that exploded; null for no label.</summary>
         internal static BlastSource Of(SavedLabel exploded) => exploded == null ? null : new BlastSource(exploded, null, null, -1);
@@ -90,7 +95,8 @@ namespace OldWounds
         // lost its attacker. What exploded still holds, and tells nothing of who set it off. A weapon could tell what a
         // hidden attacker was, so without the attacker it isn't named.
         private static bool Holds(BlastSource source, Explosion blast) => source.Combined
-            || (source.Weapon != null && blast.projectile != null && blast.weapon?.defName == source.Weapon)
+            || (source.Weapon != null && blast.projectile != null && (source.artillery
+                ? blast.weapon == null && blast.instigator != null : blast.weapon?.defName == source.Weapon))
             || (!source.HasAttacker || source.fallbackOnly ? Anonymous(blast)
                 : NamesOnlyAttacker(blast) || source.Exploded != null && Anonymous(blast));
 
@@ -139,14 +145,19 @@ namespace OldWounds
             string weapon = source?.Weapon, weaponLabel = source?.WeaponLabel;
             int quality = source?.Quality ?? -1;
             int combined = source?.combinedBy ?? -1;
+            bool artillery = source?.artillery == true;
             SavedLabel.Look(ref exploded, "oldWoundsExploded");
             Scribe_Values.Look(ref weapon, "oldWoundsWeapon");
             Scribe_Values.Look(ref weaponLabel, "oldWoundsWeaponLabel");
             Scribe_Values.Look(ref quality, "oldWoundsWeaponQuality", -1);
             Scribe_Values.Look(ref combined, "oldWoundsCombinedBy", -1);
+            if (weapon != null)
+            {
+                Scribe_Values.Look(ref artillery, "oldWoundsFromArtillery");
+            }
             if (Scribe.mode == LoadSaveMode.LoadingVars && (exploded != null || weapon != null || combined >= 0))
             {
-                sources.AddOrUpdate(blast, new BlastSource(exploded, weapon, weaponLabel, quality) { combinedBy = combined });
+                sources.AddOrUpdate(blast, new BlastSource(exploded, weapon, weaponLabel, quality, artillery: artillery) { combinedBy = combined });
             }
         }
 

@@ -23,6 +23,7 @@ namespace OWTest
         // Its methods that Old Wounds patches, as the developer summary names them.
         private static readonly string[] CombatExtendedPatched =
         {
+            "TravelingShell.LaunchProjectile", "ProjectileCE.ExposeData",
             "ProjectileCE.Impact", "ProjectileCE_CIWS.Impact", "ArmorUtilityCE.GetAfterArmorDamage", "GenStep_Attrition.Generate",
             "WorldObjectDamageWorker.DamagePawn", "WorldObjectDamageWorker.ProcessFragmentsComp", "HediffComp_Prometheum.CompPostTickInterval",
             "ExplosionCE.StartExplosionCE", "ExplosionCE.MergeWith", "BulletCE.Impact", "CompFragments.Throw", "CompFragments.FragRoutine", "ProjectileCE.Launch",
@@ -190,6 +191,10 @@ namespace OWTest
             Pawn ballard = MakeColonist("Ballard", map);
             PastArmor(ballard, () => Hit(Fired(map, round, vex, gun, ballard.Position), ballard));
             OfRifle(ballard, "a bullet's wound");
+            string quality = QualityCategory.Legendary.GetLabel();
+            var shots = ListedWounds(ballard);
+            Check(shots.Count > 0 && shots.All(h => WithoutSentence(h, () => h.GetTooltip(ballard, false)).Contains(rifle.label + " (" + quality + ")")),
+                "the bullet's tooltip uses the current rifle name and keeps the quality label's color", rifle.label + " / " + quality);
 
             // A round with a charge of its own deals that damage inside the bullet's hit.
             ThingDef charged = FindProjectile("Bullet_556x45mmNATO_HE", d => IsBullet(d) && HasCharge(d));
@@ -208,6 +213,8 @@ namespace OWTest
 
             FlameCheck(map, rifle);
             RocketWallCheck(map, vex);
+            EmpBlastChecks(map, zed, vex);
+            IncomingShellChecks(map, vex);
             InterceptionCheck(map);
             EarlierShellingCheck(map, vex, gun);
             PrometheumCheck(map);
@@ -220,7 +227,7 @@ namespace OWTest
                 && c.Attacker == ammo.def.label && c.WeaponDef == null), "ammunition that goes off by itself is named, and no gun", string.Join("; ", ListedWounds(cooper).Select(Describe)));
             Check(ActionContexts.Depth == 0 && AccessTools.Field(typeof(CombatExtended), "current").GetValue(null) == null && CombatExtended.thrower == null
                 && CombatExtended.impacting == null && CombatExtended.ArmorPatient == null && CombatExtended.replay == null
-                && CombatExtended.shellHit.patient == null && !CombatExtended.replayFragments,
+                && CombatExtended.shellHit.patient == null && !CombatExtended.replayFragments && CombatExtended.arriving.map == null,
                 "no bullet's or explosion's frame is left open");
 
             void OfRifle(Pawn victim, string what)

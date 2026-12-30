@@ -26,7 +26,7 @@ RimWorld describes many combat injuries in the battle log. The tooltip keeps tha
 - **Cryptosleep.** If a casket is destroyed with someone inside, the resulting wounds identify the destruction and keep the date and place.
 - **Fishing (Odyssey).** The tooltip can say "fishing accident (Piranha bite)". If the game's letter is missing or ambiguous, it says "fishing accident".
 - **Traps and other explosives.** RimWorld blames whoever set off your trap, shell or chemfuel for the blast. Old Wounds adds what exploded, such as "Blast source: IED trap". It also names the weapon behind a burst of fire from a hellcat rifle, an incinerator (Anomaly) or a scorcher (Biotech).
-- **Combat Extended.** The game's battle log can name only the bullet. When Old Wounds supplies the cause, it names the gun and its quality where known, even for an intercepted drop pod. Fragments name the trap, grenade or launcher they came from. Bruises under armor name the weapon that struck it. A combined blast keeps the details its sources share. Wounds from earlier shelling at a site have no date. Internal burns on a mechanoid can name burning prometheum.
+- **Combat Extended.** The game's battle log can name only the bullet. When Old Wounds supplies the cause, it names the gun and its quality where known, even for an intercepted drop pod. Fragments name the trap, grenade or launcher they came from. Bruises under armor name the weapon that struck it. EMP burns keep the blast's source. A combined blast keeps the details its sources share. Shells arriving from another map can name the firing weapon, with no quality. Wounds from earlier shelling at a site have no date. Internal burns on a mechanoid can name burning prometheum.
 - **Collapsing roofs and explosions.** A later hit can say "Made worse since: roof collapse". When the game describes a blast, Old Wounds can add what set it off, such as a lightning strike, a short circuit, a battery explosion, a meteorite impact or the scenario option that makes characters explode on death. A fire that burns someone later has its own cause.
 - **Disease.** When organ decay destroys an organ, the tooltip says "organ decay" and dates the loss. If a disease is only a possible explanation, the tooltip says so, as in "probably caused by carcinoma". A shot or an operation that removed the part keeps its own cause.
 - **Captive entities (Anomaly).** A cut from manual bioferrite extraction names the worker when known. A burn from an electroharvester names the device.
@@ -214,7 +214,7 @@ python3 -I Tests/run.py game
 
 For a release, run `python3 -I Tests/run.py release check --worktree`
 before committing. [Release qualification](Tests/Release/README.md) builds the DLL again,
-compares it with the committed one and runs all 13 groups on the extracted
+compares it with the committed one and runs all 14 groups on the extracted
 download. The [in-game guide](Tests/InGame/README.md) also covers optional
 Workshop combinations, screenshots and the benchmark.
 

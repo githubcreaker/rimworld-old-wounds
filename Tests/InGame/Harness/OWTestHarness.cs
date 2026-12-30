@@ -494,7 +494,7 @@ namespace OWTest
             }
             else
             {
-                QualityColorsChecks(missingArm, bob);
+                QualityColorsChecks(missingArm, bob, rifle);
             }
             string debugTip = Strip(missingArm.GetTooltip(bob, true));
             string debug = Strip(missingArm.DebugString()).TrimEndNewlines().TrimEnd();
@@ -893,12 +893,14 @@ namespace OWTest
         /// With Quality Colors loaded: the tooltip keeps the color it gives the rifle's quality, and follows when the color
         /// changes while the game runs, as it does from that mod's settings.
         /// </summary>
-        private void QualityColorsChecks(Hediff wound, Pawn pawn)
+        private void QualityColorsChecks(Hediff wound, Pawn pawn, ThingDef rifle)
         {
+            // Mods such as Combat Extended rename this gun. The color must survive with its actual label.
+            string label = rifle.label + " (";
             string good = QualityCategory.Good.GetLabel();
             Check(good.Contains("<color=#") && Strip(good) == "good", "Quality Colors is loaded and colors the game's quality labels", good);
             string tip = wound.GetTooltip(pawn, false);
-            Check(tip.Contains("assault rifle (" + good + ")"), "the missing arm's tooltip keeps Quality Colors' color for the rifle's quality", tip);
+            Check(tip.Contains(label + good + ")"), "the missing arm's tooltip keeps Quality Colors' color for the rifle's quality", tip);
 
             // As a language whose weapon takes another form after "with" would have it.
             string form = WithLanguage(new LanguageWorker_Russian(), new Dictionary<string, string[]> { ["assault rifle"] = new[] { "assault rifle", "rifle of assault" } },
@@ -927,7 +929,7 @@ namespace OWTest
                 colors[QualityCategory.Good] = new Color(1f, 0f, 1f);
                 string changed = QualityCategory.Good.GetLabel();
                 tip = wound.GetTooltip(pawn, false);
-                Check(changed.IndexOf("#FF00FF", StringComparison.OrdinalIgnoreCase) >= 0 && tip.Contains("assault rifle (" + changed + ")")
+                Check(changed.IndexOf("#FF00FF", StringComparison.OrdinalIgnoreCase) >= 0 && tip.Contains(label + changed + ")")
                     && !tip.Contains(good),
                     "with that color changed while the game runs, the tooltip takes the new one at once", tip);
             }
@@ -936,7 +938,7 @@ namespace OWTest
                 colors[QualityCategory.Good] = old;
             }
             tip = wound.GetTooltip(pawn, false);
-            Check(tip.Contains("assault rifle (" + good + ")"), "and with it changed back, the old one", tip);
+            Check(tip.Contains(label + good + ")"), "and with it changed back, the old one", tip);
         }
 
         // Medical System Expansion 2, which keeps the parts under a prosthesis: a bionic arm comes with a bionic hand and
@@ -3396,6 +3398,8 @@ namespace OWTest
                 "<oldWoundsBlast>Lightning</oldWoundsBlast>",
                 "<oldWoundsCombinedBy>0</oldWoundsCombinedBy>",
                 "<oldWoundsCombinedBy>712</oldWoundsCombinedBy>",
+                "<oldWoundsWeapon>Artillery_Mortar</oldWoundsWeapon><oldWoundsWeaponLabel>mortar</oldWoundsWeaponLabel>"
+                    + "<oldWoundsFromArtillery>True</oldWoundsFromArtillery>",
                 "<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast><oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>",
                 "<oldWoundsExplodedLabel>IED trap</oldWoundsExplodedLabel><oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>",
                 "<oldWoundsWeapon>Gun_HellcatRifle</oldWoundsWeapon><oldWoundsWeaponLabel>hellcat rifle</oldWoundsWeaponLabel>"

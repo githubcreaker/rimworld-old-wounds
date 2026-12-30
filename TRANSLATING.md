@@ -52,7 +52,7 @@ The settings and wound tooltips follow the game's language. Old Wounds looks up 
 
 Keep the uncertainty in `OldWounds.ProbableDisease`. The disease could have destroyed the part, but Old Wounds cannot confirm that it did. `OldWounds.OrganDecay` is a confirmed cause. It gives no clue to the origin of the disease. In `OldWounds.FoundWounded` and `OldWounds.QuestWounded`, the injury happened at an unknown time before the pawn was found.
 
-Combat Extended adds two causes. `OldWounds.EarlierShelling` describes artillery fire before the player arrived at the site. Keep the time and the shooter unspecified. In `OldWounds.Prometheum`, use the fuel name from Combat Extended's translation. This is an internal burn on a mechanoid. The record gives the time of the burn without saying who started the fire.
+Combat Extended adds two causes. `OldWounds.EarlierShelling` describes artillery fire before the player arrived at the site, including electrical burns from EMP shells. Keep the time and the shooter unspecified. A shell arriving during play uses the ordinary attack wording. In `OldWounds.Prometheum`, use the fuel name from Combat Extended's translation. This is an internal burn on a mechanoid. The record gives the time of the burn without saying who started the fire.
 
 A save keeps names and places as recorded. A battle log sentence, a tool label or a label from a missing mod may still be in the language used at the time. For operations, Old Wounds uses the current language when it can reconstruct the original bill from the recipe and body part. Older saves and custom bills keep the original wording when that information is unavailable.
 

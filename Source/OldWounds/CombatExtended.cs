@@ -26,6 +26,7 @@ namespace OldWounds
         internal const string Projectile = "CombatExtended.ProjectileCE";
         internal const string Interceptor = "CombatExtended.ProjectileCE_CIWS";
         internal const string WorldDamage = "CombatExtended.WorldObjectDamageWorker";
+        internal const string TravelingShell = "CombatExtended.TravelingShell";
 
         // What a projectile holds of the shot: who fired it, the weapon, and the weapon's def, which outlives a weapon used
         // up or lost. All null unless Combat Extended is loaded and has all three.
@@ -83,16 +84,45 @@ namespace OldWounds
             equipment(projectile) is Thing weapon && weapon.TryGetQuality(out QualityCategory quality) ? (int)quality : -1;
 
         /// <summary>The weapon that fired this projectile, for damage that leaves it out; null where it has none, as a fragment.</summary>
-        private static BlastSource FiredFrom(Thing projectile) =>
-            equipmentDef(projectile) is ThingDef weapon && weapon != projectile.def ? BlastSource.Of(weapon, QualityOf(projectile)) : null;
+        private static BlastSource FiredFrom(Thing projectile)
+        {
+            if (equipmentDef(projectile) is ThingDef weapon)
+            {
+                return weapon != projectile.def ? BlastSource.Of(weapon, QualityOf(projectile)) : null;
+            }
+            return launcher(projectile) != null && arrivals.TryGetValue(projectile, out var gun) ? BlastSource.FromArtillery(gun) : null;
+        }
 
         // Combat Extended's ordinary explosive rounds pass their gun definition to the explosion, but leave its quality behind.
         // The blast of a round that hits a wall can start in the next cell, inside the wall, so the cells aren't compared.
         [ThreadStatic] internal static Thing impacting;
 
         internal static BlastSource ProjectileWeapon(Explosion blast) =>
-            impacting != null && blast.projectile == impacting.def && blast.weapon != null && blast.weapon == equipmentDef(impacting)
+            impacting != null && blast.projectile == impacting.def && blast.weapon == equipmentDef(impacting)
                 && blast.instigator == launcher(impacting) && blast.Map == impacting.Map ? FiredFrom(impacting) : null;
+
+        // A world shell brings the gun's definition to the map, but no item to read a quality from.
+        // Keep it on the one arriving projectile, without changing the projectile or its damage.
+        private static readonly ConditionalWeakTable<Thing, ThingDef> arrivals = new();
+        [ThreadStatic] internal static (Map map, IntVec3 cell, Thing by, ThingDef shell, ThingDef gun) arriving;
+
+        internal static void ExposeArrival(Thing projectile)
+        {
+            if (Scribe.mode == LoadSaveMode.Saving && arrivals.TryGetValue(projectile, out var gun))
+            {
+                string name = gun.defName;
+                Scribe_Values.Look(ref name, "oldWoundsArtillery");
+            }
+            else if (Scribe.mode == LoadSaveMode.LoadingVars && equipmentDef(projectile) == null)
+            {
+                string name = null;
+                Scribe_Values.Look(ref name, "oldWoundsArtillery");
+                if (name != null && DefDatabase<ThingDef>.GetNamedSilentFail(name) is ThingDef weapon)
+                {
+                    arrivals.AddOrUpdate(projectile, weapon);
+                }
+            }
+        }
 
         /// <summary>Where a fragment came from: a trap or a building that went off, or the weapon that fired the shell.</summary>
         internal sealed class Origin
@@ -160,6 +190,12 @@ namespace OldWounds
 
         internal static void OnLaunch(Thing projectile)
         {
+            if (arriving.gun != null && arriving.by != null && projectile.def == arriving.shell && projectile.Map == arriving.map
+                && projectile.Position == arriving.cell && launcher(projectile) == arriving.by && equipmentDef(projectile) == null)
+            {
+                arrivals.AddOrUpdate(projectile, arriving.gun);
+                arriving = default;
+            }
             // A fragment supplies itself as its equipment. Another mod can fire an ordinary shot during this step.
             if (launching?.origin != null && projectile.def == launching.fragment && launcher(projectile) == launching.by
                 && equipment(projectile) == projectile)
@@ -262,6 +298,14 @@ namespace OldWounds
             && dinfo.Instigator == hit.Instigator && dinfo.WeaponLinkedHediff == hit.WeaponLinkedHediff
             && hit.Def?.armorCategory != null && hit.Def.armorCategory == DamageArmorCategoryDefOf.Sharp;
 
+        // Combat Extended deals a second hit with fixed penetration, in the same direction and from the same source as the EMP.
+        // The game can pick a part between TakeDamage and adding the burn.
+        internal static bool IsEmpBurn(DamageInfo emp, DamageInfo burn) =>
+            projectileType != null && emp.Def == DamageDefOf.EMP && burn.Def?.defName == "Electrical"
+            && burn.ArmorPenetrationInt == 9999f && burn.Angle == emp.Angle && burn.Category == emp.Category
+            && burn.Instigator == emp.Instigator && burn.Weapon == emp.Weapon && burn.WeaponLinkedHediff == null
+            && (emp.HitPart == null || burn.HitPart == emp.HitPart);
+
         [ThreadStatic] internal static Map replay;
         [ThreadStatic] internal static (Pawn patient, DamageDef damage) shellHit;
         [ThreadStatic] internal static bool replayFragments;
@@ -272,7 +316,8 @@ namespace OldWounds
         // armor the fragment is hitting.
         internal static bool EarlierShelling(Pawn pawn, DamageInfo? damage) =>
             replay != null && pawn.MapHeld == replay && damage is DamageInfo hit && hit.Instigator == null
-            && hit.WeaponLinkedHediff == null && (shellHit.patient == pawn && hit.Def == shellHit.damage && hit.Weapon == null
+            && hit.WeaponLinkedHediff == null && (shellHit.patient == pawn && hit.Weapon == null
+                && (hit.Def == shellHit.damage || shellHit.damage == DamageDefOf.EMP && ActionContexts.FromEmp(pawn, hit))
                 || replayFragments && current?.LooseFragment == true
                     && (current.Dealt(hit) || ArmorPatient == pawn && hit.Def == DamageDefOf.Blunt && hit.Weapon == null));
 
@@ -551,14 +596,69 @@ namespace OldWounds
             }
         }
 
-        /// <summary>Each fragment as it is launched.</summary>
+        [HarmonyPatch]
+        private static class CombatExtended_Arrival
+        {
+            private static MethodInfo target;
+            private const string Without = "a shell from another map won't name the weapon that fired it.";
+
+            private static bool Prepare()
+            {
+                var method = CombatExtended.Method(CombatExtended.TravelingShell, "LaunchProjectile", false, typeof(void),
+                    new[] { typeof(IntVec3), typeof(LocalTargetInfo), typeof(Map) }, Without);
+                if (method == null)
+                {
+                    return false;
+                }
+                const BindingFlags fields = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+                Type type = method.DeclaringType;
+                if (type.GetField("launcher", fields)?.FieldType != typeof(Thing)
+                    || type.GetField("shellDef", fields)?.FieldType != typeof(ThingDef)
+                    || type.GetField("equipmentDef", fields)?.FieldType != typeof(ThingDef))
+                {
+                    Optional.Missing(CombatExtended.PackageId, "fields launcher, shellDef and equipmentDef in " + CombatExtended.TravelingShell, Without);
+                    return false;
+                }
+                target = method;
+                return true;
+            }
+
+            private static MethodBase TargetMethod() => target;
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(IntVec3 __0, Map __2, Thing ___launcher, ThingDef ___shellDef, ThingDef ___equipmentDef,
+                out (Map, IntVec3, Thing, ThingDef, ThingDef) __state)
+            {
+                __state = CombatExtended.arriving;
+                CombatExtended.arriving = (__2, __0, ___launcher, ___shellDef, ___equipmentDef);
+            }
+
+            private static void Finalizer((Map, IntVec3, Thing, ThingDef, ThingDef) __state) => CombatExtended.arriving = __state;
+        }
+
+        [HarmonyPatch]
+        private static class CombatExtended_SaveArrival
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Projectile, "ExposeData", false,
+                typeof(void), Type.EmptyTypes, "a shell from another map may lose its weapon when loaded in flight.")) != null;
+            private static MethodBase TargetMethod() => target;
+
+            private static void Postfix(Thing __instance)
+            {
+                try { CombatExtended.ExposeArrival(__instance); }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's arriving shell", e); }
+            }
+        }
+
+        /// <summary>Each fragment or arriving shell as it is launched.</summary>
         [HarmonyPatch]
         private static class CombatExtended_Launch
         {
             private static MethodInfo target;
 
             private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Projectile, "Launch", false, typeof(void),
-                new[] { typeof(Thing), typeof(Vector2), typeof(Thing) }, "a fragment's wound won't name what it came from.")) != null;
+                new[] { typeof(Thing), typeof(Vector2), typeof(Thing) }, "a fragment or arriving shell won't name its source.")) != null;
 
             private static MethodBase TargetMethod() => target;
 
@@ -569,7 +669,7 @@ namespace OldWounds
             private static void Postfix(Thing __instance)
             {
                 try { CombatExtended.OnLaunch(__instance); }
-                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's fragment", e); }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's projectile launch", e); }
             }
         }
     }
