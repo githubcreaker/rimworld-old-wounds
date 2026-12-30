@@ -420,10 +420,17 @@ For a Combat Extended shell arriving from another map, Old Wounds matches
 one projectile by its definition, launcher, map and entry cell. It keeps
 the firing weapon's definition in a weak table and saves its name as
 `oldWoundsArtillery` on that projectile. The pending blast has the usual
-weapon fields and `oldWoundsFromArtillery` so it can use them when the
+weapon fields and `oldWoundsFromRound` so it can use them when the
 shooter is still known and the local round supplied no weapon. A round
 that hits someone directly takes the weapon from the same table. The shell
 carries no quality. Neither field changes the wound record.
+
+A unique weapon's grenade or incendiary launcher (Odyssey) is an ability,
+and the game gives its round no weapon. `CompAbilityEffect_LaunchProjectile`
+launches the round, and Old Wounds then notes the weapon and its quality
+for that one round, in a weak table of its own. The round passes them to its
+blast as it explodes, which for a grenade is a while after it lands. The
+round and the pending blast save them in the same fields as above.
 
 RimWorld drops references to destroyed things when it saves. A pending
 blast can lose the fire that set off chemfuel, a pawn who died or the
@@ -433,7 +440,8 @@ names it once. If the trap is destroyed before the save, Old Wounds saves
 its label in the same fields it uses for other explosives. After reload,
 the wound names the trap alone. This also covers a shell that goes off by
 itself. Old Wounds skips this backup for a pawn that explodes and omits a
-burner's weapon if the shooter is lost. Either could identify a hidden pawn.
+burner's or launcher's weapon if the shooter is lost. Either could identify
+a hidden pawn.
 
 #### Action contexts
 
@@ -454,7 +462,7 @@ over the surgical inspection that made it emerge.
 | Damage with an instigator | `DamageInfo` | observed |
 | Roof collapse | During `RoofCollapserImmediate.DropRoofInCellPhaseOne`, check the pawn's map and cell when the hit starts. Require anonymous crush damage in the collapse category. | contextual |
 | Environmental blast | Match a strike, short circuit, battery detonation, incoming object's impact or the scenario part that makes characters explode on death at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Armor that takes half of sharp damage makes it blunt before the wound is added (`ArmorUtility.ApplyArmor`), so the hit is matched as it is dealt and a blunt wound from sharp damage still counts, here, in unnatural darkness and for a fishing bite, unless the damage ignores armor. The record keeps the damage the wound has. Later fires receive no such attribution. | contextual |
-| Blast that names only its attacker | The game blames a colony's IED trap, or chemfuel and shells that anyone sets off, on whoever stepped on or shot it (`CompExplosive.Detonate`), and passes a burner's or a mini-flameblaster's fire on without the weapon (`CompAbilityEffect_FireSpew.Apply`, `Verb_SpewFire.TryCastShot`). What exploded, or the weapon and its quality, is held on the explosion, matched as an environmental blast is and by the attacker the game is about to blame, and goes on the wound beside that attacker. The game's own fields and sentence are never changed. If the game credits the explosive itself, its label is a backup for reload (see **Pending explosions** above). The weapon of a burner is the one that gives the pawn that very ability, so a gene's fire takes none. The frame that `Thing.TakeDamage` opens for the blast's hit carries the source, and another attacker's hit inside it doesn't take it. Two blasts one attacker sets off at one moment count as two events, by the explosion's ID. | observed |
+| Blast that names only its attacker | The game blames a colony's IED trap, or chemfuel and shells that anyone sets off, on whoever stepped on or shot it (`CompExplosive.Detonate`), and passes a burner's or a mini-flameblaster's fire on without the weapon (`CompAbilityEffect_FireSpew.Apply`, `Verb_SpewFire.TryCastShot`), as it does the round of a unique weapon's launcher (`CompAbilityEffect_LaunchProjectile.Apply`). What exploded, or the weapon and its quality, is held on the explosion, matched as an environmental blast is and by the attacker the game is about to blame, and goes on the wound beside that attacker. The game's own fields and sentence are never changed. If the game credits the explosive itself, its label is a backup for reload (see **Pending explosions** above). The weapon of a burner or a launcher is the one that gives the pawn that very ability, so a gene's fire takes none. The frame that `Thing.TakeDamage` opens for the blast's hit carries the source, and another attacker's hit inside it doesn't take it. Two blasts one attacker sets off at one moment count as two events, by the explosion's ID. | observed |
 | Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker. It takes such damage for the hit's own doing: damage that another mod deals the same pawn for another reason while the hit is applied, naming no one, would take the hit's attacker too. None of the tested mods does | observed |
 | Combat Extended | Old Wounds records the gun and its quality for bullets and pod interceptions, identifies fragments by their launcher and origin, and matches a bruise under armor to the hit on that part. A separate shot or blow keeps its own cause. A shield riposte gets its quality from the worn shield. A unique weapon must grant the exact EMP ability used to get credit for a pulse. Ammunition that fires on its own is named once, even for its blast and fragments. An explosive round keeps its gun's quality even if the shooter changes weapons. Combined blasts keep only the details all sources share. An electrical burn from an EMP inherits the blast's source. Live shelling from another map can name the weapon. Earlier shelling at a site, including EMP damage, has no known time. An internal burn from burning prometheum names the fuel. The game's damage, injury label and battle sentence stay as they are. Only loaded mods are checked, each method by its exact signature. A missing method gets a warning once. | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
@@ -811,7 +819,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 1.1.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 59 method(s):` with their names, `Other mods:
+  line of its own, `Patched 62 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list

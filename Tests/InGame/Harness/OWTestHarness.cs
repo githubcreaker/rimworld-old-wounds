@@ -72,7 +72,8 @@ namespace OWTest
             (typeof(Pawn_HealthTracker), "RemoveHediff"), (typeof(ScenPart_OnPawnDeathExplode), "Notify_PawnDied"),
             (typeof(Hediff_DarknessExposure), "TickInterval"), (typeof(Instruction_DownRaider), "LessonUpdate"),
             (typeof(PawnGenerator), "RedressPawn"), (typeof(CompExplosive), "Detonate"), (typeof(CompAbilityEffect_FireSpew), "Apply"),
-            (typeof(Verb_SpewFire), "TryCastShot"),
+            (typeof(Verb_SpewFire), "TryCastShot"), (typeof(CompAbilityEffect_LaunchProjectile), "Apply"),
+            (typeof(Projectile_Explosive), "Explode"), (typeof(Projectile_Explosive), "ExposeData"),
         };
 
         private readonly bool active;
@@ -418,7 +419,7 @@ namespace OWTest
             {
                 // By its parameters too, where the game has others of that name.
                 Type[] parameters = type == typeof(ThingSetMaker_RefugeePod) ? new[] { typeof(ThingSetMakerParams), typeof(List<Thing>) }
-                    : type == typeof(CompAbilityEffect_FireSpew) ? new[] { typeof(LocalTargetInfo), typeof(LocalTargetInfo) } : null;
+                    : type == typeof(CompAbilityEffect_FireSpew) || type == typeof(CompAbilityEffect_LaunchProjectile) ? new[] { typeof(LocalTargetInfo), typeof(LocalTargetInfo) } : null;
                 var target = parameters != null ? AccessTools.DeclaredMethod(type, method, parameters) : AccessTools.Method(type, method);
                 HarmonyLib.Patches info = Harmony.GetPatchInfo(target);
                 Check(info != null && info.Owners.Contains("githubcreaker.OldWounds"), "Old Wounds patches " + type.Name + "." + method);
@@ -3406,7 +3407,7 @@ namespace OWTest
                 "<oldWoundsCombinedBy>0</oldWoundsCombinedBy>",
                 "<oldWoundsCombinedBy>712</oldWoundsCombinedBy>",
                 "<oldWoundsWeapon>Artillery_Mortar</oldWoundsWeapon><oldWoundsWeaponLabel>mortar</oldWoundsWeaponLabel>"
-                    + "<oldWoundsFromArtillery>True</oldWoundsFromArtillery>",
+                    + "<oldWoundsFromRound>True</oldWoundsFromRound>",
                 "<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast><oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>",
                 "<oldWoundsExplodedLabel>IED trap</oldWoundsExplodedLabel><oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>",
                 "<oldWoundsWeapon>Gun_HellcatRifle</oldWoundsWeapon><oldWoundsWeaponLabel>hellcat rifle</oldWoundsWeaponLabel>"
@@ -3417,6 +3418,11 @@ namespace OWTest
                 string written = Rewritten(node, () => BlastSource.Expose(blast));
                 Check(written == node, "an explosion's source is read and written as it was saved: " + Regex.Replace(node, "<[^>]+>", " ").Trim(), written);
             }
+            string launched = "<oldWoundsWeapon>Gun_AssaultRifle_Unique</oldWoundsWeapon><oldWoundsWeaponLabel>unique assault rifle</oldWoundsWeaponLabel>"
+                + "<oldWoundsWeaponQuality>3</oldWoundsWeaponQuality>";
+            var round = new Projectile_Explosive();
+            string rewritten = Rewritten(launched, () => BlastSource.ExposeRound(round));
+            Check(rewritten == launched, "the weapon of a launched round is read and written as it was saved", rewritten);
             string[] evidence = Enum.GetNames(typeof(Evidence)), contexts = Enum.GetNames(typeof(WoundContext));
             Check(evidence.OrderBy(n => n).SequenceEqual(SavedEvidence.OrderBy(n => n)) && contexts.OrderBy(n => n).SequenceEqual(SavedContexts.OrderBy(n => n)),
                 "the kinds of evidence and context have the names saves have, with any new one added to the lists here",

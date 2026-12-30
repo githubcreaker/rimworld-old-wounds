@@ -33,6 +33,14 @@ namespace OWTest
             {
                 yield return ("Fusil", "Dray", null, custom.defName, (int)QualityCategory.Good, custom.label + " (good)");
             }
+            foreach (var (victim, _) in Launchers())
+            {
+                yield return (victim, "Dray", null, LauncherGun.defName, (int)QualityCategory.Good, LauncherGun.label + " (good)");
+            }
+            if (Launchers().Count > 0)
+            {
+                yield return ("Pitch", "Dray", null, null, -1, null);
+            }
             if (ModsConfig.BiotechActive)
             {
                 yield return ("Bile", "Dray", null, null, -1, null);
@@ -104,6 +112,7 @@ namespace OWTest
                     ScorcherCheck(map, clearArea());
                 }
             }
+            LauncherChecks(map, user, clearArea);
             NamedBlastRecords(map, false);
             WithExplosionMerging(true, () => SameAttackerCheck(map, attacker, clearArea()));
             StrangerDetonationCheck(map, attacker, user, clearArea());
@@ -115,6 +124,17 @@ namespace OWTest
             InsideBlastCheck(map, attacker, user, clearArea(), "TrapIED_EMP", "Shunt");
             UnseenTriggerCheck(map, clearArea());
         }
+
+        /// <summary>
+        /// The traits that give a unique weapon (Odyssey) a launcher whose round can wound, each with the pawn it is fired at.
+        /// None with Combat Extended, which fires such an attachment as it does any gun.
+        /// </summary>
+        private static List<(string victim, string trait)> Launchers() => ModsConfig.OdysseyActive && !WithCombatExtended
+            ? new List<(string, string)> { ("Lob", "GrenadeLauncher"), ("Stoker", "IncendiaryLauncher") } : new List<(string, string)>();
+
+        private static ThingDef LauncherGun => ThingDef.Named("Gun_AssaultRifle_Unique");
+
+        private static Ability ArmLauncher(Pawn user, string trait) => Arm(user, LauncherGun, DefDatabase<WeaponTraitDef>.GetNamed(trait));
 
         private static Ability Arm(Pawn user, ThingDef gun, WeaponTraitDef trait = null)
         {
@@ -198,6 +218,82 @@ namespace OWTest
             user.Position = at + IntVec3.West;
             user.Notify_Teleported();
             return CreatedBlasts(map, () => ability.Activate(new LocalTargetInfo(at), LocalTargetInfo.Invalid)).Single();
+        }
+
+        /// <summary>The round this ability launches at a cell from the one beside it, still in flight.</summary>
+        private static Projectile_Explosive Launched(Map map, IntVec3 at, Pawn user, Ability ability)
+        {
+            user.Position = at + IntVec3.West;
+            user.Notify_Teleported();
+            IEnumerable<Projectile_Explosive> Rounds() => map.listerThings.AllThings.OfType<Projectile_Explosive>();
+            var old = Rounds().ToList();
+            ability.Activate(new LocalTargetInfo(at), LocalTargetInfo.Invalid);
+            return Rounds().Except(old).Single();
+        }
+
+        private static bool OnTheGround(Projectile_Explosive round) => (bool)AccessTools.Field(typeof(Projectile), "landed").GetValue(round);
+
+        /// <summary>A launched grenade, which lies where it landed for a while before it goes off.</summary>
+        private static Projectile_Explosive LandedGrenade(Map map, IntVec3 at, Pawn user)
+        {
+            Projectile_Explosive grenade = Launched(map, at, user, ArmLauncher(user, "GrenadeLauncher"));
+            for (int i = 0; i < 100 && !OnTheGround(grenade); i++)
+            {
+                grenade.DoTick();
+            }
+            return grenade;
+        }
+
+        /// <summary>The blast of a round, once it has landed and gone off.</summary>
+        private static Explosion Burst(Map map, Projectile_Explosive round) => CreatedBlasts(map, () =>
+        {
+            for (int i = 0; i < 1000 && !round.Destroyed; i++)
+            {
+                round.DoTick();
+            }
+        }).Single();
+
+        /// <summary>A unique weapon's grenade and incendiary launchers, whose rounds the game gives no weapon.</summary>
+        private void LauncherChecks(Map map, Pawn user, Func<IntVec3> clearArea)
+        {
+            var launchers = Launchers();
+            if (launchers.Count > 0 && OtherMods().Count == 0)
+            {
+                var found = DefDatabase<WeaponTraitDef>.AllDefs.Where(t => t.abilityProps?.abilityDef?.comps?.OfType<CompProperties_AbilityLaunchProjectile>()
+                    .Any(c => c.projectileDef?.projectile?.damageDef?.harmsHealth == true) == true).Select(t => t.defName).ToList();
+                Check(found.OrderBy(t => t).SequenceEqual(launchers.Select(l => l.trait).OrderBy(t => t)), "every trait that launches a round that can wound is tested",
+                    string.Join(", ", found));
+            }
+            foreach (var (name, trait) in launchers)
+            {
+                Projectile_Explosive round = Launched(map, clearArea(), user, ArmLauncher(user, trait));
+                // So that nothing can be read off the shooter's hands once it lands.
+                user.equipment.DestroyAllEquipment();
+                Strike(map, name, Burst(map, round));
+            }
+            if (launchers.Count == 0)
+            {
+                return;
+            }
+
+            // The very same ability from another source, by the same pawn, from the same cell, with the weapon in hand.
+            IntVec3 at = clearArea();
+            Ability launch = ArmLauncher(user, "GrenadeLauncher");
+            Projectile_Explosive own = Launched(map, at, user, new Ability(user, launch.def));
+            Projectile_Explosive guns = Launched(map, at, user, launch);
+            Explosion second = Burst(map, guns), first = Burst(map, own);
+            Pawn victim = Strike(map, "Pitch", first);
+            victim.Position = at + IntVec3.East;
+            NamedBlastRecord(Strike(map, "Volley", second), "Volley", "Dray", null, LauncherGun.defName, (int)QualityCategory.Good, LauncherGun.label + " (good)", false);
+
+            // As a grenade loaded after its shooter died: the weapon could tell what a hidden one was.
+            Projectile_Explosive orphan = LandedGrenade(map, clearArea(), user);
+            AccessTools.Field(typeof(Projectile), "launcher").SetValue(orphan, null);
+            victim = Strike(map, "Orphan", Burst(map, orphan));
+            var wounds = ListedWounds(victim);
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Unrecorded && c.WeaponDef == null && !c.blastWeapon
+                && Tip(h, victim) is string tip && !tip.Contains("Blast source:") && !tip.Contains(LauncherGun.label)),
+                "a launched grenade that lost its shooter doesn't name the weapon", string.Join("; ", wounds.Select(Describe)));
         }
 
         private void ScorcherCheck(Map map, IntVec3 at)

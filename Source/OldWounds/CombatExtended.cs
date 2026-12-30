@@ -81,7 +81,7 @@ namespace OldWounds
         private static bool IsProjectile(Thing thing) => projectileType != null && projectileType.IsInstanceOfType(thing);
 
         private static int QualityOf(Thing projectile) =>
-            equipment(projectile) is Thing weapon && weapon.TryGetQuality(out QualityCategory quality) ? (int)quality : -1;
+            equipment(projectile) is Thing weapon ? BlastSource.QualityOf(weapon) : -1;
 
         /// <summary>The weapon that fired this projectile, for damage that leaves it out; null where it has none, as a fragment.</summary>
         private static BlastSource FiredFrom(Thing projectile)
@@ -91,7 +91,7 @@ namespace OldWounds
                 // A fragment supplies itself, and ammunition cooking off supplies its own stack as the gun.
                 return weapon != projectile.def && weapon != launcher(projectile)?.def ? BlastSource.Of(weapon, QualityOf(projectile)) : null;
             }
-            return ArrivedFrom(projectile) is ThingDef gun ? BlastSource.FromArtillery(gun) : null;
+            return ArrivedFrom(projectile) is ThingDef gun ? BlastSource.FromRound(gun, -1) : null;
         }
 
         /// <summary>The weapon that fired a shell from another map, while its shooter is known; null for any other projectile.</summary>

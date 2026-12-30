@@ -190,6 +190,14 @@ namespace OWTest
                 {
                     Pending(Spray(map, ClearArea(), user, Arm(user, ThingDef.Named("Gun_HellcatRifle"))), "Kiln");
                 }
+                if (Launchers().Count > 0)
+                {
+                    Pending(Burst(map, LandedGrenade(map, ClearArea(), user)), "Petard");
+                    // And one that goes off only after loading, when the weapon is no longer in the shooter's hands.
+                    Projectile_Explosive grenade = LandedGrenade(map, ClearArea(), user);
+                    AccessTools.Field(typeof(Projectile_Explosive), "ticksToDetonation").SetValue(grenade, 1000000);
+                    user.equipment.DestroyAllEquipment();
+                }
                 Check(ActionContexts.Depth == 0, "all roof and explosion actions have closed");
             }
             finally { Rand.PopState(); }
@@ -222,6 +230,22 @@ namespace OWTest
             {
                 NamedBlastRecord(burned, "Kiln", "Dray", null, "Gun_HellcatRifle", (int)QualityCategory.Good, "hellcat rifle (good)", true);
             }
+            if (Launchers().Count > 0)
+            {
+                if (Land("Petard") is Pawn shelled)
+                {
+                    FromLauncher(shelled, "Petard");
+                }
+                Projectile_Explosive grenade = map.listerThings.AllThings.OfType<Projectile_Explosive>().SingleOrDefault();
+                if (Check(grenade != null && OnTheGround(grenade), "a launched grenade still lies there after reload"))
+                {
+                    AccessTools.Field(typeof(Projectile_Explosive), "ticksToDetonation").SetValue(grenade, 1);
+                    FromLauncher(Strike(map, "Tamper", Burst(map, grenade)), "Tamper");
+                }
+            }
+
+            void FromLauncher(Pawn victim, string name) => NamedBlastRecord(victim, name, "Dray", null, LauncherGun.defName, (int)QualityCategory.Good,
+                LauncherGun.label + " (good)", true);
 
             void LostAttacker(string name, string explosive)
             {

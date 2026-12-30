@@ -70,26 +70,26 @@ namespace OWTest
 
         // Use a mortar whose local blast has neither a gun nor a shooter after merging. Only Old Wounds
         // knows the shared gun, so the game's label cannot conceal a mistake in the test.
-        private Explosion MergedMortars(Map map, Pawn by, bool third = false)
+        private Explosion MergedMortars(Map map, Pawn by, Pawn third = null)
         {
             IntVec3 cell = CombatCell(map);
-            Explosion Fire()
+            Explosion Fire(Pawn shooter)
             {
-                Thing shell = ArrivingRound(map, by, Mortar, MortarRound, cell);
+                Thing shell = ArrivingRound(map, shooter, Mortar, MortarRound, cell);
                 Over(shell, cell);
                 Explosion blast = null;
                 HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shell, null)).Single());
                 return blast;
             }
 
-            Explosion first = Fire();
-            Explosion merged = Fire();
+            Explosion first = Fire(by);
+            Explosion merged = Fire(by);
             Check(WasMerged(first) && merged.instigator == null && merged.weapon == null, "the combined mortar blast has no local shooter or weapon");
             DropBlast(first);
             ReloadFields(() => BlastSource.Expose(merged), () => BlastSource.Expose(merged));
-            if (third)
+            if (third != null)
             {
-                Explosion next = Fire();
+                Explosion next = Fire(third);
                 Check(WasMerged(merged), "a third shell joined the restored blast");
                 DropBlast(merged);
                 merged = next;
@@ -157,7 +157,8 @@ namespace OWTest
                 "a restored blast with a hidden shooter keeps them unseen", Details(unseen));
             ghost.DeSpawn();
             NoSharedWeapon(Strike(map, "Fog", MergedMortars(map, ghost), 15), "the hidden shooter is absent");
-            NoSharedWeapon(Strike(map, "ThirdShell", MergedMortars(map, ghost, third: true), 15), "a third shell follows the missing shooter");
+            // From someone in plain sight: a third shell of the ghost's own would keep the weapon out by itself.
+            NoSharedWeapon(Strike(map, "ThirdShell", MergedMortars(map, ghost, third: visible), 15), "a visible shooter's shell joins those of the missing one");
         }
     }
 }
