@@ -330,6 +330,10 @@ namespace OldWounds
         /// <summary>The cause of a wound being added now.</summary>
         internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report, HediffDef disease = null)
         {
+            if (CombatExtended.EarlierShelling(pawn, dinfo))
+            {
+                return new WoundCause { evidence = Evidence.PreExisting, context = WoundContext.EarlierShelling };
+            }
             WoundCause cause = new WoundCause();
             bool inAction = ActionContexts.TryFind(pawn, hediff, ref dinfo, out ActionContexts.Frame frame);
             bool undated = inAction && frame.undated;
@@ -540,15 +544,23 @@ namespace OldWounds
         private static bool Attribute(WoundCause cause, Pawn pawn, DamageInfo dinfo)
         {
             Thing instigator = dinfo.Instigator;
-            cause.sourceId = instigator?.thingIDNumber ?? -1;
+            ThingDef weapon = dinfo.Weapon;
+            int quality = -1;
             BlastSource blast = ActionContexts.BlastOf(pawn, dinfo, out Thing explosion);
-            if (blast != null)
+            // One attacker can set off two traps at once, so by the blast.
+            cause.sourceId = (blast != null ? explosion : instigator)?.thingIDNumber ?? -1;
+            CombatExtended.Complete(dinfo, ref instigator, ref weapon, ref quality, ref blast, ref cause.sourceId);
+            if (blast?.Combined == true)
             {
-                // One attacker can set off two traps at once, so by the blast. What exploded says nothing of who set it off,
-                // so it stays with an unseen attacker too.
-                cause.sourceId = explosion.thingIDNumber;
-                cause.explodedIs = blast.Exploded;
+                instigator = blast.SharedAttacker(explosion as Explosion);
+                weapon = null;
+                if (instigator == null && blast.Exploded == null && blast.Weapon == null)
+                {
+                    return false;
+                }
             }
+            // What exploded says nothing of who set it off, so it stays with an unseen attacker too.
+            cause.explodedIs = blast?.Exploded;
             if (instigator is Pawn attacker && attacker.IsHiddenFromPlayer())
             {
                 // Unseen when it struck: nothing about it, not even its weapon, which could name what it was.
@@ -561,12 +573,12 @@ namespace OldWounds
             }
             if (blast?.Weapon != null)
             {
+                weapon = null;
                 cause.weaponDef = blast.Weapon;
                 cause.weaponLabel = blast.WeaponLabel;
                 cause.quality = blast.Quality;
                 cause.blastWeapon = true;
             }
-            ThingDef weapon = dinfo.Weapon;
             if (dinfo.WeaponLinkedHediff != null)
             {
                 // A weapon that is part of the attacker, such as an implanted claw.
@@ -592,7 +604,7 @@ namespace OldWounds
                 cause.weaponLabel = weapon.label;
                 if (weapon.HasComp(typeof(CompQuality)))
                 {
-                    cause.quality = Quality(instigator, weapon, dinfo);
+                    cause.quality = quality >= 0 ? quality : Quality(instigator, weapon, dinfo);
                 }
             }
             return blast != null || NamesAttacker(dinfo);

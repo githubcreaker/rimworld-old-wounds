@@ -81,6 +81,21 @@ class InjurySources(unittest.TestCase):
             {f"{owner}.{method}" for owner, method in methods} - documented, set()
         )
 
+    def test_combat_extended_patches(self):
+        body = members(
+            HARNESS / "CombatExtendedChecks.cs", "[] CombatExtendedPatched ="
+        )
+        methods = re.findall(r'"(\w+\.\w+)"', body)
+        self.assertTrue(methods)
+        self.assertEqual(2 * len(methods), body.count('"'))
+        documented = {
+            code
+            for row in SOURCES
+            if "Combat Extended" in row[0]
+            for code in codes(row[1])
+        }
+        self.assertEqual(set(methods) - documented, set())
+
     def test_recorded_conditions(self):
         with (HARNESS / "coverage.tsv").open(encoding="utf-8", newline="") as file:
             rows = csv.reader(file, delimiter="\t")

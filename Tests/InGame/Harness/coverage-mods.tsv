@@ -28,3 +28,16 @@ sarg.alphaanimals	AA_PermanentBurn	Verse.Hediff_Injury	recorded	wound	-
 # Expanded Prosthetics and Organ Engineering - Forked, reviewed for the 1.6 folder it loads on 1.7 as of 2026-12-16:
 # no condition of its own is a wound or shown as one; its prostheses and organs are added parts.
 vat.epoeforked	-	-	-	-	-
+
+# Combat Extended, reviewed for its 1.7 version as of 2026-12-29: the wounds of its blasts, beanbags, tasers, venom and
+# incendiary rounds, and the game's electrical burn, which it defines again. Its other conditions, such as the venom's
+# own or the effects of a flashbang, aren't wounds.
+ceteam.combatextended	Blast	Verse.Hediff_Injury	recorded	wound	-
+ceteam.combatextended	BruiseBeanbag	Verse.Hediff_Injury	recorded	wound	-
+ceteam.combatextended	BurnSecondary	Verse.Hediff_Injury	recorded	wound	-
+ceteam.combatextended	CrackBeanbag	Verse.Hediff_Injury	recorded	wound	-
+ceteam.combatextended	ElectricalBurn	Verse.Hediff_Injury	recorded	wound	-
+ceteam.combatextended	TaserStab	Verse.Hediff_Injury	recorded	wound	-
+ceteam.combatextended	VenomousArrow	Verse.Hediff_Injury	recorded	wound	-
+ceteam.combatextended	VenomousBite	Verse.Hediff_Injury	recorded	wound	-
+ceteam.combatextended	VenomousScratch	Verse.Hediff_Injury	recorded	wound	-

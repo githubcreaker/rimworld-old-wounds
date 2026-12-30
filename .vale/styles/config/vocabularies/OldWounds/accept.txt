@@ -14,6 +14,7 @@
 [Dd]evourer(s|'s)?
 [Dd]iabolus
 [Ee]lectroharvesters?
+Extended's
 [Ff]leshbeast(s|'s)?
 [Ff]rostfish
 [Gg]ameplay
@@ -35,6 +36,7 @@
 [Pp]syfocus
 [Pp]sylinks?
 [Pp]reset('s)?
+[Pp]rometheum
 [Qq]uadrums?
 [Rr]enderer('s)?
 [Rr]esurrectors?

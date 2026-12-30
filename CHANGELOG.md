@@ -4,10 +4,11 @@ Changes for players, newest first. The latest release matches the version in `Ab
 
 ## 1.1.0
 
-Old Wounds now names traps, other explosives, fire-spraying weapons and crashing shuttles, gives the cause of a decayed heart, and no longer dates scars that returning pawns got while away. You can continue existing saves as usual. Wounds recorded before the update keep what they say.
+Old Wounds now names traps, other explosives, fire-spraying weapons and crashing shuttles, supports Combat Extended, gives the cause of a decayed heart, and no longer dates scars that returning pawns got while away. You can continue existing saves as usual. Wounds recorded before the update keep what they say.
 
 - RimWorld blames whoever set off your IED trap for the injuries, even their own. The tooltip now adds "Blast source: IED trap". Without the game's battle log sentence it reads "an IED trap, set off by Vex". The same goes for shells, chemfuel, turrets and anything else that explodes when someone damages it.
 - Burns from the burner of a hellcat rifle or an incinerator (Anomaly), or of a unique weapon (Odyssey with Anomaly), now name the weapon, with its quality if it has one. Burns from a scorcher's mini-flameblaster (Biotech) name it too.
+- Old Wounds now supports Combat Extended. Wounds can name the firing weapon, the source of fragments, the weapon behind an armor bruise and the gun that intercepted a drop pod. Merged blasts keep their shared details. Earlier artillery damage at a site has no date. Internal burns on mechanoids can name burning prometheum.
 - When organ decay destroys a heart, the pawn dies. The decayed heart on the body used to say "not recorded". It now says "organ decay", with the date.
 - When a shuttle crashes during a quest (Royalty or Biotech), injuries from the impact now say "crashing shuttle" instead of "falling object". For a mechanitor ship (Biotech) they say "crashing mechanitor ship".
 - With Ideology, the game can add ritual scars to a pawn who left and comes back. They used to appear as made just now. They still say "ritual scarification", with no date, age or place.

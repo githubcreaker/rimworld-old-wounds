@@ -24,6 +24,7 @@ namespace OWTest
             "OldWounds.Obelisk", "OldWounds.Noctolith", "OldWounds.CrashingShuttle", "OldWounds.CrashingMechanitorShip",
             "OldWounds.FallingObject", "OldWounds.BlastSource",
             "OldWounds.DeathExplosion", "OldWounds.Regrowth", "OldWounds.UnnaturalDarkness", "OldWounds.Tutorial",
+            "OldWounds.EarlierShelling", "OldWounds.Prometheum",
             "OldWounds.PsychicRitual", "OldWounds.PsychicRitualNamed", "OldWounds.FoundWounded", "OldWounds.Quest",
             "OldWounds.QuestWounded", "OldWounds.ProbableDisease",
             "OldWounds.LostWhenDowned", "OldWounds.DownedBy", "OldWounds.FurtherOnce", "OldWounds.FurtherMany", "OldWounds.Quills",

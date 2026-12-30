@@ -15,6 +15,13 @@ SHOTS = ("main", "german", "language", "preview")
 LARGE = {"COLONISTS": "100", "RAIDERS": "200", "TICKS": "5000"}
 LARGE_COLONY = 100
 
+# Combat Extended makes these definitions as the game starts, and again where the
+# language changes without a restart, which the game logs as an error for each.
+VERSE_ERROR = re.compile(r"\d{4}-\d\d-\d\d [0-9:.]+ +ERROR \[Verse\] ")
+COMBAT_EXTENDED = re.compile(
+    r"Generic(?:Ammo-\S+|Drugs|Meal|Medicine|RawFood) already has short hash\."
+)
+
 
 def options(parser):
     modes = parser.add_mutually_exclusive_group()
@@ -138,6 +145,26 @@ def after(run, launch):
         print(f"Screenshot folder: {folder}", flush=True)
         for path in sorted(folder.glob("*.png")):
             print(f"Screenshot: {path}", flush=True)
+
+
+def errors(launch, text, records):
+    """Leave Combat Extended's own errors out of the count, in the one scenario that makes it log them."""
+    if launch.name != "language" or "ceteam.combatextended" not in {
+        mod.lower() for mod in launch.mods
+    }:
+        return None
+    others = [
+        lines
+        for start, lines in records[records.early :]
+        if not (
+            VERSE_ERROR.match(text, start)
+            and COMBAT_EXTENDED.fullmatch(lines[0])
+            and any(
+                "at Verse.ShortHashGiver.GiveShortHash(" in line for line in lines[1:]
+            )
+        )
+    ]
+    return [f"{len(others)} error record(s) in the log"] if others else []
 
 
 def finish(run):

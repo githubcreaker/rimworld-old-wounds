@@ -82,6 +82,10 @@ namespace OldWounds
         UnnaturalDarkness,
         /// <summary>The tutorial downed the raider to end its fight.</summary>
         Tutorial,
+        /// <summary>Combat Extended replays shelling from before the map existed.</summary>
+        EarlierShelling,
+        /// <summary>A mechanoid burning inside while soaked in prometheum.</summary>
+        Prometheum,
     }
 
     /// <summary>

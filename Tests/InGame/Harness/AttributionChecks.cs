@@ -51,7 +51,11 @@ namespace OWTest
                     RegenerationCheck(map, attacker);
                     OldArmCheck(map, attacker);
                     DarknessCheck(map, attacker);
-                    ArmoredDarknessCheck(map);
+                    // Combat Extended's armor lets a hit that names no one through.
+                    if (!WithCombatExtended)
+                    {
+                        ArmoredDarknessCheck(map);
+                    }
                 }
                 OrganDecayCheck(map, "Milo", HediffDefOf.OrganDecay);
                 if (ModsConfig.IdeologyActive)
@@ -694,7 +698,10 @@ namespace OWTest
                 Expect("Thorn", WoundContext.Regrowth, "body part growing back", h => h.def == HediffDefOf.Misc);
                 Expect("Gloam", WoundContext.UnnaturalDarkness, "unnatural darkness", h => Cause(h)?.Attacker == null);
                 // The bruise the test added inside the attack is blunt too, but tended.
-                Expect("Murk", WoundContext.UnnaturalDarkness, "unnatural darkness", h => Cause(h)?.damageDef == "Blunt" && !h.IsTended());
+                if (!WithCombatExtended)
+                {
+                    Expect("Murk", WoundContext.UnnaturalDarkness, "unnatural darkness", h => Cause(h)?.damageDef == "Blunt" && !h.IsTended());
+                }
                 Pawn thorn = pawns.FirstOrDefault(p => ((NameTriple)p.Name).Nick == "Thorn");
                 var fingers = thorn == null ? new List<Hediff>() : ListedWounds(thorn).Where(h => h is Hediff_MissingPart).ToList();
                 Check(fingers.Count > 0 && fingers.All(h => h.Part.parent.def.defName == "Hand" && Tip(h, thorn).Contains("Cause: Zed (")),

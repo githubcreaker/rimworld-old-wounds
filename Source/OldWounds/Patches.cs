@@ -45,7 +45,13 @@ namespace OldWounds
         /// Notes, for the developer summary, each other mod whose method Old Wounds patched, once the patches are in: one
         /// whose method was found but couldn't be patched isn't used.
         /// </summary>
-        internal static void NoteUses() => CharacterEditor_SetHediffsFromSeparatedString.NoteUse();
+        internal static void NoteUses()
+        {
+            CharacterEditor_SetHediffsFromSeparatedString.NoteUse();
+            CombatExtended_BulletImpact.NoteUse();
+            CombatExtended_StartExplosionCE.NoteUse();
+            CombatExtended_Launch.NoteUse();
+        }
 
         /// <summary>Capture: every normal addition of a hediff passes through here (section 4.4).</summary>
         [HarmonyPatch(typeof(HediffSet), nameof(HediffSet.AddDirect))]

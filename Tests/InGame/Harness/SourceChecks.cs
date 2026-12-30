@@ -123,11 +123,11 @@ namespace OWTest
                     }
                 }
 
-                // Armor can turn a bite blunt.
+                // Armor can turn a bite blunt; Combat Extended's lets it through.
                 Pawn padded = MakeColonist("Tarp", map);
                 fishingOptions = new List<NegativeFishingOutcomeDef> { DefDatabase<NegativeFishingOutcomeDef>.GetNamed("PiranhaBite") };
                 Fish(padded, ThroughArmor);
-                Check(ListedWounds(padded).Count > 0 && ListedWounds(padded).All(h => Cause(h)?.ContextDef == "PiranhaBite" && Cause(h).damageDef == "Blunt"
+                Check(ListedWounds(padded).Count > 0 && ListedWounds(padded).All(h => Cause(h)?.ContextDef == "PiranhaBite" && Cause(h).damageDef == (WithCombatExtended ? "Bite" : "Blunt")
                     && Tip(h, padded).Contains("Cause: fishing accident (" + fishingOptions[0].letterLabel + ")")),
                     "a fish's bite that armor turned blunt still names the fish", string.Join("; ", ListedWounds(padded).Select(Describe)));
 
@@ -314,8 +314,14 @@ namespace OWTest
                         .First(p => p?.RaceProps.Humanlike == true);
                     generated.Add((type.ToString(), person));
                 }
-                var corpse = RoomGenUtility.SpawnCorpse(new IntVec3(14, 0, 18), PawnKindDefOf.Villager, GenDate.TicksPerDay * 3, map, DamageDefOf.Bullet);
-                generated.Add(("a three-day-old corpse", corpse.InnerPawn));
+                for (int i = 0; i < 20 && !generated.Any(g => g.source == "a three-day-old corpse"); i++)
+                {
+                    var corpse = RoomGenUtility.SpawnCorpse(new IntVec3(14, 0, 18), PawnKindDefOf.Villager, GenDate.TicksPerDay * 3, map, DamageDefOf.Bullet);
+                    if (WasKilled(corpse.InnerPawn))
+                    {
+                        generated.Add(("a three-day-old corpse", corpse.InnerPawn));
+                    }
+                }
                 Pawn killer = PawnGenerator.GeneratePawn(PawnKindDefOf.AncientSoldier, Faction.OfAncients);
                 Pawn victim = PawnGenerator.GeneratePawn(PawnKindDefOf.Villager);
                 HealthUtility.SimulateKilledByPawn(victim, killer);
@@ -332,6 +338,11 @@ namespace OWTest
             finally { Rand.PopState(); }
         }
 
+        // SpawnCorpse, which the rooms use too, can be given someone who is already dead, such as of an illness of old age.
+        // It then skips the killing, and the body has at most old scars. Those are rare, so another body is made instead,
+        // and 20 in a row fail the check.
+        private static bool WasKilled(Pawn pawn) => ListedWounds(pawn).Any(h => !h.IsPermanent());
+
         // Exercise the actual corpse-producing steps without generating an entire
         // settlement on the test map. Give the generators clear ground in orbit.
         private static void SiteCorpses(Map map)
@@ -343,18 +354,21 @@ namespace OWTest
             }
             List<Corpse> Bodies() => map.listerThings.ThingsInGroup(ThingRequestGroup.Corpse).OfType<Corpse>().ToList();
             var previous = Bodies();
-            void Collect(string site)
+            void Collect(string site, Func<Pawn, bool> counts = null)
             {
                 var current = Bodies();
-                foreach (Corpse corpse in current.Except(previous))
+                foreach (Corpse corpse in current.Except(previous).Where(b => counts == null || counts(b.InnerPawn)))
                 {
                     generated.Add((site, corpse.InnerPawn));
                 }
                 previous = current;
             }
             var room = new LayoutRoom { rects = new List<CellRect> { CellRect.CenteredOn(root, 4) } };
-            new RoomPart_Corpse(null).FillRoom(map, room, null, 0f);
-            Collect("room");
+            for (int i = 0; i < 20 && !generated.Any(g => g.source == "room"); i++)
+            {
+                new RoomPart_Corpse(null).FillRoom(map, room, null, 0f);
+                Collect("room", WasKilled);
+            }
             var settler = PawnGenerator.GeneratePawn(PawnKindDefOf.Villager);
             AccessTools.Method(typeof(MapGenUtility), "KillSpawnCorpse").Invoke(null,
                 new object[] { map, new FloatRange(3f, 4f), settler, root + IntVec3.West * 7 });

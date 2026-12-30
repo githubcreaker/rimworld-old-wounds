@@ -44,6 +44,11 @@ namespace OldWounds
             public bool hit;
             public DamageInfo damage;
             /// <summary>
+            /// With <see cref="hit"/>: what Combat Extended's armor let through as a blow of the hit around it, whose weapon
+            /// or trap it leaves out (<see cref="CombatExtended.IsArmorBlow"/>). The damage above has them.
+            /// </summary>
+            public bool armorBlow;
+            /// <summary>
             /// The action's own hit on the patient (<see cref="IsActionHit"/>), or, with no context, one that something else
             /// deals them inside it. An action beyond it applies to no damage dealt within.
             /// </summary>
@@ -79,6 +84,13 @@ namespace OldWounds
                     hit.blast = stack[depth - 1].blast;
                     hit.source = stack[depth - 1].source;
                 }
+                else if (CombatExtended.ArmorPatient == patient && HitOn(patient) is >= 0 and int around && CombatExtended.IsArmorBlow(stack[around].damage, dinfo))
+                {
+                    hit.damage = Within(stack[around].damage, dinfo);
+                    hit.blast = stack[around].blast;
+                    hit.source = stack[around].source;
+                    hit.armorBlow = true;
+                }
                 return Push(hit);
             }
             // Matches allocates even when it finds nothing, so ask it only during a fishing job's last action.
@@ -94,14 +106,13 @@ namespace OldWounds
             return token == 0 && InActionHit(patient) ? Push(new Frame { patient = patient, struck = true }) : token;
         }
 
-        /// <summary>Whether this is the hit of the blast now reaching the pawn, whose damage names its attacker at most.</summary>
+        /// <summary>Whether this is the hit of the blast now reaching the pawn, including a CE round naming its gun.</summary>
         private static bool IsBlastHit(in Frame caller, Pawn patient, DamageInfo dinfo) =>
             caller.blast != null && !caller.hit && caller.patient == patient && caller.source is Explosion blast
-            && dinfo.Def == blast.damType && IsBy(dinfo, blast.instigator);
+            && dinfo.Def == blast.damType && IsBy(dinfo, blast.instigator, blast.weapon);
 
-        /// <summary>Whether the damage names this attacker and no weapon.</summary>
-        private static bool IsBy(DamageInfo dinfo, Thing attacker) =>
-            dinfo.Instigator == attacker && dinfo.Weapon == null && dinfo.WeaponLinkedHediff == null;
+        private static bool IsBy(DamageInfo dinfo, Thing attacker, ThingDef weapon = null) =>
+            dinfo.Instigator == attacker && dinfo.Weapon == weapon && dinfo.WeaponLinkedHediff == null;
 
         /// <summary>
         /// What the blast came from whose hit on this pawn dealt this damage, and the blast, or null: for damage of any other
@@ -109,21 +120,27 @@ namespace OldWounds
         /// </summary>
         internal static BlastSource BlastOf(Pawn patient, DamageInfo dinfo, out Thing explosion)
         {
+            int hit = HitOn(patient);
+            explosion = hit >= 0 ? stack[hit].source : null;
+            return hit >= 0 && stack[hit].blast != null && IsBy(dinfo, stack[hit].damage.Instigator, stack[hit].damage.Weapon) ? stack[hit].blast : null;
+        }
+
+        /// <summary>The innermost hit being applied to this pawn, by its place in the stack, or -1.</summary>
+        private static int HitOn(Pawn patient)
+        {
             for (int i = depth - 1; i >= 0; i--)
             {
                 if (stack[i].patient == patient && stack[i].hit)
                 {
-                    explosion = stack[i].source;
-                    return stack[i].blast != null && IsBy(dinfo, stack[i].damage.Instigator) ? stack[i].blast : null;
+                    return i;
                 }
             }
-            explosion = null;
-            return null;
+            return -1;
         }
 
         /// <summary>The contexts that apply only to the one hit the action deals.</summary>
         private static bool IsActionHit(WoundContext context) =>
-            context is WoundContext.RoofCollapse or WoundContext.VoidAwakening or WoundContext.UnnaturalDarkness or WoundContext.Fishing
+            context is WoundContext.RoofCollapse or WoundContext.VoidAwakening or WoundContext.UnnaturalDarkness or WoundContext.Fishing or WoundContext.Prometheum
                 or WoundContext.BioferriteExtraction or WoundContext.Electroharvester || BlastSource.IsBlast(context);
 
         /// <summary>Whether an action's own hit is being applied to this pawn, with no other hit inside it yet.</summary>
@@ -159,6 +176,11 @@ namespace OldWounds
             }
             if (dinfo.HitPart != null)
             {
+                if (caller.context == WoundContext.Prometheum && caller.patient == null && caller.source == patient
+                    && dinfo.Def?.defName == "Flame_Secondary" && dinfo.HitPart.depth == BodyPartDepth.Inside)
+                {
+                    return Push(new Frame { context = WoundContext.Prometheum, patient = patient, part = dinfo.HitPart, damage = dinfo, struck = true });
+                }
                 // PawnsInFaction includes carried entities. Check their map and
                 // platform before the hit can drop the pawn or remove its brain.
                 if (caller.context == WoundContext.VoidAwakening && caller.patient == null
@@ -339,7 +361,7 @@ namespace OldWounds
                 }
                 if (stack[i].hit)
                 {
-                    if (IsAnonymous(dinfo))
+                    if (IsAnonymous(dinfo) || stack[i].armorBlow && dinfo.HasValue && IsBy(dinfo.Value, stack[i].damage.Instigator))
                     {
                         dinfo = Within(stack[i].damage, dinfo.Value);
                     }
@@ -363,6 +385,8 @@ namespace OldWounds
         {
             switch (frame.context)
             {
+                case WoundContext.Prometheum:
+                    return IsAnonymous(dinfo) && dinfo.Value.Def == frame.damage.Def && dinfo.Value.HitPart == frame.part;
                 case WoundContext.RoofCollapse:
                     return IsAnonymous(dinfo) && RoofHit(dinfo.Value);
                 case WoundContext.UnnaturalDarkness:

@@ -140,7 +140,7 @@ namespace OWTest
                     WoundCause shot = Cause(lost);
                     string tip = lost != null ? Tip(lost, bob) : "";
                     Check(shot?.Attacker == "Vex" && shot.WeaponDef == "Gun_AssaultRifle" && Fields(shot) == expectedArmCause
-                        && shot.Place == map.Parent.LabelCap && tip.Contains("Cause: Vex (") && tip.Contains("assault rifle (good)")
+                        && shot.Place == map.Parent.LabelCap && tip.Contains("Cause: Vex (") && tip.Contains(ThingDef.Named("Gun_AssaultRifle").label + " (good)")
                         && CountOf(tip, "Cause:") == 1
                         && tip.Contains(GenDate.DateFullStringAt(shot.absTick, Find.WorldGrid.LongLatOf(map.Tile)))
                         && tip.Contains(shot.Place) && HasTimeSince(tip)

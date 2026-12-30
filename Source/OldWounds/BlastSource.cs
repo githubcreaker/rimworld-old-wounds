@@ -24,6 +24,11 @@ namespace OldWounds
         internal readonly int Quality = -1;
         // When the explosive itself is the attacker, its label is needed only if the game loses that reference.
         private readonly bool fallbackOnly;
+        // A CE merge can erase the attacker or choose one side. -1 for an ordinary blast, 0 for no common
+        // attacker. Remember a shared attacker weakly so visibility can still be checked when the blast hits.
+        private int combinedBy = -1;
+        private System.WeakReference<Thing> shared;
+        internal bool Combined => combinedBy >= 0;
 
         private BlastSource(WoundContext context, string skyfallerDef)
         {
@@ -39,6 +44,19 @@ namespace OldWounds
             Quality = quality;
             this.fallbackOnly = fallbackOnly;
         }
+
+        /// <summary>For damage that leaves out the weapon it was dealt with.</summary>
+        internal static BlastSource Of(ThingDef weapon, int quality) => new BlastSource(null, weapon.defName, weapon.label, quality);
+
+        /// <summary>For damage that leaves out the thing that exploded; null for no label.</summary>
+        internal static BlastSource Of(SavedLabel exploded) => exploded == null ? null : new BlastSource(exploded, null, null, -1);
+
+        /// <summary>
+        /// What an exploding thing is, by its defs alone, as its own label can hold how damaged it is; null for a pawn the
+        /// player can't see.
+        /// </summary>
+        internal static SavedLabel LabelOf(Thing exploding) => exploding is Pawn pawn ? pawn.IsHiddenFromPlayer() ? null : SavedLabel.Of(pawn)
+            : SavedLabel.Of(exploding.def, exploding.Stuff);
 
         internal bool HasAttacker => Context == WoundContext.None;
 
@@ -71,8 +89,10 @@ namespace OldWounds
         // The game saves no reference to an attacker who has died or a fire that has gone out, so the loaded blast can have
         // lost its attacker. What exploded still holds, and tells nothing of who set it off. A weapon could tell what a
         // hidden attacker was, so without the attacker it isn't named.
-        private static bool Holds(BlastSource source, Explosion blast) => !source.HasAttacker || source.fallbackOnly ? Anonymous(blast)
-            : NamesOnlyAttacker(blast) || source.Exploded != null && Anonymous(blast);
+        private static bool Holds(BlastSource source, Explosion blast) => source.Combined
+            || (source.Weapon != null && blast.projectile != null && blast.weapon?.defName == source.Weapon)
+            || (!source.HasAttacker || source.fallbackOnly ? Anonymous(blast)
+                : NamesOnlyAttacker(blast) || source.Exploded != null && Anonymous(blast));
 
         internal static int OnDamage(Explosion blast, Thing target)
         {
@@ -118,13 +138,15 @@ namespace OldWounds
             SavedLabel exploded = source?.Exploded;
             string weapon = source?.Weapon, weaponLabel = source?.WeaponLabel;
             int quality = source?.Quality ?? -1;
+            int combined = source?.combinedBy ?? -1;
             SavedLabel.Look(ref exploded, "oldWoundsExploded");
             Scribe_Values.Look(ref weapon, "oldWoundsWeapon");
             Scribe_Values.Look(ref weaponLabel, "oldWoundsWeaponLabel");
             Scribe_Values.Look(ref quality, "oldWoundsWeaponQuality", -1);
-            if (Scribe.mode == LoadSaveMode.LoadingVars && (exploded != null || weapon != null))
+            Scribe_Values.Look(ref combined, "oldWoundsCombinedBy", -1);
+            if (Scribe.mode == LoadSaveMode.LoadingVars && (exploded != null || weapon != null || combined >= 0))
             {
-                sources.AddOrUpdate(blast, new BlastSource(exploded, weapon, weaponLabel, quality));
+                sources.AddOrUpdate(blast, new BlastSource(exploded, weapon, weaponLabel, quality) { combinedBy = combined });
             }
         }
 
@@ -177,9 +199,7 @@ namespace OldWounds
                 {
                     return null;
                 }
-                // By its defs alone: its own label can hold how damaged it is.
-                SavedLabel label = exploding is Pawn pawn ? pawn.IsHiddenFromPlayer() ? null : SavedLabel.Of(pawn)
-                    : SavedLabel.Of(exploding.def, exploding.Stuff);
+                SavedLabel label = LabelOf(exploding);
                 // Out of a container or a pawn's hands, the game takes its place only once it is destroyed.
                 IntVec3 cell = exploding.Spawned ? exploding.Position : IntVec3.Invalid;
                 return label == null ? null : new Creation(new BlastSource(label, null, null, -1, fallbackOnly: self),
@@ -194,7 +214,7 @@ namespace OldWounds
                     return null;
                 }
                 int quality = weapon.TryGetQuality(out QualityCategory category) ? (int)category : -1;
-                return new Creation(new BlastSource(null, weapon.def.defName, weapon.def.label, quality), shooter, shooter.MapHeld, cell, damage, 0);
+                return new Creation(Of(weapon.def, quality), shooter, shooter.MapHeld, cell, damage, 0);
             }
 
             internal void End()
@@ -205,11 +225,12 @@ namespace OldWounds
                 }
             }
 
-            internal void Match(Explosion blast)
+            /// <param name="scaled">Combat Extended's blasts, which are larger for a stack of what exploded.</param>
+            internal void Match(Explosion blast, bool scaled = false)
             {
                 if (expected == null || blast.damType != expected || map == null || blast.Map != map
                     || !(named != null ? NamesOnlyAttacker(blast) && blast.instigator == attacker : Anonymous(blast))
-                    || (radius > 0 && Math.Abs(blast.radius - radius) > 0.001f))
+                    || (radius > 0 && !(scaled && named != null) && Math.Abs(blast.radius - radius) > 0.001f))
                 {
                     return;
                 }
@@ -242,6 +263,80 @@ namespace OldWounds
         {
             sources.Remove(blast);
             current?.Match(blast);
+        }
+
+        /// <summary>A blast of Combat Extended's, which starts again after another merges into it: it keeps its source.</summary>
+        internal static void OnStartScaled(Explosion blast)
+        {
+            if (!sources.TryGetValue(blast, out _))
+            {
+                if (CombatExtended.ProjectileWeapon(blast) is BlastSource fired)
+                {
+                    sources.AddOrUpdate(blast, fired);
+                }
+                else
+                {
+                    current?.Match(blast, scaled: true);
+                }
+            }
+        }
+
+        internal Thing SharedAttacker(Explosion blast)
+        {
+            if (combinedBy <= 0)
+            {
+                return null;
+            }
+            // Only after loading a pending merge. Never look outside its map or guess from names.
+            if (shared == null && blast?.Map != null)
+            {
+                foreach (Thing candidate in blast.Map.listerThings.AllThings)
+                {
+                    if (candidate.thingIDNumber == combinedBy)
+                    {
+                        shared = new System.WeakReference<Thing>(candidate);
+                        break;
+                    }
+                }
+                if (shared == null)
+                {
+                    combinedBy = 0;
+                }
+            }
+            return shared != null && shared.TryGetTarget(out Thing by) ? by : null;
+        }
+
+        // Read the original attribution before CE changes either explosion. A third merge must compare against
+        // the facts common to the first two, even when all of those facts were lost.
+        internal static BlastSource Common(Explosion a, Explosion b)
+        {
+            sources.TryGetValue(a, out var left);
+            sources.TryGetValue(b, out var right);
+            Thing Attacker(Explosion blast, ref BlastSource source) =>
+                source?.Combined == true ? source.SharedAttacker(blast) : CombatExtended.Shooter(blast.instigator, blast.weapon, ref source);
+            string Gun(Explosion blast, BlastSource source) =>
+                source?.Combined == true ? source.Weapon : source?.Weapon ?? blast.weapon?.defName;
+
+            Thing first = Attacker(a, ref left);
+            Thing second = Attacker(b, ref right);
+            Thing by = first == second ? first : null;
+            SavedLabel exploded = left?.Exploded != null && SavedLabel.Same(left.Exploded, right?.Exploded) ? left.Exploded : null;
+            string weapon = Gun(a, left);
+            // If there's no shared shooter, there won't be a visibility check on them when the damage lands.
+            bool sameGun = weapon != null && weapon == Gun(b, right) && (by != null
+                || !(first is Pawn p && p.IsHiddenFromPlayer() || second is Pawn q && q.IsHiddenFromPlayer()));
+            return new BlastSource(exploded, sameGun ? weapon : null, sameGun ? left?.WeaponLabel ?? a.weapon?.label : null,
+                sameGun && left != null && left.Quality == right?.Quality ? left.Quality : -1)
+            {
+                combinedBy = by?.thingIDNumber ?? 0,
+                shared = by != null ? new System.WeakReference<Thing>(by) : null
+            };
+        }
+
+        internal static void OnMerge(Explosion merged, Explosion other, BlastSource common)
+        {
+            sources.Remove(other);
+            sources.AddOrUpdate(merged, common);
         }
     }
 

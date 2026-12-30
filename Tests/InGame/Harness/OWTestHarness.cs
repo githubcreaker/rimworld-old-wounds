@@ -486,7 +486,7 @@ namespace OWTest
             string raw = missingArm.GetTooltip(bob, false);
             Check(raw.Contains("Cause: " + Named("Vex") + " (") && raw.Contains("(" + Timed("just now") + ")"),
                 "as the mod ships, the tooltip has Vex in the game's color for names and the time since in its color for times", raw);
-            Check(raw.Contains("assault rifle (" + QualityCategory.Good.GetLabel() + ")"),
+            Check(raw.Contains(rifle.label + " (" + QualityCategory.Good.GetLabel() + ")"),
                 "the rifle's quality reads as the game labels it, with any color a mod gives the label", raw);
             if (ModLister.GetActiveModWithIdentifier(QualityColorsId, ignorePostfix: true) == null)
             {
@@ -578,6 +578,14 @@ namespace OWTest
             else
             {
                 AlphaAnimalsChecks(map, zed, vex, rifle);
+            }
+            if (!WithCombatExtended)
+            {
+                Log.Message(P + "SKIP the Combat Extended checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+            }
+            else
+            {
+                CombatExtendedChecks(map, zed, vex, rifle);
             }
             if (!OldWounds.WhoShot.Loaded)
             {
@@ -867,9 +875,13 @@ namespace OWTest
                 FishingChecks(map);
             }
 
-            EnvironmentChecks(map, zed);
+            HoldingFragments(() => EnvironmentChecks(map, zed));
 
             // The colony is saved, with what load must find again, and no fire, which could burn someone before it looks.
+            if (WithCombatExtended)
+            {
+                ClearIncendiaries(map);
+            }
             PutOutFires(map);
             SaveColony(map);
         }
@@ -2438,12 +2450,11 @@ namespace OWTest
         /// With Vanilla Weapons Expanded or its Heavy Weapons loaded: Wes, a crack shot, fires each of their weapons here,
         /// of good quality, at a colonist of his own, through the weapon's own verb, as a colonist ordered to attack does:
         /// warm-up, burst, the projectiles flying and any blast spreading while the game runs; from far enough for the
-        /// weapon's minimum range. Until one of the weapon's shots wounds the colonist, twelve bursts at most. Each wound
-        /// of every burst, and the latest injury merged into it, records Wes and the weapon, and none is made worse by the
-        /// shot that made it. Only a
-        /// flamethrower's wounds can lack the weapon: burns from a fire it started, which record that fire, or Wes where
-        /// the fire knows who lit it. With no flame, a wound is made worse only by a later shot, once each, as its count
-        /// of merges, watched tick by tick and burst by burst, shows.
+        /// weapon's minimum range. Until one of the weapon's shots wounds the colonist, twelve bursts at most, each from the
+        /// same two cells. Each wound of every burst, and the latest injury merged into it, records Wes and the weapon, and
+        /// none is made worse by the shot that made it. Only a flamethrower's wounds can lack the weapon: burns from a fire
+        /// it started, which record that fire, or Wes where the fire knows who lit it. With no flame, a wound is made worse
+        /// only by a later shot, once each, as its count of merges, watched tick by tick and burst by burst, shows.
         /// </summary>
         private void ModWeaponChecks(Map map)
         {
@@ -2478,8 +2489,6 @@ namespace OWTest
                 }
                 lanes.Add(from);
                 Pawn target = MakeColonist(name, map);
-                Stand(wes, from);
-                Stand(target, to);
                 // With no flame, each wound's count of merges is watched tick by tick: none goes up in the tick the wound
                 // was made, nor by more than one in a tick, as a projectile lands in a tick of its own; and in a burst, by
                 // no more than its shots that came after the wound.
@@ -2512,11 +2521,14 @@ namespace OWTest
                 // A shot can miss, a flame stop short, and a mortar's shell land up to four cells from where it was
                 // aimed, its blast reaching the target only a little over half the time: up to twelve bursts, each logged,
                 // until one of the weapon's shots wounds. A flame can miss and the fire it started burn the target all
-                // the same: the wounds of every burst are checked.
+                // the same: the wounds of every burst are checked. Someone on fire runs off, and only the lane is sure to be
+                // clear, so both are put back in their cells before each burst.
                 List<Hediff> wounds = new List<Hediff>();
                 List<int> bursts = new List<int>();
                 for (int burst = 0; burst < 12 && !wounds.Any(h => ByWeapon(h) != null); burst++)
                 {
+                    Stand(wes, from);
+                    Stand(target, to);
                     Dictionary<Hediff, int> atStart = Eligible().ToDictionary(h => h, MergesOf);
                     wounds.AddRange(Shoot(wes, weapon, target, Watch, out int burstShots).Except(wounds));
                     bursts.Add(burstShots);
@@ -2641,7 +2653,7 @@ namespace OWTest
                     eachTick(Find.TickManager.TicksGame);
                     if (verb.state != VerbState.Bursting && !(shooter.stances.curStance is Stance_Warmup)
                         && map.listerThings.ThingsInGroup(ThingRequestGroup.Projectile).Count == 0
-                        && map.listerThings.ThingsOfDef(ThingDefOf.Explosion).Count == 0)
+                        && !map.listerThings.AllThings.OfType<Explosion>().Any())
                     {
                         break;
                     }
@@ -2681,15 +2693,15 @@ namespace OWTest
                 return;
             }
             string tip = Tip(burn, cal);
-            Check(tip.Contains("Cause: Vex (") && !tip.Contains("with incendiary launcher"), "its cause line doesn't name the launcher again", tip);
+            Check(tip.Contains("Cause: Vex (") && !tip.Contains("with " + launcher.label), "its cause line doesn't name the launcher again", tip);
             // Another mod changes the burn's source after it was shown: the line follows at once, within the tick, both ways.
             burn.sourceDef = null;
             tip = Tip(burn, cal);
-            Check(tip.Contains("Cause: Vex (") && tip.Contains("with incendiary launcher"),
+            Check(tip.Contains("Cause: Vex (") && tip.Contains("with " + launcher.label),
                 "with the burn's source cleared, as another mod could, the line names the launcher, within the tick", tip);
             burn.sourceDef = launcher;
             tip = Tip(burn, cal);
-            Check(tip.Contains("Cause: Vex (") && !tip.Contains("with incendiary launcher"), "and with it put back, no longer", tip);
+            Check(tip.Contains("Cause: Vex (") && !tip.Contains("with " + launcher.label), "and with it put back, no longer", tip);
 
             // Zed holds a legendary assault rifle, and his burn's damage doesn't say its quality, as a bullet's extra damage doesn't.
             ThingWithComps held = (ThingWithComps)ThingMaker.MakeThing(rifle);
@@ -2719,14 +2731,14 @@ namespace OWTest
             WoundCause cause = Cause(burn);
             tip = Tip(burn, cal);
             Check(cause?.Last != null && cause.Last.WeaponDef == rifle.defName && cause.Last.quality == (int)QualityCategory.Legendary
-                && tip.Contains("Made worse since: Zed (") && tip.Contains("), with assault rifle (" + legendary + ")"),
+                && tip.Contains("Made worse since: Zed (") && tip.Contains("), with " + rifle.label + " (" + legendary + ")"),
                 "Zed's burn merges in, and the tooltip names his assault rifle, with the quality of the one in his hands", tip);
 
             // A burn from a revolver with no attacker: the weapon is all there is, and its quality isn't known.
             cal.TakeDamage(Plain(DamageDefOf.Burn, 2f, null, leg, revolver));
             tip = Tip(burn, cal);
             Check(cause?.Last != null && cause.Last.WeaponDef == revolver.defName && cause.Last.quality < 0
-                && tip.Contains("Made worse 2 times since, the last: revolver") && tip.IndexOf("revolver (", StringComparison.OrdinalIgnoreCase) < 0,
+                && tip.Contains("Made worse 2 times since, the last: " + revolver.label) && tip.IndexOf(revolver.label + " (", StringComparison.OrdinalIgnoreCase) < 0,
                 "a revolver's burn with no attacker reads as the revolver, with no quality", tip);
 
             // Zed again, with the launcher the label names: no need to name it.
@@ -2790,17 +2802,9 @@ namespace OWTest
 
         private static bool SkipOriginal() => false;
 
-        /// <summary>
-        /// Several injuries from one event that merge into one wound: they are that wound's event, not later ones that made
-        /// it worse. Zed's grenade on Eli's torso, its blast split in three, as the game splits an explosion's damage
-        /// between parts, all on the torso. Then a piece of Ash's in the same tick, which counts, and another of the same
-        /// moment, which doesn't; then Ash's again an hour after. Two fires that burn Eli's arm in the same tick, each "a
-        /// fire": two sources, so two events. And a failed operation's two crush wounds on one kidney.
-        /// </summary>
-        private void SameEventChecks(Map map, Pawn zed, Pawn doctor)
+        /// <summary>One blast in three pieces, then others by someone else, all on Eli's torso.</summary>
+        private void BlastPiecesCheck(Pawn eli, Pawn zed, Pawn ash)
         {
-            Pawn eli = MakeColonist("Eli", map);
-            Pawn ash = MakeAttacker("Ash", zed.Faction);
             BodyPartRecord torso = eli.RaceProps.body.corePart;
             HediffDef shredded = DamageDefOf.Bomb.hediff;
             ThingDef grenade = ThingDef.Named("Weapon_GrenadeFrag");
@@ -2841,6 +2845,25 @@ namespace OWTest
             tip = Tip(wound, eli);
             Check(Cause(wound) is WoundCause hc && hc.Merges == 2 && hc.Last?.Attacker == "Ash" && hc.Last != last
                 && tip.Contains("Made worse 2 times since, the last: Ash ("), "Ash's grenade an hour after makes it worse again", Describe(wound) + "\n" + tip);
+        }
+
+        /// <summary>
+        /// Several injuries from one event that merge into one wound: they are that wound's event, not later ones that made
+        /// it worse. Zed's grenade on Eli's torso, its blast split in three, as the game splits an explosion's damage
+        /// between parts, all on the torso. Then a piece of Ash's in the same tick, which counts, and another of the same
+        /// moment, which doesn't; then Ash's again an hour after. Two fires that burn Eli's arm in the same tick, each "a
+        /// fire": two sources, so two events. And a failed operation's two crush wounds on one kidney.
+        /// </summary>
+        private void SameEventChecks(Map map, Pawn zed, Pawn doctor)
+        {
+            Pawn eli = MakeColonist("Eli", map);
+            Pawn ash = MakeAttacker("Ash", zed.Faction);
+            string tip;
+            // Combat Extended's blast wounds never merge.
+            if (Check(DamageDefOf.Bomb.hediff.injuryProps.canMerge != WithCombatExtended, "a blast's wounds merge, but not with Combat Extended") && !WithCombatExtended)
+            {
+                BlastPiecesCheck(eli, zed, ash);
+            }
 
             // Two fires burn Eli's arm in the same tick: the cause line reads "a fire" for each, as for two mini-turrets,
             // but they are two sources, so two events. The second's again, of the same moment, isn't another.
@@ -3341,7 +3364,7 @@ namespace OWTest
             "FoundWounded", "Quest", "Disease", "PsychicRitual", "BioferriteExtraction", "Electroharvester", "OrganDecay", "CasketDestroyed",
             "Fishing", "CorpseEaten", "Luciferium", "SkullExtraction", "Ripscanner", "PowerCellDepleted", "DeathAcidifier", "HarbingerTree",
             "VoidAwakening", "RoofCollapse", "Lightning", "ShortCircuit", "BatteryExplosion", "SkyfallerImpact",
-            "Regrowth", "DeathExplosion", "UnnaturalDarkness", "Tutorial",
+            "Regrowth", "DeathExplosion", "UnnaturalDarkness", "Tutorial", "EarlierShelling", "Prometheum",
         };
 
         /// <summary>
@@ -3371,6 +3394,8 @@ namespace OWTest
             foreach (string node in new[]
             {
                 "<oldWoundsBlast>Lightning</oldWoundsBlast>",
+                "<oldWoundsCombinedBy>0</oldWoundsCombinedBy>",
+                "<oldWoundsCombinedBy>712</oldWoundsCombinedBy>",
                 "<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast><oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>",
                 "<oldWoundsExplodedLabel>IED trap</oldWoundsExplodedLabel><oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>",
                 "<oldWoundsWeapon>Gun_HellcatRifle</oldWoundsWeapon><oldWoundsWeaponLabel>hellcat rifle</oldWoundsWeaponLabel>"
@@ -3660,6 +3685,11 @@ namespace OWTest
                 Log.Message(P + "SKIP the downed checks: they need Biotech");
                 return;
             }
+            if (WithCombatExtended)
+            {
+                Log.Message(P + "NOTE Combat Extended leaves the game no chance of a death on being downed, so nobody loses a brain to it");
+                return;
+            }
             Pawn rook = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(enemy), enemy, forceGenerateNewPawn: true,
                 canGeneratePawnRelations: false, forceNoGear: true));
             rook.Name = new NameTriple("Rook", "Rook", LastName);
@@ -3689,7 +3719,7 @@ namespace OWTest
             string tip = lost != null ? Tip(lost, rook) : "";
             string good = Strip(QualityCategory.Good.GetLabel());
             Check(tip.Contains("Cause: " + brain.Label + " destroyed when Rook was downed") && tip.Contains("Downed by: Zed (")
-                && tip.Contains("), with assault rifle (" + good + ")") && HasTimeSince(tip), "its tooltip says so, then \"Downed by: Zed\", with the rifle, dated", tip);
+                && tip.Contains("), with " + rifle.label + " (" + good + ")") && HasTimeSince(tip), "its tooltip says so, then \"Downed by: Zed\", with the rifle, dated", tip);
             Sample("a brain destroyed as its deathless owner was downed", tip);
             Hediff_MissingPart legLost = MissingPart(rook, legs[0]);
             Check(Cause(legLost) is WoundCause lc && lc.Evidence == Evidence.Observed && lc.Attacker == "Zed",
@@ -5347,13 +5377,19 @@ namespace OWTest
 
             ModMetaData editor = ModLister.GetActiveModWithIdentifier("void.charactereditor", ignorePostfix: true);
             ModMetaData framework = ModLister.GetActiveModWithIdentifier("OskarPotocki.VanillaFactionsExpanded.Core", ignorePostfix: true);
+            ModMetaData combat = ModLister.GetActiveModWithIdentifier(CombatExtendedId, ignorePostfix: true);
             List<string> patched = Patched.Select(p => p.type.Name + "." + p.method)
                 .Concat(editor != null ? new[] { "HealthTool.SetHediffsFromSeparatedString" } : new string[0])
+                .Concat(combat != null ? CombatExtendedPatched : new string[0])
                 .OrderBy(name => name, StringComparer.Ordinal).ToList();
             List<string> uses = new List<string>();
             if (editor != null)
             {
                 uses.Add(editor.Name + ": a wound a preset gives a pawn again reads as one the pawn arrived with");
+            }
+            if (combat != null)
+            {
+                uses.AddRange(CombatExtendedUses.Select(use => combat.Name + ": " + use));
             }
             if (framework != null)
             {
@@ -5448,6 +5484,9 @@ namespace OWTest
                 try
                 {
                     asOldWounds.Patch(owned, postfix: new HarmonyMethod(AccessTools.Method(typeof(OWTestComponent), nameof(OwnedPostfix))));
+                    Check(!OldWounds.Optional.UsedIfPatched("githubcreaker.OldWounds", owned, what, owned, bare)
+                        && !OldWounds.Optional.UsedIfPatched("githubcreaker.OldWounds", owned, what, others)
+                        && !OldWounds.Optional.Uses.Contains(line), "an incomplete chain of patches doesn't claim support");
                     forOwned = OldWounds.Optional.UsedIfPatched("githubcreaker.OldWounds", owned, what);
                 }
                 finally
@@ -6672,8 +6711,8 @@ namespace OWTest
             Check(SettingsWindow.LastPreview.Select(Strip).SequenceEqual(expected), "the preview shows the example wounds as the mod ships",
                 string.Join(" / ", SettingsWindow.LastPreview));
             string cause = SettingsWindow.LastPreviewCause;
-            Check(Strip(cause) == "Cause: Vex (mercenary gunner, Red Fang Band), with assault rifle (good)" && cause.Contains(Named("Vex") + " (")
-                && cause.Contains("assault rifle (" + QualityCategory.Good.GetLabel() + ")")
+            Check(Strip(cause) == "Cause: Vex (mercenary gunner, Red Fang Band), with " + ThingDef.Named("Gun_AssaultRifle").label + " (good)" && cause.Contains(Named("Vex") + " (")
+                && cause.Contains(ThingDef.Named("Gun_AssaultRifle").label + " (" + QualityCategory.Good.GetLabel() + ")")
                 && SettingsWindow.LastPreview[0].Contains(Timed("1 year, 2 quadrums")) && SettingsWindow.LastPreview[1].Contains(Timed("just now")),
                 "the preview's older wound has its cause, with the name and the times in the game's colors, and the quality as the game labels it", cause + " / " + string.Join(" / ", SettingsWindow.LastPreview));
         }
@@ -7948,7 +7987,7 @@ namespace OWTest
                 string prefix = c.Attacker + " (" + GermanKind(c.attackerIs) + ", " + c.attackerFaction + "), mit Sturmgewehr";
                 return text.StartsWith(Find.ActiveLanguageWorker.PostProcessed(prefix), StringComparison.Ordinal);
             }
-            Check(shots.Count > 0 && shots.All(c => c.weaponLabel == "assault rifle")
+            Check(shots.Count > 0 && (WithCombatExtended || shots.All(c => c.weaponLabel == "assault rifle"))
                 && shots.Zip(read, GermanShot).All(same => same),
                 "the " + shots.Count + " gunshots saved in English name the attacker's kind and the assault rifle in the game's German", string.Join(" / ", read));
 
@@ -8672,7 +8711,7 @@ namespace OWTest
             HiddenBefore = OldWounds.Capture.CanBeHidden(Before);
             EnglishPreview = Preview();
             EnglishAtMenu = GenScene.InEntryScene && Current.Game == null && LanguageDatabase.activeLanguage.folderName == "English"
-                && LoadedModManager.GetMod<OldWoundsMod>().SettingsCategory() == "Old Wounds" && EnglishPreview.Contains("assault rifle");
+                && LoadedModManager.GetMod<OldWoundsMod>().SettingsCategory() == "Old Wounds" && EnglishPreview.Contains(ThingDef.Named("Gun_AssaultRifle").label);
             Log.Message(OWTestComponent.P + "switching from " + LanguageDatabase.activeLanguage.folderName + " to German at the menu, preview: " + EnglishPreview);
             LanguageDatabase.SelectLanguage(LanguageDatabase.AllLoadedLanguages.Single(l => l.folderName == "German (Deutsch)"));
             bool others = ModsConfig.ActiveModsInLoadOrder.Any(m => !m.Official && !Ours.Any(id => m.SamePackageId(id, ignorePostfix: true)));

@@ -95,10 +95,12 @@ namespace OWTest
                 "Old Wounds isn't loaded");
             string loaded = File.ReadAllText(GenFilePaths.FilePathForSavedGame(SaveName));
             Check(loaded.Contains("<oldWounds>"), "the colony loaded was saved with Old Wounds' causes");
+            // The harness saves none of Combat Extended's explosions, which load with errors of its own.
+            bool combat = ModLister.GetActiveModWithIdentifier("CETeam.CombatExtended", ignorePostfix: true) != null;
             Check(loaded.Contains("<oldWoundsBlast>Lightning</oldWoundsBlast>")
-                && loaded.Contains("<oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>")
-                && loaded.Contains("<oldWoundsExplodedThing>Shell_HighExplosive</oldWoundsExplodedThing>"),
-                "the original save identified the pending lightning, IED and shell explosions");
+                && loaded.Contains("<oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>") != combat
+                && loaded.Contains("<oldWoundsExplodedThing>Shell_HighExplosive</oldWoundsExplodedThing>") != combat,
+                "the original save identified the pending lightning" + (combat ? "" : ", IED and shell") + " explosions");
             // The same extra mods run in main and remove. Only an exploding ship chunk leaves a blast on its way to Drift.
             bool explodes = DefDatabase<ThingDef>.GetNamedSilentFail("ShipChunkIncoming")?.skyfaller?.CausesExplosion == true;
             bool savedChunk = loaded.Contains("<oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>");

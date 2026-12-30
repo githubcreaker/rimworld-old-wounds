@@ -123,6 +123,7 @@ Odyssey = ["Odyssey"]
 "the Vanilla Psycasts Expanded checks" = { mods = ["VanillaExpanded.VPsycastsE"] }
 "the Expanded Prosthetics and Organ Engineering checks" = { mods = ["vat.epoeforked"] }
 "the Alpha Animals checks" = { mods = ["sarg.alphaanimals"] }
+"the Combat Extended checks" = { mods = ["CETeam.CombatExtended"] }
 "the Who shot my leg off? checks" = { mods = ["Tixiv.WhoShotMyLegOff"] }
 
 # The runs a release needs, with the mods from the Steam Workshop that
@@ -226,4 +227,11 @@ mods = [
     { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
     { workshop_id = "1814383360", package_id = "VanillaExpanded.VWE", name = "Vanilla Weapons Expanded" },
     { workshop_id = "2329126791", package_id = "VanillaExpanded.VWEHW", name = "Vanilla Weapons Expanded - Heavy Weapons" },
+]
+
+[[tests.groups]]
+name = "combat-extended"
+configs = ["core", "all"]
+mods = [
+    { workshop_id = "2890901044", package_id = "CETeam.CombatExtended", name = "Combat Extended" },
 ]

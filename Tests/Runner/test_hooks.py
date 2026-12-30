@@ -79,6 +79,61 @@ class Hooks(unittest.TestCase):
             ),
         )
 
+    def test_combat_extended_language_errors(self):
+        class Records(list):
+            early = 1
+
+        own = "GenericAmmo-Gun_Revolver already has short hash."
+        startup = (0, ["An error before the game starts"])
+
+        def count(
+            name,
+            *messages,
+            mods=("CETeam.CombatExtended",),
+            level="ERROR",
+            caller="Verse.ShortHashGiver.GiveShortHash",
+        ):
+            launch = SimpleNamespace(name=name, mods=list(mods))
+            records = Records([startup])
+            log = ""
+            for message in messages:
+                lines = [message, f"    at {caller}()"]
+                records.append((len(log), lines))
+                log += (
+                    f"2026-12-29 18:48:47.015 {level} [Verse] "
+                    + "\n".join(lines)
+                    + "\n"
+                )
+            return hooks["errors"](launch, log, records)
+
+        self.assertEqual(count("language", own, own), [])
+        for family in ("Drugs", "Meal", "Medicine", "RawFood"):
+            self.assertEqual(
+                count("language", f"Generic{family} already has short hash."), []
+            )
+        for message in (
+            "GenericUnrelatedThing already has short hash.",
+            "GenericAmmo- already has short hash.",
+            "Exception: " + own,
+        ):
+            self.assertEqual(
+                count("language", message), ["1 error record(s) in the log"]
+            )
+        self.assertTrue(count("language", own, caller="OtherMod.GiveShortHash"))
+        self.assertTrue(count("language", own, level="FATAL"))
+        self.assertEqual(
+            count(
+                "language",
+                own,
+                "Cut already has short hash.",
+                "Exception: " + own + " x",
+            ),
+            ["2 error record(s) in the log"],
+        )
+        # None leaves the count to the runner.
+        self.assertIsNone(count("german", own))
+        self.assertIsNone(count("language", own, mods=["other.mod"]))
+
     def test_benchmark_timeout_default_and_explicit_override(self):
         run = self.runplan
         run.args = arguments("--perf", "1")

@@ -147,6 +147,12 @@ namespace OWTest
                 // go off now and slow the wave so the adjacent pawn is still untouched.
                 void Pending(Explosion blast, string name)
                 {
+                    if (SavedWithErrors(blast))
+                    {
+                        Check(WithCombatExtended, name + "'s blast is one the game saves and loads without an error");
+                        DropBlast(blast);
+                        return;
+                    }
                     blast.damAmount = 6;
                     blast.propagationSpeed = 0.01f;
                     Pawn victim = MakeColonist(name, map, position: blast.Position + IntVec3.East);
@@ -167,7 +173,7 @@ namespace OWTest
                 Check(enemyTrap.instigator?.def == ThingDef.Named("TrapIED_HighExplosive") && enemyTrap.instigator.Destroyed,
                     "the game blames the destroyed enemy trap for the blast Dray set off");
                 Pending(enemyTrap, "Tripwire");
-                Thing shell = GenSpawn.Spawn(ThingDefOf.Shell_HighExplosive, ClearArea(), map);
+                Thing shell = GenSpawn.Spawn(SelfExploding, ClearArea(), map);
                 var fuse = shell.TryGetComp<CompExplosive>();
                 Explosion shellBlast = Detonate(map, fuse, () => fuse.StartWick()).Single();
                 Check(shellBlast.instigator == shell && shell.Destroyed, "the game blames the destroyed shell that went off by itself");
@@ -180,7 +186,7 @@ namespace OWTest
                 PutOutFires(map);
                 Pending(fuel, "Kindling");
                 PutOutFires(map);
-                if (ModsConfig.AnomalyActive)
+                if (ModsConfig.AnomalyActive && !WithCombatExtended)
                 {
                     Pending(Spray(map, ClearArea(), user, Arm(user, ThingDef.Named("Gun_HellcatRifle"))), "Kiln");
                 }
@@ -201,15 +207,18 @@ namespace OWTest
                 CheckImpact(hit, DelayedObject, "falling ship chunk", true);
             }
             NamedBlastRecords(map, true);
-            string trap = ThingDef.Named("TrapIED_HighExplosive").label;
-            if (Land("Scree") is Pawn caught)
+            if (!WithCombatExtended)
             {
-                NamedBlastRecord(caught, "Scree", "Zed", trap, null, -1, trap, true);
+                string trap = ThingDef.Named("TrapIED_HighExplosive").label;
+                if (Land("Scree") is Pawn caught)
+                {
+                    NamedBlastRecord(caught, "Scree", "Zed", trap, null, -1, trap, true);
+                }
+                LostAttacker("Tripwire", trap);
+                LostAttacker("Primer", SelfExploding.label);
+                LostAttacker("Kindling", "chemfuel");
             }
-            LostAttacker("Tripwire", trap);
-            LostAttacker("Primer", ThingDefOf.Shell_HighExplosive.label);
-            LostAttacker("Kindling", "chemfuel");
-            if (ModsConfig.AnomalyActive && Land("Kiln") is Pawn burned)
+            if (ModsConfig.AnomalyActive && !WithCombatExtended && Land("Kiln") is Pawn burned)
             {
                 NamedBlastRecord(burned, "Kiln", "Dray", null, "Gun_HellcatRifle", (int)QualityCategory.Good, "hellcat rifle (good)", true);
             }
@@ -243,11 +252,19 @@ namespace OWTest
 
         private static List<Explosion> CreatedBlasts(Map map, Action create)
         {
-            IEnumerable<Explosion> Blasts() => map.listerThings.ThingsOfDef(ThingDefOf.Explosion).OfType<Explosion>();
+            IEnumerable<Explosion> Blasts() => map.listerThings.AllThings.OfType<Explosion>();
             var old = Blasts().ToList();
             create();
             return Blasts().Except(old).ToList();
         }
+
+        // Combat Extended's shells are ammunition, which explodes in its own way.
+        private static ThingDef SelfExploding =>
+            ThingDefOf.Shell_HighExplosive.HasComp(typeof(CompExplosive)) ? ThingDefOf.Shell_HighExplosive : ThingDefOf.Chemfuel;
+
+        // Combat Extended's own explosions, saved before they end, make it log errors as the game loads, with Old Wounds or
+        // without, which a run counts. Tested once with them saved: each kept what exploded.
+        private static bool SavedWithErrors(Explosion blast) => blast.GetType().FullName == "CombatExtended.ExplosionCE";
 
         private static List<Explosion> LightningAt(Map map, IntVec3 cell) =>
             CreatedBlasts(map, () => new WeatherEvent_LightningStrike(map, cell).FireEvent());
@@ -491,6 +508,10 @@ namespace OWTest
             foreach (var (dies, hit, damage) in new[] { ("Fuse", "Keg", DamageDefOf.Bomb), ("Wick", "Torch", DamageDefOf.Flame),
                 ("Kindle", "Husk", DamageDefOf.Bomb), ("Clinker", "Marl", DamageDefOf.Bomb) })
             {
+                if (hit == "Husk" && WithCombatExtended)
+                {
+                    continue;
+                }
                 AccessTools.Field(typeof(ScenPart_OnPawnDeathExplode), "damage").SetValue(part, damage);
                 Pawn dying = MakeColonist(dies, map, position: clearArea());
                 IntVec3 cell = dying.Position;
@@ -565,7 +586,11 @@ namespace OWTest
             CheckBlast(FindVictim("Flare"), WoundContext.ShortCircuit, "electrical short circuit", null, "Flame", reload);
             CheckBlast(FindVictim("Flare"), WoundContext.ShortCircuit, "electrical short circuit", null, "Bomb", reload);
             CheckBlast(FindVictim("Keg"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Bomb", reload);
-            CheckBlast(FindVictim("Husk"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Blunt", reload);
+            // Combat Extended's armor lets a hit that names no one through.
+            if (!WithCombatExtended)
+            {
+                CheckBlast(FindVictim("Husk"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Blunt", reload);
+            }
             CheckBlast(FindVictim("Torch"), WoundContext.DeathExplosion, "explosion on death (scenario)", null, "Flame", reload);
             foreach (var (def, label) in ExplodingObjects())
             {

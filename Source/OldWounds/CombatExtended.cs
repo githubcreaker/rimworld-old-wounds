@@ -1,0 +1,576 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using HarmonyLib;
+using RimWorld;
+using UnityEngine;
+using Verse;
+
+namespace OldWounds
+{
+    /// <summary>
+    /// Combat Extended fires its own bullets and makes its own explosions and fragments. Their damage names the bullet
+    /// where the game's names the gun, a shell that went off where the game's names who fired it, and for fragments
+    /// nothing of the trap or the grenade they flew from. What its projectiles know of that is read here, as they hit.
+    /// Everything of it is found by name, only where it is loaded (<see cref="Optional"/>).
+    /// </summary>
+    internal static class CombatExtended
+    {
+        internal const string PackageId = "CETeam.CombatExtended";
+
+        internal const string Explosion = "CombatExtended.ExplosionCE";
+        internal const string Fragments = "CombatExtended.CompFragments";
+        internal const string Bullet = "CombatExtended.BulletCE";
+        internal const string Projectile = "CombatExtended.ProjectileCE";
+        internal const string Interceptor = "CombatExtended.ProjectileCE_CIWS";
+        internal const string WorldDamage = "CombatExtended.WorldObjectDamageWorker";
+
+        // What a projectile holds of the shot: who fired it, the weapon, and the weapon's def, which outlives a weapon used
+        // up or lost. All null unless Combat Extended is loaded and has all three.
+        private static Type projectileType;
+        private static AccessTools.FieldRef<object, Thing> launcher;
+        private static AccessTools.FieldRef<object, Thing> equipment;
+        private static AccessTools.FieldRef<object, ThingDef> equipmentDef;
+        private static bool searched;
+
+        /// <summary>
+        /// Whether Combat Extended is loaded, with the fields Old Wounds reads from its projectiles. Looked for once, with a
+        /// warning where it is loaded without them.
+        /// </summary>
+        internal static bool Readable
+        {
+            get
+            {
+                if (!searched)
+                {
+                    searched = true;
+                    FindFields();
+                }
+                return projectileType != null;
+            }
+        }
+
+        private static void FindFields()
+        {
+            if (Optional.Active(PackageId) == null)
+            {
+                return;
+            }
+            Type type = AccessTools.TypeByName(Projectile);
+            FieldInfo by = Field("launcher", typeof(Thing));
+            FieldInfo with = Field("equipment", typeof(Thing));
+            FieldInfo withDef = Field("equipmentDef", typeof(ThingDef));
+            if (by == null || with == null || withDef == null)
+            {
+                Optional.Missing(PackageId, "fields launcher, equipment and equipmentDef in " + Projectile,
+                    "a wound will name its bullet or shell instead of the weapon, and its fragments won't say where they came from.");
+                return;
+            }
+            launcher = AccessTools.FieldRefAccess<object, Thing>(by);
+            equipment = AccessTools.FieldRefAccess<object, Thing>(with);
+            equipmentDef = AccessTools.FieldRefAccess<object, ThingDef>(withDef);
+            projectileType = type;
+
+            FieldInfo Field(string name, Type of) =>
+                type?.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic) is FieldInfo field && field.FieldType == of ? field : null;
+        }
+
+        private static bool IsProjectile(Thing thing) => projectileType != null && projectileType.IsInstanceOfType(thing);
+
+        private static int QualityOf(Thing projectile) =>
+            equipment(projectile) is Thing weapon && weapon.TryGetQuality(out QualityCategory quality) ? (int)quality : -1;
+
+        /// <summary>The weapon that fired this projectile, for damage that leaves it out; null where it has none, as a fragment.</summary>
+        private static BlastSource FiredFrom(Thing projectile) =>
+            equipmentDef(projectile) is ThingDef weapon && weapon != projectile.def ? BlastSource.Of(weapon, QualityOf(projectile)) : null;
+
+        // Combat Extended's ordinary explosive rounds pass their gun definition to the explosion, but leave its quality behind.
+        // The blast of a round that hits a wall can start in the next cell, inside the wall, so the cells aren't compared.
+        [ThreadStatic] internal static Thing impacting;
+
+        internal static BlastSource ProjectileWeapon(Explosion blast) =>
+            impacting != null && blast.projectile == impacting.def && blast.weapon != null && blast.weapon == equipmentDef(impacting)
+                && blast.instigator == launcher(impacting) && blast.Map == impacting.Map ? FiredFrom(impacting) : null;
+
+        /// <summary>Where a fragment came from: a trap or a building that went off, or the weapon that fired the shell.</summary>
+        internal sealed class Origin
+        {
+            internal readonly BlastSource source;
+            internal readonly int id;
+
+            private Origin(BlastSource source, int id)
+            {
+                this.source = source;
+                this.id = id;
+            }
+
+            /// <summary>
+            /// For the fragments of this thing, whose damage blames <paramref name="blamed"/>. Null where that says it all,
+            /// as for a shell that goes off by itself, or for one the player can't see.
+            /// </summary>
+            internal static Origin Of(Thing exploding, Thing blamed)
+            {
+                BlastSource source = IsProjectile(exploding) ? FiredFrom(exploding)
+                    : exploding == blamed ? null : BlastSource.Of(BlastSource.LabelOf(exploding));
+                return source == null ? null : new Origin(source, exploding.thingIDNumber);
+            }
+        }
+
+        // Fragments fly for a few ticks after the thing they came from is gone. Not saved: one loaded in flight only says who
+        // is to blame.
+        private static readonly ConditionalWeakTable<Thing, Origin> origins = new();
+
+        // The thing throwing fragments now, for the routine it starts, and the one the fragments launched now came from.
+        [ThreadStatic] internal static Origin thrower;
+        [ThreadStatic] private static Throwing launching;
+
+        /// <summary>
+        /// Combat Extended launches fragments a few at a time, over several frames, from a routine it leaves to run. This
+        /// runs it, with each step's fragments known as those of one origin.
+        /// </summary>
+        internal sealed class Throwing : IEnumerator
+        {
+            private readonly IEnumerator routine;
+            internal readonly Origin origin;
+            internal readonly Thing by;
+            internal readonly ThingDef fragment;
+
+            internal Throwing(IEnumerator routine, Origin origin, Thing by, ThingDef fragment)
+            {
+                this.routine = routine;
+                this.origin = origin;
+                this.by = by;
+                this.fragment = fragment;
+            }
+
+            public object Current => routine.Current;
+
+            public bool MoveNext()
+            {
+                Throwing outer = launching;
+                launching = this;
+                try { return routine.MoveNext(); }
+                finally { launching = outer; }
+            }
+
+            public void Reset() => routine.Reset();
+        }
+
+        internal static void OnLaunch(Thing projectile)
+        {
+            // A fragment supplies itself as its equipment. Another mod can fire an ordinary shot during this step.
+            if (launching?.origin != null && projectile.def == launching.fragment && launcher(projectile) == launching.by
+                && equipment(projectile) == projectile)
+            {
+                origins.AddOrUpdate(projectile, launching.origin);
+            }
+        }
+
+        // The bullet hitting now. One can set off another inside its own hit, as by detonating what it kills.
+        [ThreadStatic] private static Shot current;
+
+        /// <summary>A bullet or a fragment as it hits, with what its damage leaves out.</summary>
+        internal sealed class Shot
+        {
+            private readonly Shot outer;
+            private readonly ThingDef bullet;
+            private readonly Thing shooter;
+            internal readonly bool selfEquipped;
+            internal readonly ThingDef gun;
+            internal readonly int quality;
+            internal readonly Origin origin;
+
+            internal Shot(Thing projectile)
+            {
+                bullet = projectile.def;
+                shooter = launcher(projectile);
+                selfEquipped = equipment(projectile) == projectile;
+                gun = selfEquipped ? null : equipmentDef(projectile);
+                quality = QualityOf(projectile);
+                origins.TryGetValue(projectile, out origin);
+                outer = current;
+                current = this;
+            }
+
+            /// <summary>Whether this is the bullet's damage, by its name or, as a round's extra damage is, by the gun's.</summary>
+            internal bool Dealt(DamageInfo dinfo) =>
+                dinfo.Weapon != null && (dinfo.Weapon == bullet || dinfo.Weapon == gun) && dinfo.Instigator == shooter;
+
+            // Ammunition that goes off in a fire is both.
+            internal bool GunIsShooter => shooter != null && gun == shooter.def;
+            internal bool LooseFragment => shooter == null && gun == null && bullet.projectile?.damageDef?.defName == "Fragment";
+
+            internal void End()
+            {
+                if (current == this)
+                {
+                    current = outer;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Puts right what the damage says, where Combat Extended dealt it: the gun for the bullet; for a fragment, what it
+        /// came from; and for a shell, who fired it and with what. Damage of any other kind stays as it is.
+        /// </summary>
+        internal static void Complete(DamageInfo dinfo, ref Thing attacker, ref ThingDef weapon, ref int quality, ref BlastSource blast, ref int sourceId)
+        {
+            if (projectileType == null || blast?.Combined == true)
+            {
+                return;
+            }
+            if (current?.Dealt(dinfo) == true)
+            {
+                if (current.origin != null)
+                {
+                    blast = current.origin.source;
+                    sourceId = current.origin.id;
+                    weapon = null;
+                }
+                else if (current.selfEquipped || current.gun != null)
+                {
+                    weapon = current.GunIsShooter ? null : current.gun;
+                    quality = current.quality;
+                }
+            }
+            attacker = Shooter(attacker, weapon, ref blast);
+        }
+
+        // A shell's charge and fragments blame the shell. Resolve this before comparing two blasts too,
+        // since two different shells can have come from the same launcher.
+        internal static Thing Shooter(Thing attacker, ThingDef weapon, ref BlastSource blast)
+        {
+            for (int i = 0; i < 4 && IsProjectile(attacker) && launcher(attacker) is Thing by; i++)
+            {
+                if (blast == null && weapon == null)
+                {
+                    blast = FiredFrom(attacker);
+                }
+                attacker = by;
+            }
+            return attacker;
+        }
+
+        [ThreadStatic] internal static (Pawn patient, BodyPartRecord part) armor;
+        internal static Pawn ArmorPatient => armor.patient;
+
+        // CE puts the partial penetration bruise on the first outside part of the part being checked.
+        internal static bool IsArmorBlow(DamageInfo hit, DamageInfo dinfo) =>
+            armor.part != null && dinfo.HitPart == armor.part && dinfo.Def == DamageDefOf.Blunt && dinfo.Weapon == null && dinfo.Instigator != null
+            && dinfo.Instigator == hit.Instigator && dinfo.WeaponLinkedHediff == hit.WeaponLinkedHediff
+            && hit.Def?.armorCategory != null && hit.Def.armorCategory == DamageArmorCategoryDefOf.Sharp;
+
+        [ThreadStatic] internal static Map replay;
+        [ThreadStatic] internal static (Pawn patient, DamageDef damage) shellHit;
+        [ThreadStatic] internal static bool replayFragments;
+
+        // Only the two kinds of damage used to reconstruct earlier raids. Live rounds fired during generation
+        // have launchers, and a shot on a map already in play never enters the generation step. The bruise that armor lets
+        // through beside a fragment's wound names nothing, and can spread to other parts, so it goes by the pawn whose
+        // armor the fragment is hitting.
+        internal static bool EarlierShelling(Pawn pawn, DamageInfo? damage) =>
+            replay != null && pawn.MapHeld == replay && damage is DamageInfo hit && hit.Instigator == null
+            && hit.WeaponLinkedHediff == null && (shellHit.patient == pawn && hit.Def == shellHit.damage && hit.Weapon == null
+                || replayFragments && current?.LooseFragment == true
+                    && (current.Dealt(hit) || ArmorPatient == pawn && hit.Def == DamageDefOf.Blunt && hit.Weapon == null));
+
+        /// <summary>One of Combat Extended's methods, or null; <paramref name="without"/> is what the wounds then lack.</summary>
+        internal static MethodInfo Method(string type, string name, bool isStatic, Type returns, Type[] parameters, string without) =>
+            Readable ? Optional.Method(PackageId, type, name, isStatic, returns, parameters, without) : null;
+    }
+
+    internal static partial class Patches
+    {
+        /// <summary>A trap's or any other explosive's blast, which Combat Extended starts by a method of its own.</summary>
+        [HarmonyPatch]
+        private static class CombatExtended_StartExplosionCE
+        {
+            private static MethodInfo target;
+
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Explosion, "StartExplosionCE", false, typeof(void),
+                new[] { typeof(SoundDef), typeof(List<Thing>) }, "a blast's wounds won't name the trap or other thing that exploded.")) != null;
+
+            private static MethodBase TargetMethod() => target;
+
+            internal static void NoteUse() =>
+                Optional.UsedIfPatched(CombatExtended.PackageId, target, "a blast's wounds name the trap or other thing that exploded");
+
+            private static void Prefix(Explosion __instance)
+            {
+                try { BlastSource.OnStartScaled(__instance); }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's explosion source", e); }
+            }
+        }
+
+        /// <summary>Two blasts close together at the same moment, which Combat Extended makes one.</summary>
+        [HarmonyPatch]
+        private static class CombatExtended_MergeWith
+        {
+            private static MethodInfo target;
+
+            private static bool Prepare()
+            {
+                if (target == null && CombatExtended.Readable && AccessTools.TypeByName(CombatExtended.Explosion) is Type explosion)
+                {
+                    target = CombatExtended.Method(CombatExtended.Explosion, "MergeWith", false, typeof(bool),
+                        new[] { explosion, explosion.MakeByRefType(), explosion.MakeByRefType() },
+                        "two different things that explode together can be taken for one of them.");
+                }
+                return target != null;
+            }
+
+            private static MethodBase TargetMethod() => target;
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Explosion __instance, Explosion __0, out BlastSource __state)
+            {
+                __state = null;
+                try { if (__0 != null) __state = BlastSource.Common(__instance, __0); }
+                catch (Exception e) { WoundCauses.ReportOnce("comparing Combat Extended explosions", e); }
+            }
+
+            // The one left of the two, and the one gone.
+            private static void Postfix(bool __result, Explosion __1, Explosion __2, BlastSource __state)
+            {
+                try
+                {
+                    if (__result && __1 != null && __2 != null && __state != null)
+                    {
+                        BlastSource.OnMerge(__1, __2, __state);
+                    }
+                }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's merged explosions", e); }
+            }
+        }
+
+        /// <summary>A bullet's or a fragment's hit, whose damage names itself and not the gun.</summary>
+        [HarmonyPatch]
+        private static class CombatExtended_BulletImpact
+        {
+            internal static MethodInfo target;
+
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Bullet, "Impact", false, typeof(void),
+                new[] { typeof(Thing) }, "a gunshot wound will name its bullet instead of the gun.")) != null;
+
+            private static MethodBase TargetMethod() => target;
+
+            internal static void NoteUse() =>
+                Optional.UsedIfPatched(CombatExtended.PackageId, target, "a gunshot wound names the gun and not its bullet");
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Thing __instance, out CombatExtended.Shot __state)
+            {
+                __state = null;
+                try { __state = new CombatExtended.Shot(__instance); }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's bullet", e); }
+            }
+
+            private static void Finalizer(CombatExtended.Shot __state) => __state?.End();
+        }
+
+        // A CIWS round can hit a pawn in the incoming transport that it intercepts. It bypasses BulletCE.
+        [HarmonyPatch]
+        private static class CombatExtended_Intercept
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Interceptor, "Impact", false, typeof(void),
+                new[] { typeof(Thing) }, "an interception wound will name the round instead of the gun.")) != null;
+            private static MethodBase TargetMethod() => target;
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Thing __instance, out CombatExtended.Shot __state)
+            {
+                __state = null;
+                try { __state = new CombatExtended.Shot(__instance); }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's interception", e); }
+            }
+
+            private static void Finalizer(CombatExtended.Shot __state) => __state?.End();
+        }
+
+        [HarmonyPatch]
+        private static class CombatExtended_Impact
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Projectile, "Impact", false, typeof(void),
+                new[] { typeof(Thing) }, "an explosive round may lose the quality of its gun.")) != null;
+            private static MethodBase TargetMethod() => target;
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Thing __instance, out Thing __state)
+            {
+                __state = CombatExtended.impacting;
+                CombatExtended.impacting = __instance;
+            }
+
+            private static void Finalizer(Thing __state) => CombatExtended.impacting = __state;
+        }
+
+        [HarmonyPatch]
+        private static class CombatExtended_Armor
+        {
+            private static MethodInfo target;
+            private static readonly Type flag = typeof(bool).MakeByRefType();
+            private static bool Prepare() => (target ??= CombatExtended.Method("CombatExtended.ArmorUtilityCE", "GetAfterArmorDamage", true,
+                typeof(DamageInfo), new[] { typeof(DamageInfo), typeof(Pawn), typeof(BodyPartRecord), flag, flag, flag },
+                "a bruise under armor won't name the weapon that struck it.")) != null;
+            private static MethodBase TargetMethod() => target;
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Pawn __1, BodyPartRecord __2, out (Pawn, BodyPartRecord) __state)
+            {
+                __state = CombatExtended.armor;
+                BodyPartRecord outside = __2;
+                while (outside?.depth == BodyPartDepth.Inside && outside.parent != null)
+                {
+                    outside = outside.parent;
+                }
+                CombatExtended.armor = (__1, outside);
+            }
+
+            private static void Finalizer((Pawn, BodyPartRecord) __state) => CombatExtended.armor = __state;
+        }
+
+        [HarmonyPatch]
+        private static class CombatExtended_Site
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => (target ??= CombatExtended.Method("CombatExtended.GenStep_Attrition", "Generate", false, typeof(void),
+                new[] { typeof(Map), typeof(GenStepParams) }, "wounds from earlier shelling at a site won't name it as their cause.")) != null;
+            private static MethodBase TargetMethod() => target;
+            private static void Prefix(Map __0, out Map __state)
+            {
+                __state = CombatExtended.replay;
+                CombatExtended.replay = __0;
+            }
+            private static void Finalizer(Map __state) => CombatExtended.replay = __state;
+        }
+
+        [HarmonyPatch]
+        private static class CombatExtended_SiteBlast
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.WorldDamage, "DamagePawn", false, typeof(void),
+                new[] { typeof(Pawn), typeof(ThingDef) }, "blast wounds from earlier shelling at a site won't name it as their cause.")) != null;
+            private static MethodBase TargetMethod() => target;
+            private static void Prefix(Pawn __0, ThingDef __1, out (Pawn, DamageDef) __state)
+            {
+                __state = CombatExtended.shellHit;
+                CombatExtended.shellHit = (__0, __1?.projectile?.damageDef);
+            }
+            private static void Finalizer((Pawn, DamageDef) __state) => CombatExtended.shellHit = __state;
+        }
+
+        [HarmonyPatch]
+        private static class CombatExtended_SiteFragments
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.WorldDamage, "ProcessFragmentsComp", false, typeof(void),
+                new[] { typeof(ThingDef) }, "fragment wounds from earlier shelling at a site won't name it as their cause.")) != null;
+            private static MethodBase TargetMethod() => target;
+            private static void Prefix(out bool __state)
+            {
+                __state = CombatExtended.replayFragments;
+                CombatExtended.replayFragments = true;
+            }
+            private static void Finalizer(bool __state) => CombatExtended.replayFragments = __state;
+        }
+
+        [HarmonyPatch]
+        private static class CombatExtended_Prometheum
+        {
+            private static MethodInfo target;
+            private static bool Prepare() => (target ??= CombatExtended.Method("CombatExtended.HediffComp_Prometheum", "CompPostTickInterval", false,
+                typeof(void), new[] { typeof(float).MakeByRefType(), typeof(int) }, "internal burns won't name burning prometheum.")) != null;
+            private static MethodBase TargetMethod() => target;
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(HediffComp __instance, out int __state)
+            {
+                __state = 0;
+                try
+                {
+                    Pawn pawn = __instance.parent?.pawn;
+                    if (pawn?.Spawned == true && pawn.RaceProps.IsMechanoid)
+                    {
+                        __state = ActionContexts.Push(WoundContext.Prometheum, null, source: pawn);
+                    }
+                }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's prometheum", e); }
+            }
+            private static void Finalizer(int __state) => ActionContexts.PopTo(__state);
+        }
+
+        /// <summary>A trap, a shell or a grenade that throws fragments as it goes off.</summary>
+        [HarmonyPatch]
+        private static class CombatExtended_ThrowFragments
+        {
+            internal static MethodInfo target;
+
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Fragments, "Throw", false, typeof(void),
+                new[] { typeof(Vector3), typeof(Map), typeof(Thing), typeof(float) }, "a fragment's wound won't name what it came from.")) != null;
+
+            private static MethodBase TargetMethod() => target;
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(ThingComp __instance, Thing __2, out CombatExtended.Origin __state)
+            {
+                __state = CombatExtended.thrower;
+                CombatExtended.thrower = null;
+                try { CombatExtended.thrower = CombatExtended.Origin.Of(__instance.parent, __2); }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's fragments", e); }
+            }
+
+            private static void Finalizer(CombatExtended.Origin __state) => CombatExtended.thrower = __state;
+        }
+
+        /// <summary>The routine that launches one kind of the fragments, over several frames.</summary>
+        [HarmonyPatch]
+        private static class CombatExtended_FragRoutine
+        {
+            internal static MethodInfo target;
+
+            private static bool Prepare()
+            {
+                target ??= CombatExtended.Method(CombatExtended.Fragments, "FragRoutine", true, typeof(IEnumerator),
+                    new[] { typeof(Vector3), typeof(Map), typeof(float), typeof(Thing), typeof(ThingDefCountClass), typeof(float), typeof(float),
+                        typeof(FloatRange), typeof(FloatRange), typeof(float), typeof(bool) }, "a fragment's wound won't name what it came from.");
+                return target != null;
+            }
+
+            private static MethodBase TargetMethod() => target;
+
+            private static void Postfix(Thing __3, ThingDefCountClass __4, ref IEnumerator __result)
+            {
+                if (__result != null)
+                {
+                    __result = new CombatExtended.Throwing(__result, CombatExtended.thrower, __3, __4?.thingDef);
+                }
+            }
+        }
+
+        /// <summary>Each fragment as it is launched.</summary>
+        [HarmonyPatch]
+        private static class CombatExtended_Launch
+        {
+            private static MethodInfo target;
+
+            private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Projectile, "Launch", false, typeof(void),
+                new[] { typeof(Thing), typeof(Vector2), typeof(Thing) }, "a fragment's wound won't name what it came from.")) != null;
+
+            private static MethodBase TargetMethod() => target;
+
+            internal static void NoteUse() =>
+                Optional.UsedIfPatched(CombatExtended.PackageId, target, "a fragment's wound names what threw it",
+                    CombatExtended_ThrowFragments.target, CombatExtended_FragRoutine.target, CombatExtended_BulletImpact.target);
+
+            private static void Postfix(Thing __instance)
+            {
+                try { CombatExtended.OnLaunch(__instance); }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's fragment", e); }
+            }
+        }
+    }
+}

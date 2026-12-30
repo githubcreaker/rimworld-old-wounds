@@ -71,6 +71,10 @@
 
 	<!-- Refugees have no known injury time. A quest can also hurt an existing pawn at a known time. -->
 	<OldWounds.FoundWounded>found wounded</OldWounds.FoundWounded>
+	<!-- Cause of a wound left by artillery before the player arrived at a site. The time is unknown. -->
+	<OldWounds.EarlierShelling>earlier artillery shelling</OldWounds.EarlierShelling>
+	<!-- Cause of an internal burn on a mechanoid. Use Combat Extended's name for the fuel prometheum. -->
+	<OldWounds.Prometheum>burning prometheum</OldWounds.Prometheum>
 	<OldWounds.QuestWounded>found wounded during a quest</OldWounds.QuestWounded>
 	<OldWounds.Quest>injured during a quest</OldWounds.Quest>
 	<!-- {DISEASE} is a visible condition, such as carcinoma. Keep the uncertainty in the translation. -->

@@ -402,7 +402,11 @@ reaches them. `Explosion.ExposeData` saves `oldWoundsBlast` and, for
 recognized incoming objects, `oldWoundsIncoming` on the explosion. For a
 blast that names its attacker it saves what exploded, as
 `oldWoundsExploded…`, or the weapon and its quality, as `oldWoundsWeapon…`.
-No field refers to another game object. Removing the mod drops this
+For a combined blast, `oldWoundsCombinedBy` holds the shared attacker's
+thing ID, or zero when no attacker is shared. The field is absent for
+ordinary blasts. A pending blast keeps only a weak reference in memory.
+After a load, it can find that ID on its own map and checks visibility
+when the wound occurs. Removing the mod drops this
 information on the next save. When damage lands, the wound gets its own
 record dated at that hit. The explosion's thing ID distinguishes otherwise
 identical blasts in one tick and stays out of the wound's save.
@@ -438,6 +442,7 @@ over the surgical inspection that made it emerge.
 | Environmental blast | Match a strike, short circuit, battery detonation, incoming object's impact or the scenario part that makes characters explode on death at `Explosion.StartExplosion`. The [matching rules](INJURY-SOURCES.md#roof-collapses-and-environmental-explosions) restrict the map, position and damage. `DamageWorker.ExplosionDamageThing` identifies the victim. An attacker or weapon on the hit takes precedence. Armor that takes half of sharp damage makes it blunt before the wound is added (`ArmorUtility.ApplyArmor`), so the hit is matched as it is dealt and a blunt wound from sharp damage still counts, here, in unnatural darkness and for a fishing bite, unless the damage ignores armor. The record keeps the damage the wound has. Later fires receive no such attribution. | contextual |
 | Blast that names only its attacker | The game blames a colony's IED trap, or chemfuel and shells that anyone sets off, on whoever stepped on or shot it (`CompExplosive.Detonate`), and passes a burner's or a mini-flameblaster's fire on without the weapon (`CompAbilityEffect_FireSpew.Apply`, `Verb_SpewFire.TryCastShot`). What exploded, or the weapon and its quality, is held on the explosion, matched as an environmental blast is and by the attacker the game is about to blame, and goes on the wound beside that attacker. The game's own fields and sentence are never changed. If the game credits the explosive itself, its label is a backup for reload (see **Pending explosions** above). The weapon of a burner is the one that gives the pawn that very ability, so a gene's fire takes none. The frame that `Thing.TakeDamage` opens for the blast's hit carries the source, and another attacker's hit inside it doesn't take it. Two blasts one attacker sets off at one moment count as two events, by the explosion's ID. | observed |
 | Extra damage inside a hit | A frame on `Thing.TakeDamage` for a pawn, while the game applies damage that names who or what dealt it: an attacker, a weapon, or a hediff that is one. Damage that names none of them, dealt to the same pawn inside it, takes that hit's attacker, weapon, what it hit with and its quality, and keeps its own kind of damage: the extra damage Alpha Animals' rending claws, tusks and bites do to an insect or a mechanoid is the animal's. The game's own hits inside a hit, a blunt hit's stun and a nerve hit's, copy the hit's damage, which names its attacker already. The frame is no context of its own: it changes only what such damage names, for the frames around it as for the fallback. A frame inside the hit sees the damage as it was dealt, so an emergence the hit sets off is still the emergence's; a brain destroyed there as the pawn was downed is "Downed by:" the hit's attacker. It takes such damage for the hit's own doing: damage that another mod deals the same pawn for another reason while the hit is applied, naming no one, would take the hit's attacker too. None of the tested mods does | observed |
+| Combat Extended | Old Wounds records the gun and its quality for bullets and pod interceptions, identifies fragments by their launcher and origin, and matches a bruise under armor to the hit on that part. A separate shot or blow keeps its own cause. An explosive round keeps its gun's quality even if the shooter changes weapons. Combined blasts keep only the details all sources share. Shelling that predates the map has no known time. An internal burn from burning prometheum names the fuel. The game's damage, injury label and battle sentence stay as they are. Only loaded mods are checked, each method by its exact signature. A missing method gets a warning once. | observed |
 | Operation | `Bill_Medical.Notify_IterationCompleted`: patient, doer, recipe and part are captured before the bill is deleted. The outcome comes from the game's own, not from re-running anything: a prefix on `SurgeryOutcome.ApplyDamage` marks the operation failed as a failed outcome deals its damage, which comes before `Recipe_Surgery.CheckSurgeryFail` returns, and that return value marks what is added after it. The operation's is a wound added with no damage, damage that names no one, as the game's own, neither an attacker nor a weapon, and damage naming the doctor as its attacker, as a surgical mod's may, whatever its weapon. Damage naming another attacker, as a trap's or a pawn's that another mod deals then, or only a weapon, a thing's or a hediff's such as an implanted claw, is that attacker's or that weapon's. A surgical mod's tool that hit with no doctor named would read as the tool; no such mod is known. | contextual |
 | Generated pawn or map | `PawnGenerator.IsBeingGenerated(pawn)` or a game state other than `ProgramState.Playing`. This covers `AgeInjuryUtility`'s peg leg, ancient pod occupants and simulated killings during map initialization. A mod that runs the same helpers after play resumes can give those wounds an apparent current date and attacker. | pre-existing, date unknown |
 | Scars of a pawn the game brings back | `PawnGenerator.RedressPawn` reuses a pawn who left the map and adds the scars their ideoligion asks for by then, through the ritual's own method. `PawnGenerator.IsBeingGenerated` is false there, so a mark on the pawn, while the method runs, says that these scars are from before. It comes ahead of the rule for generated maps below, as the game also brings pawns back while it makes one. The record keeps the scarification without a date, place or performer. "From before Joe was first seen" would be untrue of a pawn the player knows. | pre-existing, date unknown |
@@ -946,6 +951,17 @@ vanilla's fields at draw time:
   It gets nothing from Old Wounds, also after a load and once Old Wounds is
   back after a save made without it, and it leaves the cause of the mother's
   earlier cut as it was.
+  Combat Extended (`CETeam.CombatExtended`) has checks in `core` and `all`.
+  They cover direct shots, extra damage, armor, intercepting a pod,
+  fragments, shells, a weapon change before impact, internal burns on a
+  mechanoid and injuries left by earlier artillery fire. The same IED and
+  rocket are tested in both orders, with explosion merging enabled and
+  disabled. A third blast cannot restore a detail lost in a previous
+  merge. The charges of two shells from the same gun retain the shooter
+  and weapon. A fragment in flight can lose its origin on reload. An intact
+  shell can keep the shooter and weapon. Saving unfinished explosions
+  can cause Combat Extended to log errors on load, even without Old
+  Wounds, so the harness removes unfinished blasts before saving.
   RimHUD (`Jaxe.RimHUD`), which shows a pawn's details in a taller pane of
   its own: `core` and `all` pass as without it, and in the preview scene the
   health tab's tooltips for the missing leg and the three cut scars each have
@@ -1208,7 +1224,7 @@ off?" (4.8), in place of declaring the two incompatible.
 | "Negligible" cost is unmeasured | **Accepted**, and since measured: section 4.8. |
 | Disease cause via a `RestorePart` prefix can't prove causation | **Adjusted:** an *inferred* cause with a strict match, labeled as inferred. |
 | Run all 32 DLC configurations | **Replaced:** Core, all, and each expansion alone. |
-| Multiplayer, Character Editor, Medical System Expansion 2, Combat Extended, Surgery Improved tests | **Deferred.** No compatibility claims until tested. As of 2026-12-15, from their Workshop pages: Combat Extended has no release for 1.7, only unofficial ports with many problems reported, where a failure couldn't be told from one of Old Wounds'; Multiplayer has none either, only 1.5 and 1.6; Surgery Improved has none yet. Medical System Expansion 2 and Character Editor have since been tested (4.8). Checked again on 2026-12-23: none of the other three has an official 1.7 release. |
+| Compatibility testing on RimWorld 1.7 | **Partly complete.** Medical System Expansion 2, Character Editor and the official Combat Extended release have been tested (4.8). Multiplayer and Surgery Improved were still awaiting compatible releases at the last check on 2026-12-23. |
 
 ## Appendix B: implementation review
 

@@ -95,8 +95,9 @@ The shared runner takes `--package`, `--inventory` and `--work` as described in 
 | `who-shot` | `core`, `all` | Who shot my leg off? |
 | `epoe-ebf` | `core`, `all` | Elite Bionics Framework, Expanded Prosthetics and Organ Engineering - Forked |
 | `weapons` | `core`, `all` | Vanilla Expanded Framework, Vanilla Weapons Expanded, Vanilla Weapons Expanded - Heavy Weapons |
+| `combat-extended` | `core`, `all` | Combat Extended |
 
-Each of the 180 scenario results must pass, in one run or [over several of the same download](#when-a-test-fails-by-chance). The runner pairs `main` and `load` in 28 of the 30 group and configuration combinations for 152 launches. The baseline keeps six separate starts each for `core` and `all`. Add `--standalone` to `release qualify` for 180 fresh starts. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the weapon color checks in `quality-colors` or the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
+Each of the 192 scenario results must pass, in one run or [over several of the same download](#when-a-test-fails-by-chance). The runner pairs `main` and `load` in 30 of the 32 group and configuration combinations for 162 launches. The baseline keeps six separate starts each for `core` and `all`. Add `--standalone` to `release qualify` for 192 fresh starts. Each skipped check needs a matching rule in `[tests.skips]`. For example, skipping the weapon color checks in `quality-colors` or the porcupine quill checks with Odyssey active fails the group. `validate` checks the harness skip names, files and tested versions. It also adds a trial group and exercises each group's removals in memory. The repository tests check the planned launches, dependencies and the special modes for this mod.
 
 `qualify` lists the steps for publishing on the Steam Workshop. Check the preview image, the mod icon and the wording of the changelog by hand.
 

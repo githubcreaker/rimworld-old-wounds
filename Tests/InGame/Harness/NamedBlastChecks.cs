@@ -15,10 +15,13 @@ namespace OWTest
         private static IEnumerable<(string victim, string attacker, string exploded, string weapon, int quality, string line)> NamedBlasts()
         {
             string trap = ThingDef.Named("TrapIED_HighExplosive").label;
-            string turret = GenLabel.ThingLabel(ThingDef.Named("Turret_MiniTurret"), ThingDefOf.Steel);
+            string turret = GenLabel.ThingLabel(MiniTurret, ThingDefOf.Steel);
             yield return ("Talus", "Zed", trap, null, -1, trap);
             yield return ("Napalm", "Zed", "chemfuel", null, -1, "chemfuel");
-            yield return ("Rivet", "Zed", turret, null, -1, turret);
+            if (MiniTurret.HasComp(typeof(CompExplosive)))
+            {
+                yield return ("Rivet", "Zed", turret, null, -1, turret);
+            }
             yield return ("Snare", trap, null, null, -1, null);
             foreach (ThingDef gun in Burners())
             {
@@ -33,17 +36,25 @@ namespace OWTest
             if (ModsConfig.BiotechActive)
             {
                 yield return ("Bile", "Dray", null, null, -1, null);
-                yield return ("Slag", "scorcher", null, "Gun_MiniFlameblaster", -1, "mini-flameblaster");
+                if (!WithCombatExtended)
+                {
+                    yield return ("Slag", "scorcher", null, "Gun_MiniFlameblaster", -1, "mini-flameblaster");
+                }
             }
         }
 
-        /// <summary>The game's weapons that spray fire through an ability: Anomaly's two, and Odyssey's unique hellcat rifle.</summary>
+        private static ThingDef MiniTurret => ThingDef.Named("Turret_MiniTurret");
+
+        /// <summary>
+        /// The game's weapons that spray fire through an ability: Anomaly's two, and Odyssey's unique hellcat rifle. None with
+        /// Combat Extended, which gives them a flamethrower's rounds (<see cref="FlameCheck"/>).
+        /// </summary>
         private static List<ThingDef> Burners() => DefDatabase<ThingDef>.AllDefs.Where(d => d.modContentPack?.IsOfficialMod == true && d.comps != null && d.comps
             .OfType<CompProperties_EquippableAbility>().Any(c => c.abilityDef?.comps?.Any(e => e is CompProperties_AbilityFireSpew) == true)).ToList();
 
         /// <summary>A unique weapon with no burner of its own, which a trait that needs Anomaly too can give one.</summary>
         private static ThingDef TraitGun() =>
-            ModsConfig.OdysseyActive && ModsConfig.AnomalyActive ? ThingDef.Named("Gun_AssaultRifle_Unique") : null;
+            ModsConfig.OdysseyActive && ModsConfig.AnomalyActive && !WithCombatExtended ? ThingDef.Named("Gun_AssaultRifle_Unique") : null;
 
         /// <summary>
         /// Blasts whose damage names who set them off or fired them, and not the trap, the explosive or the weapon.
@@ -52,7 +63,12 @@ namespace OWTest
         {
             Strike(map, "Talus", SetOffTrap(map, clearArea(), "TrapIED_HighExplosive", Faction.OfPlayer, attacker));
             Strike(map, "Napalm", SetOffByDamage(map, clearArea(), ThingDefOf.Chemfuel, null, attacker));
-            Strike(map, "Rivet", SetOffByDamage(map, clearArea(), ThingDef.Named("Turret_MiniTurret"), ThingDefOf.Steel, attacker));
+            // With Combat Extended it doesn't explode.
+            if (Check(MiniTurret.HasComp(typeof(CompExplosive)) != WithCombatExtended, "a mini-turret explodes, but not with Combat Extended")
+                && !WithCombatExtended)
+            {
+                Strike(map, "Rivet", SetOffByDamage(map, clearArea(), MiniTurret, ThingDefOf.Steel, attacker));
+            }
 
             // The game blames an enemy's trap itself, not the colonist who sets it off: nothing to add.
             Pawn user = MakeColonist("Dray", map, violent: true);
@@ -60,7 +76,11 @@ namespace OWTest
 
             List<ThingDef> burners = Burners();
             // Without Anomaly another mod can still give one of the game's weapons a burner.
-            if (ModsConfig.AnomalyActive)
+            if (WithCombatExtended)
+            {
+                Check(burners.Count == 0, "with Combat Extended none of the game's weapons has a burner", string.Join(", ", burners.Select(b => b.defName)));
+            }
+            else if (ModsConfig.AnomalyActive)
             {
                 Check(burners.Any(b => b.defName == "Gun_HellcatRifle") && burners.Any(b => b.defName == "Gun_Incinerator"),
                     "the game's weapons with a burner are found", string.Join(", ", burners.Select(b => b.defName)));
@@ -79,12 +99,15 @@ namespace OWTest
                 AbilityDef spew = DefDatabase<AbilityDef>.GetNamed("FireSpew");
                 user.abilities.GainAbility(spew);
                 Strike(map, "Bile", Spray(map, clearArea(), user, user.abilities.GetAbility(spew)));
-                ScorcherCheck(map, clearArea());
+                if (!WithCombatExtended)
+                {
+                    ScorcherCheck(map, clearArea());
+                }
             }
             NamedBlastRecords(map, false);
-            SameAttackerCheck(map, attacker, clearArea());
+            WithExplosionMerging(true, () => SameAttackerCheck(map, attacker, clearArea()));
             StrangerDetonationCheck(map, attacker, user, clearArea());
-            if (ModsConfig.AnomalyActive)
+            if (ModsConfig.AnomalyActive && !WithCombatExtended)
             {
                 LostShooterCheck(map, user, clearArea());
             }
@@ -261,6 +284,12 @@ namespace OWTest
             });
             string trap = ThingDef.Named("TrapIED_Incendiary").label;
             var wounds = ListedWounds(victim);
+            if (WithCombatExtended)
+            {
+                Check(second.instigator == null && wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause w && w.Evidence == Evidence.Observed && w.Attacker == "Zed"
+                    && w.Exploded == trap && w.Merges == 0), "two traps that Combat Extended makes one blast keep their common trigger Zed", string.Join("; ", wounds.Select(Describe)));
+                return;
+            }
             string tip = wounds.Count > 0 ? Tip(wounds[0], victim) : "";
             Check(wounds.Count == 1 && Cause(wounds[0]) is WoundCause c && c.Merges == 1 && c.Exploded == trap && c.Last?.Exploded == trap
                 && c.sourceId == first.thingIDNumber && c.Last.sourceId == second.thingIDNumber

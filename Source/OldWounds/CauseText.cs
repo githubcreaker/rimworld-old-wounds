@@ -609,6 +609,10 @@ namespace OldWounds
             // only with the tooltip (Kept).
             if (cause.evidence == Evidence.PreExisting)
             {
+                if (cause.context == WoundContext.EarlierShelling)
+                {
+                    return "OldWounds.EarlierShelling".Translate().RawText;
+                }
                 if (cause.context == WoundContext.FoundWounded)
                 {
                     return "OldWounds.FoundWounded".Translate().RawText;
@@ -745,6 +749,8 @@ namespace OldWounds
                     return "OldWounds.DeathExplosion".Translate().RawText;
                 case WoundContext.UnnaturalDarkness:
                     return "OldWounds.UnnaturalDarkness".Translate().RawText;
+                case WoundContext.Prometheum:
+                    return "OldWounds.Prometheum".Translate().RawText;
                 case WoundContext.Tutorial:
                     return "OldWounds.Tutorial".Translate().RawText;
                 case WoundContext.Fishing:

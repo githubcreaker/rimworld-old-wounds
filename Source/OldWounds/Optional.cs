@@ -30,9 +30,10 @@ namespace OldWounds
         /// Wounds' own; a method Old Wounds found but failed to patch, or another mod's patch on it alone, isn't use.
         /// Whether it was noted.
         /// </summary>
-        internal static bool UsedIfPatched(string packageId, MethodBase method, string what)
+        internal static bool UsedIfPatched(string packageId, MethodBase method, string what, params MethodBase[] required)
         {
-            if (method == null || Harmony.GetPatchInfo(method)?.Owners.Contains(OldWoundsMod.HarmonyId) != true)
+            static bool Installed(MethodBase target) => target != null && Harmony.GetPatchInfo(target)?.Owners.Contains(OldWoundsMod.HarmonyId) == true;
+            if (!Installed(method) || !required.All(Installed))
             {
                 return false;
             }
