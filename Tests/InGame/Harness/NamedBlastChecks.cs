@@ -136,7 +136,10 @@ namespace OWTest
 
         private static Ability ArmLauncher(Pawn user, string trait) => Arm(user, LauncherGun, DefDatabase<WeaponTraitDef>.GetNamed(trait));
 
-        private static Ability Arm(Pawn user, ThingDef gun, WeaponTraitDef trait = null)
+        private static Ability Arm(Pawn user, ThingDef gun, WeaponTraitDef trait = null) =>
+            EquipWeapon(user, gun, trait).GetComp<CompEquippableAbility>().AbilityForReading;
+
+        private static ThingWithComps EquipWeapon(Pawn user, ThingDef gun, WeaponTraitDef trait)
         {
             user.equipment.DestroyAllEquipment();
             var held = (ThingWithComps)ThingMaker.MakeThing(gun);
@@ -151,7 +154,7 @@ namespace OWTest
                 unique.Setup(fromSave: false);
             }
             user.equipment.AddEquipment(held);
-            return held.GetComp<CompEquippableAbility>().AbilityForReading;
+            return held;
         }
 
         /// <summary>The blast of a trap this pawn steps on, before it reaches anyone.</summary>
@@ -286,6 +289,8 @@ namespace OWTest
             victim.Position = at + IntVec3.East;
             NamedBlastRecord(Strike(map, "Volley", second), "Volley", "Dray", null, LauncherGun.defName, (int)QualityCategory.Good, LauncherGun.label + " (good)", false);
 
+            InterruptedLaunchChecks(map, user, clearArea);
+
             // As a grenade loaded after its shooter died: the weapon could tell what a hidden one was.
             Projectile_Explosive orphan = LandedGrenade(map, clearArea(), user);
             AccessTools.Field(typeof(Projectile), "launcher").SetValue(orphan, null);
@@ -294,6 +299,89 @@ namespace OWTest
             Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Unrecorded && c.WeaponDef == null && !c.blastWeapon
                 && Tip(h, victim) is string tip && !tip.Contains("Blast source:") && !tip.Contains(LauncherGun.label)),
                 "a launched grenade that lost its shooter doesn't name the weapon", string.Join("; ", wounds.Select(Describe)));
+        }
+
+        private static bool cancelLaunch;
+        private static Action afterLaunch;
+
+        private static bool AllowLaunch()
+        {
+            if (!cancelLaunch)
+            {
+                return true;
+            }
+            cancelLaunch = false;
+            return false;
+        }
+
+        private static void AfterLaunch()
+        {
+            Action action = afterLaunch;
+            afterLaunch = null;
+            action?.Invoke();
+        }
+
+        // Simulate another mod changing the launch inside Apply. Both shots match on pawn, cell, target and round.
+        private void InterruptedLaunchChecks(Map map, Pawn user, Func<IntVec3> clearArea)
+        {
+            var harmony = new Harmony("owtest.launcher");
+            var launch = AccessTools.DeclaredMethod(typeof(CompAbilityEffect_LaunchProjectile), "LaunchProjectile");
+            try
+            {
+                harmony.Patch(launch, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(AllowLaunch)),
+                    postfix: new HarmonyMethod(typeof(OWTestComponent), nameof(AfterLaunch)));
+                IntVec3 at = clearArea();
+                Ability rifle = ArmLauncher(user, "GrenadeLauncher");
+                Projectile_Explosive earlier = Launched(map, at, user, new Ability(user, rifle.def));
+                var rounds = map.listerThings.ThingsOfDef(earlier.def);
+                int before = rounds.Count;
+                cancelLaunch = true;
+                rifle.Activate(new LocalTargetInfo(at), LocalTargetInfo.Invalid);
+                Check(!cancelLaunch && rounds.Count == before && earlier.Spawned, "the canceled rifle launch left the earlier grenade in flight");
+                NamedBlastRecord(Strike(map, "Earlier", Burst(map, earlier)), "Earlier", "Dray", null, null, -1, null, false);
+
+                List<Projectile_Explosive> Pair(Action<Ability> second)
+                {
+                    at = clearArea();
+                    Ability gun = ArmLauncher(user, "GrenadeLauncher");
+                    user.Position = at + IntVec3.West;
+                    user.Notify_Teleported();
+                    var old = rounds.ToList();
+                    afterLaunch = () => second(gun);
+                    gun.Activate(new LocalTargetInfo(at), LocalTargetInfo.Invalid);
+                    return rounds.Except(old).OfType<Projectile_Explosive>().ToList();
+                }
+
+                Projectile_Explosive nested = null;
+                var added = Pair(gun => nested = Launched(map, at, user, new Ability(user, gun.def)));
+                if (Check(added.Count == 2 && added.Contains(nested), "a separate ability fired another grenade inside the rifle launch"))
+                {
+                    Explosion original = Burst(map, added.Single(t => t != nested));
+                    Explosion extra = Burst(map, nested);
+                    Pawn victim = Strike(map, "Salvo", original);
+                    NamedBlastRecord(victim, "Salvo", "Dray", null, LauncherGun.defName, (int)QualityCategory.Good, LauncherGun.label + " (good)", false);
+                    victim.Position = at + IntVec3.East;
+                    NamedBlastRecord(Strike(map, "Encore", extra), "Encore", "Dray", null, null, -1, null, false);
+                }
+
+                // A second matching projectile without a separate ability is ambiguous. Don't guess.
+                added = Pair(gun => launch.Invoke(gun.EffectComps.OfType<CompAbilityEffect_LaunchProjectile>().Single(),
+                    new object[] { new LocalTargetInfo(at) }));
+                if (Check(added.Count == 2, "one use of the launcher produced two matching rounds"))
+                {
+                    Explosion one = Burst(map, added[0]), two = Burst(map, added[1]);
+                    Pawn victim = Strike(map, "TwinA", one);
+                    NamedBlastRecord(victim, "TwinA", "Dray", null, null, -1, null, false);
+                    victim.Position = at + IntVec3.East;
+                    NamedBlastRecord(Strike(map, "TwinB", two), "TwinB", "Dray", null, null, -1, null, false);
+                }
+            }
+            finally
+            {
+                cancelLaunch = false;
+                afterLaunch = null;
+                harmony.Unpatch(launch, HarmonyPatchType.All, harmony.Id);
+            }
         }
 
         private void ScorcherCheck(Map map, IntVec3 at)

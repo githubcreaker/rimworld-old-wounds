@@ -68,33 +68,49 @@ namespace OWTest
                 "a shell loaded in flight keeps its mortar and shooter", Details(victim));
         }
 
+        private Explosion MortarBlast(Map map, IntVec3 cell, Pawn shooter)
+        {
+            Thing shell = ArrivingRound(map, shooter, Mortar, MortarRound, cell);
+            Over(shell, cell);
+            Explosion blast = null;
+            HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shell, null)).Single());
+            return blast;
+        }
+
         // Use a mortar whose local blast has neither a gun nor a shooter after merging. Only Old Wounds
         // knows the shared gun, so the game's label cannot conceal a mistake in the test.
         private Explosion MergedMortars(Map map, Pawn by, Pawn third = null)
         {
             IntVec3 cell = CombatCell(map);
-            Explosion Fire(Pawn shooter)
-            {
-                Thing shell = ArrivingRound(map, shooter, Mortar, MortarRound, cell);
-                Over(shell, cell);
-                Explosion blast = null;
-                HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shell, null)).Single());
-                return blast;
-            }
-
-            Explosion first = Fire(by);
-            Explosion merged = Fire(by);
+            Explosion first = MortarBlast(map, cell, by);
+            Explosion merged = MortarBlast(map, cell, by);
             Check(WasMerged(first) && merged.instigator == null && merged.weapon == null, "the combined mortar blast has no local shooter or weapon");
             DropBlast(first);
             ReloadFields(() => BlastSource.Expose(merged), () => BlastSource.Expose(merged));
             if (third != null)
             {
-                Explosion next = Fire(third);
+                Explosion next = MortarBlast(map, cell, third);
                 Check(WasMerged(merged), "a third shell joined the restored blast");
                 DropBlast(merged);
                 merged = next;
             }
             return merged;
+        }
+
+        // This time the save comes before the first merge. Restore our fields and simulate the game
+        // dropping its reference to a shooter who died. Only the second, visible shooter is still known.
+        private void LostBeforeMergeCheck(Map map, Pawn hidden, Pawn visible)
+        {
+            IntVec3 cell = CombatCell(map);
+            Explosion first = MortarBlast(map, cell, hidden);
+            Check(first.instigator == hidden && hidden.IsHiddenFromPlayer() && first.weapon == null,
+                "the first shell names its hidden shooter and has no local weapon");
+            ReloadFields(() => BlastSource.Expose(first), () => BlastSource.Expose(first));
+            first.instigator = null;
+            Explosion merged = MortarBlast(map, cell, visible);
+            Check(WasMerged(first) && !visible.IsHiddenFromPlayer(), "a visible shooter's shell joins the single restored blast");
+            DropBlast(first);
+            NoSharedWeapon(Strike(map, "Shroud", merged, 15), "the first shell lost its shooter before merging");
         }
 
         private static bool WasMerged(Explosion blast) => (bool)AccessTools.Field(blast.GetType(), "toBeMerged").GetValue(blast);
@@ -116,6 +132,15 @@ namespace OWTest
         private void SharedShooterChecks(Map map, Pawn zed)
         {
             Pawn visible = MakeColonist("Beacon", map, violent: true);
+            Explosion single = MortarBlast(map, CombatCell(map), visible);
+            ReloadFields(() => BlastSource.Expose(single), () => BlastSource.Expose(single));
+            Pawn lone = Strike(map, "Lens", single, 15);
+            var singleHits = ListedWounds(lone);
+            Check(singleHits.Count > 0 && singleHits.All(h => Cause(h) is WoundCause c && c.Attacker == "Beacon"
+                && c.WeaponDef == Mortar.defName && c.blastWeapon && c.quality == -1
+                && WithoutSentence(h, () => Tip(h, lone)).Contains(", with " + Mortar.label)),
+                "a single restored blast keeps a visible shooter and mortar", Details(lone));
+
             Pawn seen = Strike(map, "Glass", MergedMortars(map, visible), 15);
             var hits = ListedWounds(seen);
             Check(hits.Count > 0 && hits.All(h => Cause(h) is WoundCause c && c.Attacker == "Beacon" && c.WeaponDef == Mortar.defName
@@ -155,6 +180,7 @@ namespace OWTest
             Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Unseen && c.Attacker == null && c.WeaponDef == null
                 && !Tip(h, unseen).Contains("Blast source:") && WithoutSentence(h, () => Tip(h, unseen)).Contains("Cause: an unseen attacker")),
                 "a restored blast with a hidden shooter keeps them unseen", Details(unseen));
+            LostBeforeMergeCheck(map, ghost, visible);
             ghost.DeSpawn();
             NoSharedWeapon(Strike(map, "Fog", MergedMortars(map, ghost), 15), "the hidden shooter is absent");
             // From someone in plain sight: a third shell of the ghost's own would keep the weapon out by itself.

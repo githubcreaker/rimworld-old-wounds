@@ -73,7 +73,7 @@ namespace OWTest
             (typeof(Hediff_DarknessExposure), "TickInterval"), (typeof(Instruction_DownRaider), "LessonUpdate"),
             (typeof(PawnGenerator), "RedressPawn"), (typeof(CompExplosive), "Detonate"), (typeof(CompAbilityEffect_FireSpew), "Apply"),
             (typeof(Verb_SpewFire), "TryCastShot"), (typeof(CompAbilityEffect_LaunchProjectile), "Apply"),
-            (typeof(Projectile_Explosive), "Explode"), (typeof(Projectile_Explosive), "ExposeData"),
+            (typeof(Projectile), "Launch"), (typeof(Projectile_Explosive), "Explode"), (typeof(Projectile_Explosive), "ExposeData"),
         };
 
         private readonly bool active;
@@ -419,6 +419,8 @@ namespace OWTest
             {
                 // By its parameters too, where the game has others of that name.
                 Type[] parameters = type == typeof(ThingSetMaker_RefugeePod) ? new[] { typeof(ThingSetMakerParams), typeof(List<Thing>) }
+                    : type == typeof(Projectile) ? new[] { typeof(Thing), typeof(Vector3), typeof(LocalTargetInfo), typeof(LocalTargetInfo),
+                        typeof(ProjectileHitFlags), typeof(bool), typeof(Thing), typeof(ThingDef) }
                     : type == typeof(CompAbilityEffect_FireSpew) || type == typeof(CompAbilityEffect_LaunchProjectile) ? new[] { typeof(LocalTargetInfo), typeof(LocalTargetInfo) } : null;
                 var target = parameters != null ? AccessTools.DeclaredMethod(type, method, parameters) : AccessTools.Method(type, method);
                 HarmonyLib.Patches info = Harmony.GetPatchInfo(target);

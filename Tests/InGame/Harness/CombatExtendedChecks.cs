@@ -231,6 +231,7 @@ namespace OWTest
                 if (ModsConfig.OdysseyActive)
                 {
                     PulserCheck(map);
+                    UnderbarrelChecks(map);
                 }
             });
             WithExplosionMerging(true, () => SharedShooterChecks(map, zed));

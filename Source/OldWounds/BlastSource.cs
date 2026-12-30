@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using RimWorld;
@@ -175,20 +174,53 @@ namespace OldWounds
         // lies there for a while first.
         private static readonly ConditionalWeakTable<Projectile_Explosive, BlastSource> rounds = new();
 
-        /// <summary>Notes the weapon of the round this pawn has just launched: the newest of theirs, still where they stand.</summary>
-        internal static void OnLaunch(BlastSource weapon, Pawn by, ThingDef round)
+        // A canceled ability must leave earlier projectiles alone. Watch the actual launch, with a separate
+        // scope even for a pawn's own ability if it runs inside the weapon's. Never guess between two matches.
+        internal sealed class Launch
         {
-            if (round == null || !by.Spawned)
+            [ThreadStatic] private static Launch current;
+            private readonly Launch outer;
+            private readonly BlastSource source;
+            private readonly Pawn shooter;
+            private readonly ThingDef round;
+            private readonly LocalTargetInfo target;
+            private Projectile_Explosive launched;
+            private bool ambiguous;
+
+            private Launch(Thing weapon, Pawn shooter, ThingDef round, LocalTargetInfo target)
             {
-                return;
+                source = weapon != null ? FromRound(weapon.def, QualityOf(weapon)) : null;
+                this.shooter = shooter;
+                this.round = round;
+                this.target = target;
+                outer = current;
+                current = this;
             }
-            List<Thing> flying = by.Map.listerThings.ThingsOfDef(round);
-            for (int i = flying.Count - 1; i >= 0; i--)
+
+            internal static Launch Begin(Thing weapon, Pawn shooter, ThingDef round, LocalTargetInfo target) =>
+                weapon == null && current == null ? null : new Launch(weapon, shooter, round, target);
+
+            internal static void Fired(Projectile shot)
             {
-                if (flying[i] is Projectile_Explosive shot && shot.Launcher == by && shot.EquipmentDef == null && shot.Position == by.Position)
+                Launch scan = current;
+                if (scan?.source != null && shot is Projectile_Explosive explosive && shot.def == scan.round
+                    && shot.Launcher == scan.shooter && shot.EquipmentDef == null && shot.intendedTarget == scan.target
+                    && shot.Spawned && shot.Map == scan.shooter.Map && shot.Position == scan.shooter.Position)
                 {
-                    rounds.AddOrUpdate(shot, weapon);
-                    return;
+                    scan.ambiguous |= scan.launched != null && scan.launched != explosive;
+                    scan.launched = explosive;
+                }
+            }
+
+            internal void End(bool completed)
+            {
+                if (current == this)
+                {
+                    current = outer;
+                    if (completed && !ambiguous && launched != null)
+                    {
+                        rounds.AddOrUpdate(launched, source);
+                    }
                 }
             }
         }
@@ -276,7 +308,7 @@ namespace OldWounds
             }
 
             /// <summary>
-            /// A round whose weapon <see cref="OnLaunch"/> noted, as it explodes. Null for any other, and for one that has lost
+            /// A round whose weapon <see cref="Launch"/> noted, as it explodes. Null for any other, and for one that has lost
             /// its shooter: the weapon could tell what a hidden one was.
             /// </summary>
             internal static Creation Exploding(Projectile_Explosive round) => round.Launcher != null && rounds.TryGetValue(round, out var weapon)
@@ -383,9 +415,20 @@ namespace OldWounds
             sources.TryGetValue(b, out var right);
             Thing Attacker(Explosion blast, ref BlastSource source) =>
                 source?.Combined == true ? source.SharedAttacker(blast) : CombatExtended.Shooter(blast.instigator, blast.weapon, ref source);
-            string Gun(Explosion blast, BlastSource source, Thing attacker) =>
-                source?.Combined == true ? source.PublicWeapon(attacker)
-                    : source?.Weapon ?? (blast.weapon == attacker?.def ? null : blast.weapon?.defName);
+            string Gun(Explosion blast, BlastSource source, Thing attacker)
+            {
+                if (source?.Combined == true)
+                {
+                    return source.PublicWeapon(attacker);
+                }
+                // A single blast can lose its shooter on load, before its first merge. A second shooter
+                // mustn't make a weapon public that the first blast can no longer name on its own.
+                if (attacker == null && source?.Weapon != null && !Holds(source, blast))
+                {
+                    return null;
+                }
+                return source?.Weapon ?? (blast.weapon == attacker?.def ? null : blast.weapon?.defName);
+            }
 
             Thing first = Attacker(a, ref left);
             Thing second = Attacker(b, ref right);
@@ -584,20 +627,33 @@ namespace OldWounds
         {
             // Before it fires: a mod's weapon can be used up by it.
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(CompAbilityEffect_LaunchProjectile __instance, out BlastSource __state)
+            private static void Prefix(CompAbilityEffect_LaunchProjectile __instance, LocalTargetInfo __0, out BlastSource.Launch __state)
             {
                 __state = null;
-                try { __state = WeaponOf(__instance.parent) is Thing weapon ? BlastSource.FromRound(weapon.def, BlastSource.QualityOf(weapon)) : null; }
+                try
+                {
+                    Ability ability = __instance.parent;
+                    __state = BlastSource.Launch.Begin(WeaponOf(ability), ability.pawn, __instance.Props.projectileDef, __0);
+                }
                 catch (Exception e) { WoundCauses.ReportOnce("weapon launcher", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(CompAbilityEffect_LaunchProjectile __instance, BlastSource __state)
+            private static void Postfix(bool __runOriginal, BlastSource.Launch __state)
             {
-                if (__state != null)
-                {
-                    try { BlastSource.OnLaunch(__state, __instance.parent.pawn, __instance.Props.projectileDef); }
-                    catch (Exception e) { WoundCauses.ReportOnce("weapon launcher", e); }
-                }
+                try { __state?.End(__runOriginal); }
+                catch (Exception e) { WoundCauses.ReportOnce("weapon launcher", e); }
+            }
+            private static void Finalizer(BlastSource.Launch __state) => __state?.End(false);
+        }
+
+        [HarmonyPatch(typeof(Projectile), nameof(Projectile.Launch), typeof(Thing), typeof(UnityEngine.Vector3), typeof(LocalTargetInfo),
+            typeof(LocalTargetInfo), typeof(ProjectileHitFlags), typeof(bool), typeof(Thing), typeof(ThingDef))]
+        private static class RoundLaunched
+        {
+            private static void Postfix(Projectile __instance, bool __runOriginal)
+            {
+                try { if (__runOriginal) BlastSource.Launch.Fired(__instance); }
+                catch (Exception e) { WoundCauses.ReportOnce("launched round", e); }
             }
         }
 

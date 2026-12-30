@@ -117,6 +117,77 @@ namespace OWTest
             }
         }
 
+        // Use the actual attachment, magazine and firing verb. Switch back before the round lands and
+        // put a better rifle in the shooter's hands so that reading the current weapon would fail.
+        private void UnderbarrelChecks(Map map)
+        {
+            Pawn user = MakeColonist("Breech", map, violent: true, position: CombatCell(map));
+            Shoot("GrenadeLauncher", "Bullet_40x46mmGrenade_HE", "Bomb", "Lob");
+            Shoot("IncendiaryLauncher", "Bullet_30x64mmFuel_Incendiary", "PrometheumFlame", "Stoker");
+
+            void Shoot(string trait, string projectile, string damage, string name)
+            {
+                ThingWithComps gun = EquipWeapon(user, LauncherGun, DefDatabase<WeaponTraitDef>.GetNamed(trait));
+                var barrel = gun.AllComps.Single(c => c.GetType().FullName == "CombatExtended.CompUnderBarrel");
+                Type type = barrel.GetType();
+                Verb verb = gun.GetComp<CompEquippable>().PrimaryVerb;
+                ThingDef original = verb.verbProps.defaultProjectile;
+                var before = Flying(map);
+                try
+                {
+                    AccessTools.Method(type, "SwitchToUB").Invoke(barrel, null);
+                    object magazine = AccessTools.Property(type, "CompAmmo").GetValue(barrel);
+                    AccessTools.Method(magazine.GetType(), "ResetAmmoCount").Invoke(magazine, new object[] { null });
+                    var target = new LocalTargetInfo(user.Position + IntVec3.East * 2);
+                    AccessTools.Field(typeof(Verb), "currentTarget").SetValue(verb, target);
+                    bool fired = (bool)AccessTools.Method(verb.GetType(), "TryCastShot").Invoke(verb, null);
+                    var shots = Flying(map).Except(before).ToList();
+                    if (!Check(fired && shots.Count == 1 && shots[0].def.defName == projectile
+                        && AccessTools.Field(ProjectileCE, "equipment").GetValue(shots[0]) == gun,
+                        trait + " fires its own round from the unique rifle", string.Join(", ", shots.Select(s => s.def.defName))))
+                    {
+                        return;
+                    }
+                    Thing shot = shots[0];
+                    // CE spells the method this way.
+                    AccessTools.Method(type, "SwithToB").Invoke(barrel, null);
+                    Check(!(bool)AccessTools.Field(type, "usingUnderBarrel").GetValue(barrel)
+                        && verb.verbProps.defaultProjectile == original && shot.Spawned, trait + " switches back to the rifle before impact");
+                    user.equipment.Remove(gun);
+                    user.equipment.AddEquipment(Rated(LauncherGun, QualityCategory.Legendary));
+                    Over(shot, CombatCell(map));
+                    Explosion blast = null;
+                    var held = HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shot, null)).Single());
+                    if (trait == "GrenadeLauncher")
+                    {
+                        Pawn chip = MakeColonist("LobChip", map);
+                        if (Check(HitWithFragment(map, held, chip), "the underbarrel grenade throws fragments"))
+                        {
+                            CheckHit(chip, "Fragment");
+                        }
+                    }
+                    // The injury label can name the weapon already. A missing arm makes the tooltip
+                    // show the saved quality even when the explosion supplied a weapon definition.
+                    Pawn victim = Strike(map, name, blast, 50, (pawn, hit) =>
+                        AimHit(pawn, PartNamed(pawn, "Arm"), () => PastArmor(pawn, hit)));
+                    CheckHit(victim, damage);
+                }
+                finally { Clear(map, before); }
+            }
+
+            void CheckHit(Pawn victim, string damage)
+            {
+                var wounds = ListedWounds(victim);
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed
+                    && c.Attacker == "Breech" && c.WeaponDef == LauncherGun.defName && c.quality == (int)QualityCategory.Good
+                    && c.blastWeapon && c.damageDef == damage && c.Tick >= 0)
+                    && wounds.Any(h => (damage == "Fragment" || h is Hediff_MissingPart)
+                        && WithoutSentence(h, () => Tip(h, victim)).Contains(LauncherGun.label + " (good)")),
+                    damage + " from the attachment names Breech and the original good rifle",
+                    string.Join("\n", wounds.Select(h => Describe(h) + "\n" + WithoutSentence(h, () => Tip(h, victim)))));
+            }
+        }
+
         private void CookOffChecks(Map map)
         {
             object settings = AccessTools.Field(AccessTools.TypeByName("CombatExtended.Controller"), "settings").GetValue(null);

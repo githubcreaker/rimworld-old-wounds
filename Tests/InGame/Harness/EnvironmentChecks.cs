@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using HarmonyLib;
 using OldWounds;
@@ -193,9 +194,14 @@ namespace OWTest
                 if (Launchers().Count > 0)
                 {
                     Pending(Burst(map, LandedGrenade(map, ClearArea(), user)), "Petard");
-                    // And one that goes off only after loading, when the weapon is no longer in the shooter's hands.
+                    // Keep both stages across a full save. Only load resumes them. The other scenarios use this save too.
                     Projectile_Explosive grenade = LandedGrenade(map, ClearArea(), user);
                     AccessTools.Field(typeof(Projectile_Explosive), "ticksToDetonation").SetValue(grenade, 1000000);
+                    Projectile_Explosive flying = Launched(map, ClearArea(), user, ArmLauncher(user, "GrenadeLauncher"));
+                    AccessTools.Field(typeof(Projectile), "ticksToImpact").SetValue(flying, 1000000);
+                    Check(grenade.Spawned && OnTheGround(grenade) && flying.Spawned && !OnTheGround(flying),
+                        "one grenade has landed and another is in flight before the save");
+                    File.WriteAllLines(ExpectFile + ".grenades", new[] { grenade.ThingID, flying.ThingID });
                     user.equipment.DestroyAllEquipment();
                 }
                 Check(ActionContexts.Depth == 0, "all roof and explosion actions have closed");
@@ -236,11 +242,23 @@ namespace OWTest
                 {
                     FromLauncher(shelled, "Petard");
                 }
-                Projectile_Explosive grenade = map.listerThings.AllThings.OfType<Projectile_Explosive>().SingleOrDefault();
-                if (Check(grenade != null && OnTheGround(grenade), "a launched grenade still lies there after reload"))
+                string[] ids = File.ReadAllLines(ExpectFile + ".grenades");
+                if (Check(ids.Length == 2 && ids[0] != ids[1], "the save identifies both grenades"))
                 {
-                    AccessTools.Field(typeof(Projectile_Explosive), "ticksToDetonation").SetValue(grenade, 1);
-                    FromLauncher(Strike(map, "Tamper", Burst(map, grenade)), "Tamper");
+                    ResumeGrenade(ids[0], true, "Tamper");
+                    ResumeGrenade(ids[1], false, "Midair");
+                }
+            }
+
+            void ResumeGrenade(string id, bool landed, string name)
+            {
+                var grenade = map.listerThings.AllThings.OfType<Projectile_Explosive>().SingleOrDefault(t => t.ThingID == id);
+                if (Check(grenade != null && OnTheGround(grenade) == landed && grenade.Launcher == TestPawn(map, "Dray")
+                    && grenade.EquipmentDef == null, id + (landed ? " is still on the ground after reload" : " is still in flight after reload")))
+                {
+                    (landed ? AccessTools.Field(typeof(Projectile_Explosive), "ticksToDetonation")
+                        : AccessTools.Field(typeof(Projectile), "ticksToImpact")).SetValue(grenade, 1);
+                    FromLauncher(Strike(map, name, Burst(map, grenade)), name);
                 }
             }
 

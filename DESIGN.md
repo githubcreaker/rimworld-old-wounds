@@ -421,16 +421,23 @@ one projectile by its definition, launcher, map and entry cell. It keeps
 the firing weapon's definition in a weak table and saves its name as
 `oldWoundsArtillery` on that projectile. The pending blast has the usual
 weapon fields and `oldWoundsFromRound` so it can use them when the
-shooter is still known and the local round supplied no weapon. A round
+shooter is still known and the local round supplied no weapon. If the
+shooter disappears on reload before the first merge, a second shell from
+a visible shooter cannot disclose the first shell's weapon. A round
 that hits someone directly takes the weapon from the same table. The shell
 carries no quality. Neither field changes the wound record.
 
 A unique weapon's grenade or incendiary launcher (Odyssey) is an ability,
-and the game gives its round no weapon. `CompAbilityEffect_LaunchProjectile`
-launches the round, and Old Wounds then notes the weapon and its quality
-for that one round, in a weak table of its own. The round passes them to its
-blast as it explodes, which for a grenade is a while after it lands. The
-round and the pending blast save them in the same fields as above.
+and the game gives its round no weapon. Old Wounds notes the equipped
+weapon and its quality as `CompAbilityEffect_LaunchProjectile.Apply`
+starts. During that call, `Projectile.Launch` identifies the explosive
+round by shooter, map, cell, projectile type and target. Nested abilities
+have their own scope. When the ability completes, Old Wounds records the
+weapon in a weak table only if exactly one such round launched without a
+weapon. A canceled launch leaves earlier rounds alone. The round passes
+its weapon to its blast when it explodes, which for a grenade is a while
+after it lands. The round and the pending blast save the weapon and its
+quality in the same fields as above.
 
 RimWorld drops references to destroyed things when it saves. A pending
 blast can lose the fire that set off chemfuel, a pawn who died or the
@@ -819,7 +826,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 1.1.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 62 method(s):` with their names, `Other mods:
+  line of its own, `Patched 63 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
@@ -983,7 +990,10 @@ vanilla's fields at draw time:
   merge. The charges of two shells from the same gun retain the shooter
   and weapon. The EMP cases cover a trap, a weapon swap, merged rounds
   and earlier shelling. With Odyssey they also cover an EMP pulser and
-  the same ability used independently of the weapon. The harness checks
+  the same ability used independently of the weapon. Both underbarrel
+  launchers fire from a unique rifle. After a switch back to the main
+  barrel and a change of rifle, the blasts and grenade fragments must
+  still credit the original rifle and its quality. The harness checks
   the dead passenger of a destroyed pod again on load. For live artillery
   from another map the harness checks direct hits, blasts and fragments
   with and without a known weapon. It reads the saved weapon onto a fresh
@@ -994,8 +1004,10 @@ vanilla's fields at draw time:
   shell can keep the shooter and weapon. Saving unfinished explosions
   can cause Combat Extended to log errors on load, even without Old
   Wounds, so the harness removes unfinished blasts before saving. It
-  saves and restores the mod's fields separately for merged blasts with
-  visible, hidden, absent and off-map shooters.
+  saves and restores the mod's fields separately for single and merged
+  blasts with visible, hidden, absent and off-map shooters. A visible
+  shooter's shell cannot reveal the weapon of a missing shooter, whether
+  the save came before or after the first merge.
   RimHUD (`Jaxe.RimHUD`), which shows a pawn's details in a taller pane of
   its own: `core` and `all` pass as without it, and in the preview scene the
   health tab's tooltips for the missing leg and the three cut scars each have
