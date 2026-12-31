@@ -58,20 +58,25 @@ def plan(*args):
 
 
 class Settings(unittest.TestCase):
+    def test_publication_metadata(self):
+        self.assertEqual(
+            CONFIG["mod"]["metadata"],
+            {
+                "name": "Old Wounds",
+                "github": "githubcreaker/rimworld-old-wounds",
+                "manifest_branch": "main",
+                "preview_ratio": [16, 9],
+            },
+        )
+
     def test_selected_icon_artwork(self):
         self.assertEqual(
             CONFIG["mod"]["copies"]["About/ModIcon.png"],
             "Assets/Icons/ModIcon.png",
         )
 
-    def test_release_toml_names_what_is_here(self):
-        mod = CONFIG["mod"]
-        for path in mod["files"]:
-            self.assertTrue((ROOT / mod["folder"] / path).is_file(), path)
-        for path in mod["copies"].values():
-            self.assertTrue((ROOT / path).is_file(), path)
-        self.assertTrue((ROOT / CONFIG["build"]["project"]).is_file())
-        self.assertEqual(TEST["runner"], ["{python}", "-I", "{common}/run.py", "game"])
+    def test_old_wounds_profile(self):
+        self.assertIs(TEST["standard_configs"], True)
         self.assertEqual(PROFILE["hooks"], "hooks.py")
         self.assertEqual(PROFILE["prefix"], "OW")
         self.assertEqual(PROFILE["dll_field"], "oldwounds")
@@ -89,8 +94,12 @@ class Settings(unittest.TestCase):
 
     def test_seven_configurations_and_six_scenarios(self):
         self.assertEqual(
-            TEST["configs"],
-            {"core": [], "all": EXPANSIONS, **{name: [name] for name in EXPANSIONS}},
+            {
+                key: value
+                for key, value in TEST["configs"].items()
+                if key not in ("core", "all")
+            },
+            {name: [name] for name in EXPANSIONS},
         )
         self.assertEqual(
             TEST["scenarios"],

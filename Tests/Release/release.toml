@@ -29,6 +29,12 @@ files = [
 "About/ModIcon.png" = "Assets/Icons/ModIcon.png"
 "LICENSE.txt" = "LICENSE"
 
+[mod.metadata]
+name = "Old Wounds"
+github = "githubcreaker/rimworld-old-wounds"
+manifest_branch = "main"
+preview_ratio = [16, 9]
+
 # What the game reads from About.xml about the game and other mods, for every
 # supported version, as reviewed. A change, also one made only for one version
 # with a <...ByVersion> element, fails the check until it is reviewed and made
@@ -69,6 +75,7 @@ code = ["Source", "Tests/InGame/Harness/Translations"]
 test_languages = "Tests/InGame/Languages"
 
 [tests]
+standard_configs = true
 runner = ["{python}", "-I", "{common}/run.py", "game"]
 # main wounds test pawns and saves the colony; load loads it with the mod, and
 # german starts in German and language switches to it at the menu.

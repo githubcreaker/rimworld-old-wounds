@@ -10,7 +10,14 @@ Run `python3 -I Tests/run.py --dev xml` to test the Workshop checks in the
 neighboring `rimworld-common` checkout before updating the pin. CI and
 release commands use the pinned revision.
 
-Keep `About/Preview.png` below 1 MiB (1,048,576 bytes). RimWorld uses it
+The shared XML check compares the display name, repository address and
+source link with the values in [release.toml](release.toml). It also checks
+that the manifest links to itself on `main` and to the repository.
+
+The baseline group also runs each expansion on its own. The standard
+profile checks that `core` has no expansions and `all` has all five.
+
+Keep `About/Preview.png` at 16:9 and below 1 MiB (1,048,576 bytes). RimWorld uses it
 on the Mods page and uploads it to the Workshop.
 
 Copy `Assets/Icons/ModIcon.png` to `About/ModIcon.png`
