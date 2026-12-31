@@ -348,6 +348,16 @@ class Hooks(unittest.TestCase):
         hooks["after"](run, self.launch)
         self.assertFalse(stale.exists())
 
+    def test_skip_scan_checks_the_shared_reporter_against_release_rules(self):
+        write(
+            self.runplan.assets / "Harness/Check.cs",
+            'testChecks.Skip(\n    "optional", "not installed");',
+        )
+        with self.assertRaisesRegex(ValueError, "optional"):
+            hooks["validate"](self.runplan)
+        self.runplan.proj.tests.mod_skips = {"optional": ["example.mod"]}
+        hooks["validate"](self.runplan)
+
     def test_skip_scan_ignores_generated_code(self):
         for directory in ("bin", "obj"):
             write(

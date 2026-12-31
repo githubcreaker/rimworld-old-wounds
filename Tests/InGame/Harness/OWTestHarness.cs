@@ -82,8 +82,7 @@ namespace OWTest
         private readonly bool headless;
         private int step;
         private int frames;
-        private int checks;
-        private int failures;
+        private TestChecks testChecks = new(P);
         private int errorsBefore;
         // The settings page's clicks, after main's checks.
         private Dialog_ModSettings dialog;
@@ -111,7 +110,7 @@ namespace OWTest
         {
             if (active)
             {
-                RimWorldTests.TestWorldIdeos.CheckRemovalQueue(P);
+                TestWorldIdeos.CheckRemovalQueue(P);
             }
         }
 
@@ -148,7 +147,7 @@ namespace OWTest
                                 MainChecks();
                                 if (headless)
                                 {
-                                    Log.Message(P + "SKIP the settings page: with -headless the game draws no window");
+                                    testChecks.Skip("the settings page", "with -headless the game draws no window");
                                     break;
                                 }
                                 // Then the settings page, over the next frames.
@@ -164,7 +163,7 @@ namespace OWTest
                                 GermanChecks();
                                 if (headless)
                                 {
-                                    Log.Message(P + "SKIP the settings page: with -headless the game draws no window");
+                                    testChecks.Skip("the settings page", "with -headless the game draws no window");
                                     break;
                                 }
                                 OpenSettingsPage();
@@ -353,22 +352,6 @@ namespace OWTest
                 string.Join(" | ", texts.Select(s => s.Replace("\n", " / "))));
         }
 
-        /// <summary>
-        /// The package IDs of the active mods, the game and its expansions included, in lower case: the runner checks them
-        /// against the list it gave the game, so a run that loaded less than it asked for doesn't pass.
-        /// </summary>
-        internal static string ActiveMods() => string.Join(",", ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId.ToLowerInvariant()));
-
-        /// <summary>
-        /// Where the game loaded Old Wounds' DLL from, by the assembly's name, for the runner to check that it is the test
-        /// copy's: "none" when it isn't loaded, and each path, joined by "|", if more than one copy is.
-        /// </summary>
-        internal static string OldWoundsDll()
-        {
-            List<string> found = AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "OldWounds").Select(a => a.Location).ToList();
-            return found.Count == 0 ? "none" : string.Join("|", found);
-        }
-
         private static string Expansions()
         {
             List<string> on = new List<string>();
@@ -399,8 +382,7 @@ namespace OWTest
 
         private void Begin(string run)
         {
-            Log.Message(P + "start scenario=" + scenario + " run=" + run + " expansions=" + Expansions() + " mods=" + ActiveMods()
-                + " oldwounds=" + OldWoundsDll());
+            TestLog.Start(P, scenario, run, "oldwounds", "OldWounds", expansions: Expansions());
             // Errors from here on are the tests'. The runner also counts those the game logged as it started.
             errorsBefore = ErrorCount();
             CheckLanguage(TestLanguage.Active(P, run, scenario == "german" || scenario == "language" ? "German (Deutsch)" : "English"),
@@ -500,7 +482,7 @@ namespace OWTest
                 "the rifle's quality reads as the game labels it, with any color a mod gives the label", raw);
             if (ModLister.GetActiveModWithIdentifier(QualityColorsId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Quality Colors checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+                testChecks.Skip("the Quality Colors checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -535,7 +517,7 @@ namespace OWTest
                 string.Join("; ", underShoulder.Select(Describe)));
             if (ModLister.GetActiveModWithIdentifier(MedicalSystemId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Medical System Expansion 2 checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+                testChecks.Skip("the Medical System Expansion 2 checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -543,7 +525,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(CharacterEditorId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Character Editor checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+                testChecks.Skip("the Character Editor checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -551,7 +533,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(EbsgId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the EBSG Framework checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+                testChecks.Skip("the EBSG Framework checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -559,7 +541,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(CharacterDevelopmentId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Character Development checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+                testChecks.Skip("the Character Development checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -567,7 +549,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(PsycastsId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Vanilla Psycasts Expanded checks: python3 -I Tests/run.py game --with-mod <its folder> loads it, with Vanilla Expanded Framework");
+                testChecks.Skip("the Vanilla Psycasts Expanded checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it, with Vanilla Expanded Framework");
             }
             else
             {
@@ -575,7 +557,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(ProstheticsId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Expanded Prosthetics and Organ Engineering checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+                testChecks.Skip("the Expanded Prosthetics and Organ Engineering checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -583,7 +565,7 @@ namespace OWTest
             }
             if (ModLister.GetActiveModWithIdentifier(AlphaAnimalsId, ignorePostfix: true) == null)
             {
-                Log.Message(P + "SKIP the Alpha Animals checks: python3 -I Tests/run.py game --with-mod <its folder> loads it, with Vanilla Expanded Framework");
+                testChecks.Skip("the Alpha Animals checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it, with Vanilla Expanded Framework");
             }
             else
             {
@@ -591,7 +573,7 @@ namespace OWTest
             }
             if (!WithCombatExtended)
             {
-                Log.Message(P + "SKIP the Combat Extended checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+                testChecks.Skip("the Combat Extended checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -599,7 +581,7 @@ namespace OWTest
             }
             if (!OldWounds.WhoShot.Loaded)
             {
-                Log.Message(P + "SKIP the Who shot my leg off? checks: python3 -I Tests/run.py game --with-mod <its folder> loads it");
+                testChecks.Skip("the Who shot my leg off? checks", "python3 -I Tests/run.py game --with-mod <its folder> loads it");
             }
             else
             {
@@ -628,7 +610,7 @@ namespace OWTest
             }
             else
             {
-                Log.Message(P + "SKIP the outpost checks: python3 -I Tests/run.py game --with-mod <Vanilla Expanded Framework's folder>"
+                testChecks.Skip("the outpost checks", "python3 -I Tests/run.py game --with-mod <Vanilla Expanded Framework's folder>"
                     + " --with-mod <Vanilla Outposts Expanded's> loads them");
             }
 
@@ -2477,7 +2459,7 @@ namespace OWTest
                 .ToList();
             if (shots.Count == 0)
             {
-                Log.Message(P + "SKIP the checks of another mod's weapons: python3 -I Tests/run.py game --with-mod <Vanilla Expanded Framework's folder>"
+                testChecks.Skip("the checks of another mod's weapons", "python3 -I Tests/run.py game --with-mod <Vanilla Expanded Framework's folder>"
                     + " --with-mod <Vanilla Weapons Expanded's> loads them");
                 return;
             }
@@ -3689,7 +3671,7 @@ namespace OWTest
             RecipeDef inspection = DefDatabase<RecipeDef>.GetNamedSilentFail("SurgicalInspection");
             if (!ModsConfig.AnomalyActive || inspection == null)
             {
-                Log.Message(P + "SKIP the emergence checks: they need Anomaly");
+                testChecks.Skip("the emergence checks", "they need Anomaly");
                 return;
             }
             string doctorName = ((NameTriple)doctor.Name).Nick;
@@ -3763,7 +3745,7 @@ namespace OWTest
         {
             if (!ModsConfig.BiotechActive || GeneDefOf.Deathless == null)
             {
-                Log.Message(P + "SKIP the downed checks: they need Biotech");
+                testChecks.Skip("the downed checks", "they need Biotech");
                 return;
             }
             if (WithCombatExtended)
@@ -3887,7 +3869,7 @@ namespace OWTest
             }
             else
             {
-                Log.Message(P + "SKIP the porcupine quill checks: they need Odyssey");
+                testChecks.Skip("the porcupine quill checks", "they need Odyssey");
             }
             Check(ActionContexts.Depth == 0, "no action frame is left open after Ivy's conditions");
         }
@@ -4271,7 +4253,7 @@ namespace OWTest
             HediffDef invisibility = DefDatabase<HediffDef>.GetNamedSilentFail("HoraxianInvisibility");
             if (!ModsConfig.AnomalyActive || invisibility == null)
             {
-                Log.Message(P + "SKIP the unseen attacker checks: they need Anomaly");
+                testChecks.Skip("the unseen attacker checks", "they need Anomaly");
                 return;
             }
             Pawn ghost = MakeAttacker("Ghost", enemy);
@@ -6227,7 +6209,7 @@ namespace OWTest
             RecipeDef inspection = DefDatabase<RecipeDef>.GetNamedSilentFail("SurgicalInspection");
             if (!ModsConfig.AnomalyActive || inspection == null)
             {
-                Log.Message(P + "SKIP the metalhorror case checks: they need Anomaly");
+                testChecks.Skip("the metalhorror case checks", "they need Anomaly");
                 return;
             }
             string doctorName = ((NameTriple)doctor.Name).Nick;
@@ -6346,7 +6328,7 @@ namespace OWTest
             }
             else
             {
-                Log.Message(P + "SKIP the Royalty checks: they need Royalty");
+                testChecks.Skip("the Royalty checks", "they need Royalty");
             }
             if (ModsConfig.IdeologyActive)
             {
@@ -6354,7 +6336,7 @@ namespace OWTest
             }
             else
             {
-                Log.Message(P + "SKIP the Ideology checks: they need Ideology");
+                testChecks.Skip("the Ideology checks", "they need Ideology");
             }
             if (ModsConfig.BiotechActive)
             {
@@ -6362,7 +6344,7 @@ namespace OWTest
             }
             else
             {
-                Log.Message(P + "SKIP the Biotech source checks: they need Biotech");
+                testChecks.Skip("the Biotech source checks", "they need Biotech");
             }
             if (ModsConfig.OdysseyActive)
             {
@@ -6370,7 +6352,7 @@ namespace OWTest
             }
             else
             {
-                Log.Message(P + "SKIP the orbit checks: they need Odyssey");
+                testChecks.Skip("the orbit checks", "they need Odyssey");
             }
             Check(ActionContexts.Depth == 0, "no action frame is left open after the expansions' sources");
         }
@@ -8701,30 +8683,14 @@ namespace OWTest
         // Counting repeats, as the game's log folds a message the same as the one before it into that one.
         private static int ErrorCount() => Log.Messages.Where(m => m.type == LogMessageType.Error).Sum(m => m.repeats);
 
-        private bool Check(bool ok, string what, string detail = null)
-        {
-            checks++;
-            if (ok)
-            {
-                Log.Message(P + "PASS " + what);
-            }
-            else
-            {
-                failures++;
-                Log.Warning(P + "FAIL " + what + (detail.NullOrEmpty() ? "" : " (" + detail + ")"));
-            }
-            return ok;
-        }
+        private bool Check(bool ok, string what, string detail = null) =>
+            testChecks.Check(ok, what, string.IsNullOrEmpty(detail) ? null : detail);
 
         private void Finish(string abortReason)
         {
             germanTexts?.Dispose();
             germanTexts = null;
-            int errors = ErrorCount() - errorsBefore;
-            // A scenario that made no check tests nothing, so it fails.
-            bool pass = abortReason == null && failures == 0 && errors == 0 && checks > 0;
-            Log.Message(P + "RESULT " + (pass ? "PASS" : "FAIL") + " scenario=" + scenario + TestBatch.ResultId("owtest", pass) + " checks=" + checks + " failed=" + failures + " errors=" + errors
-                + (abortReason == null ? checks == 0 ? " no checks ran" : "" : " aborted: " + abortReason));
+            testChecks.Finish(scenario, abortReason, ErrorCount() - errorsBefore, pass => TestBatch.ResultId("owtest", pass));
             step = 10;
             frames = 0;
         }
@@ -8824,7 +8790,7 @@ namespace OWTest
 
         private static void AbortSwitch(Exception error)
         {
-            Log.Error(OWTestComponent.P + "RESULT FAIL scenario=language checks=0 failed=0 errors=1 aborted: " + error);
+            Log.Error(TestChecks.Abort(OWTestComponent.P, "language", error.ToString(), 1));
             Root.Shutdown();
         }
 
@@ -8841,7 +8807,7 @@ namespace OWTest
             string path = GenFilePaths.FilePathForSavedGame(name);
             if (!File.Exists(path))
             {
-                Log.Error(OWTestComponent.P + "RESULT FAIL checks=0 failed=0 errors=1 aborted: no colony saved at " + path);
+                Log.Error(TestChecks.Abort(OWTestComponent.P, null, "no colony saved at " + path, 1));
                 Root.Shutdown();
                 return;
             }

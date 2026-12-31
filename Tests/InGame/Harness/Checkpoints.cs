@@ -6,6 +6,7 @@ using System.Xml;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
+using RimWorldTests;
 using Verse;
 
 namespace OWTest
@@ -54,7 +55,7 @@ namespace OWTest
         private enum ArmStage { Scar, Shot, Bionic, Removed }
 
         // Each load creates a new GameComponent. Only the test results and expected values travel between games.
-        private static (ArmStage stage, int checks, int failures, int errorsBefore)? resume;
+        private static (ArmStage stage, TestChecks checks, int errorsBefore)? resume;
         private static string expectedArmCause;
         private static int scarId;
         private static int missingArmId;
@@ -94,7 +95,7 @@ namespace OWTest
                 Finish("missing checkpoint " + name);
                 return;
             }
-            resume = (stage, checks, failures, errorsBefore);
+            resume = (stage, testChecks, errorsBefore);
             step = -1; // Wait for the next game's component.
             GameDataSaveLoader.LoadGame(name);
         }
@@ -109,7 +110,7 @@ namespace OWTest
         private void ResumeArmChecks()
         {
             ArmStage stage = resume.Value.stage;
-            (_, checks, failures, errorsBefore) = resume.Value;
+            (_, testChecks, errorsBefore) = resume.Value;
             resume = null;
             Map map = Find.CurrentMap;
             Pawn bob = TestPawn(map, "Bob");

@@ -8,7 +8,7 @@
   <PropertyGroup>
     <AssemblyName>OWTestPlain</AssemblyName>
     <RootNamespace>OWTest</RootNamespace>
-    <HarnessSources>TestLanguage.cs</HarnessSources>
+    <HarnessSources>TestLanguage.cs;TestLog.cs;TestChecks.cs</HarnessSources>
     <TestBuildTargets>$(RimWorldCommonTests)/InGame/Harness.targets</TestBuildTargets>
   </PropertyGroup>
   <Import Project="$(TestBuildTargets)" Condition="Exists('$(TestBuildTargets)')" />

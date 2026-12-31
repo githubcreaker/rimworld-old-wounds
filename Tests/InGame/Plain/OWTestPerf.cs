@@ -7,6 +7,7 @@ using System.Reflection;
 using System.Runtime;
 using System.Text.RegularExpressions;
 using RimWorld;
+using RimWorldTests;
 using Verse;
 using Verse.AI;
 using Verse.AI.Group;
@@ -54,8 +55,7 @@ namespace OWTest
         private readonly string scenario;
         private int step;
         private int frames;
-        private int checks;
-        private int failures;
+        private readonly TestChecks testChecks = new(P);
         // For the load runs: the heap on the first frame after the load, and the wait after it.
         private long heapAtLoad;
         private Stopwatch settling;
@@ -104,8 +104,7 @@ namespace OWTest
                             return;
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
-                        Log.Message(P + "start scenario=" + scenario + " run=" + run + " mods=" + OWPlainComponent.ActiveMods()
-                            + " oldwounds=" + OWPlainComponent.OldWoundsDll());
+                        TestLog.Start(P, scenario, run, "oldwounds", "OldWounds");
                         OWPlainComponent.CheckLanguage(run);
                         if (Setup)
                         {
@@ -749,26 +748,12 @@ namespace OWTest
         private static bool Open(Map map, IntVec3 c, IntVec3 home) =>
             c.Standable(map) && !c.Fogged(map) && map.reachability.CanReach(c, home, PathEndMode.OnCell, TraverseParms.For(TraverseMode.PassDoors));
 
-        private bool Check(bool ok, string what, string detail = null)
-        {
-            checks++;
-            if (ok)
-            {
-                Log.Message(P + "PASS " + what);
-            }
-            else
-            {
-                failures++;
-                Log.Warning(P + "FAIL " + what + (detail == null ? "" : " (" + detail + ")"));
-            }
-            return ok;
-        }
+        private bool Check(bool ok, string what, string detail = null) =>
+            testChecks.Check(ok, what, detail);
 
         private void Finish(string abortReason)
         {
-            bool pass = abortReason == null && failures == 0 && checks > 0;
-            Log.Message(P + "RESULT " + (pass ? "PASS" : "FAIL") + " scenario=" + scenario + " checks=" + checks + " failed=" + failures
-                + (abortReason == null ? "" : " aborted: " + abortReason));
+            testChecks.Finish(scenario, abortReason);
             step = 10;
             frames = 0;
         }
@@ -934,15 +919,15 @@ namespace OWTest
             string save = OWPerfComponent.BattleSaveName;
             if (OWPerfComponent.IsLoad(scenario) && !GenCommandLine.TryGetCommandLineArg("owperfsave", out save))
             {
-                Log.Error("[OWTEST] RESULT FAIL checks=0 failed=0 aborted: the runner found no two battle runs that played the same battle, to load"
-                    + " what they saved");
+                Log.Error(TestChecks.Abort("[OWTEST] ", null,
+                    "the runner found no two battle runs that played the same battle, to load what they saved"));
                 Root.Shutdown();
                 return;
             }
             string path = GenFilePaths.FilePathForSavedGame(save);
             if (!File.Exists(path))
             {
-                Log.Error("[OWTEST] RESULT FAIL checks=0 failed=0 aborted: nothing saved at " + path);
+                Log.Error(TestChecks.Abort("[OWTEST] ", null, "nothing saved at " + path));
                 Root.Shutdown();
                 return;
             }

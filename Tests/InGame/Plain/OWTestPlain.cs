@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using RimWorldTests;
 using Verse;
 
 namespace OWTest
@@ -22,24 +23,7 @@ namespace OWTest
         private readonly bool active;
         private int step;
         private int frames;
-        private int checks;
-        private int failures;
-
-        /// <summary>
-        /// The package IDs of the active mods, the game and its expansions included, in lower case: the runner checks them
-        /// against the list it gave the game, so a run that loaded less than it asked for doesn't pass.
-        /// </summary>
-        internal static string ActiveMods() => string.Join(",", ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId.ToLowerInvariant()));
-
-        /// <summary>
-        /// Where the game loaded Old Wounds' DLL from, by the assembly's name, for the runner to check that it is the test
-        /// copy's: "none" when it isn't loaded, and each path, joined by "|", if more than one copy is.
-        /// </summary>
-        internal static string OldWoundsDll()
-        {
-            List<string> found = AppDomain.CurrentDomain.GetAssemblies().Where(a => a.GetName().Name == "OldWounds").Select(a => a.Location).ToList();
-            return found.Count == 0 ? "none" : string.Join("|", found);
-        }
+        private readonly TestChecks testChecks = new(P);
 
         public OWPlainComponent(Game game)
         {
@@ -62,7 +46,7 @@ namespace OWTest
                             return;
                         }
                         GenCommandLine.TryGetCommandLineArg("owtestrun", out string run);
-                        Log.Message(P + "start scenario=remove run=" + run + " mods=" + ActiveMods() + " oldwounds=" + OldWoundsDll());
+                        TestLog.Start(P, "remove", run, "oldwounds", "OldWounds");
                         CheckLanguage(run);
                         Checks();
                         Finish(null);
@@ -84,7 +68,7 @@ namespace OWTest
         // Both removal and optional performance runs use this loader without a dependency on Old Wounds.
         internal static void CheckLanguage(string run)
         {
-            var problems = RimWorldTests.TestLanguage.Active(P, run, "English");
+            var problems = TestLanguage.Active(P, run, "English");
             if (problems.Count != 0) throw new InvalidOperationException(string.Join("; ", problems));
         }
 
@@ -136,27 +120,13 @@ namespace OWTest
             Check(!saved.Contains("Class=\"OWTest."), "the new save names no class of the loader");
         }
 
-        private bool Check(bool ok, string what)
-        {
-            checks++;
-            if (ok)
-            {
-                Log.Message(P + "PASS " + what);
-            }
-            else
-            {
-                failures++;
-                Log.Warning(P + "FAIL " + what);
-            }
-            return ok;
-        }
+        private bool Check(bool ok, string what) =>
+            testChecks.Check(ok, what);
 
         private void Finish(string abortReason)
         {
             // The runner counts the errors in the whole log, loading the colony included.
-            bool pass = abortReason == null && failures == 0 && checks > 0;
-            Log.Message(P + "RESULT " + (pass ? "PASS" : "FAIL") + " scenario=remove checks=" + checks + " failed=" + failures
-                + (abortReason == null ? "" : " aborted: " + abortReason));
+            testChecks.Finish("remove", abortReason);
             step = 10;
             frames = 0;
         }
@@ -181,7 +151,7 @@ namespace OWTest
             string path = GenFilePaths.FilePathForSavedGame(OWPlainComponent.SaveName);
             if (!File.Exists(path))
             {
-                Log.Error("[OWTEST] RESULT FAIL scenario=remove checks=0 failed=0 aborted: no colony saved at " + path);
+                Log.Error(TestChecks.Abort("[OWTEST] ", "remove", "no colony saved at " + path));
                 Root.Shutdown();
                 return;
             }

@@ -4,6 +4,11 @@ These tests run the mod in RimWorld 1.7 itself, in seven expansion configuration
 
 World generation can queue an `Ideo` for removal and then give it to a faction. Before the first tick of a new test game, the harness calls `TestWorldIdeos.CheckRemovalQueue` from `rimworld-common`. It removes only entries a faction holds and logs each correction with `[OWTEST]`. Loading a save leaves its queue untouched.
 
+The harness and plain loader use the [shared reporting helpers](https://github.com/githubcreaker/rimworld-common/blob/main/Tests/InGame/README.md#report-checks-from-c)
+for startup, checks and results. Use `testChecks.Skip` with a literal check
+name so `validate` can compare it with the release rules. The harness counts
+repeated game errors. The plain loader leaves the log check to the runner.
+
 ## Running them
 
 Use macOS, RimWorld 1.7.5031 or later from Steam, the .NET 10 SDK or newer, Git and Python 3.14 or newer. Install Harmony from the Steam Workshop or set `HARMONY_DIR` to its folder. Set `RIMWORLD_DIR` if the game is outside its default location. The [launcher](../../README.md#shared-development-tools) verifies the pinned shared tools. Close RimWorld before launching tests.

@@ -87,7 +87,10 @@ class Settings(unittest.TestCase):
         logged = set()
         for code in GAME.glob("*/*.cs"):
             logged.update(
-                re.findall(r'"SKIP ([^:"]+):', code.read_text(encoding="utf-8"))
+                re.findall(
+                    r'\btestChecks\.Skip\(\s*"([^"]+)"',
+                    code.read_text(encoding="utf-8"),
+                )
             )
         # The settings page is skipped only in a headless game. Releases draw it.
         self.assertEqual(logged, set(TEST["skips"]) | {"the settings page"})
@@ -188,8 +191,9 @@ class Settings(unittest.TestCase):
             {"language": "German (Deutsch)"},
         )
         # The full harness inherits the shared sources. The plain loader
-        # needs the language checks alone, even for a removal without Harmony.
-        for folder, sources in (("Harness", None), ("Plain", "TestLanguage.cs")):
+        # needs language checks and reporting alone, even for a removal without Harmony.
+        plain = "TestLanguage.cs;TestLog.cs;TestChecks.cs"
+        for folder, sources in (("Harness", None), ("Plain", plain)):
             project = ET.parse(GAME / folder / f"OWTest{folder}.csproj")
             self.assertEqual(
                 project.findtext(".//TestBuildTargets"),
