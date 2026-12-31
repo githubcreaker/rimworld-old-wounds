@@ -83,7 +83,7 @@ namespace OWTest
         private int step;
         private int frames;
         private TestChecks testChecks = new(P);
-        private int errorsBefore;
+        private TestLogMark runLog = TestLogMark.FromStart;
         // The settings page's clicks, after main's checks.
         private Dialog_ModSettings dialog;
         private ShortSettingsWindow shortPage;
@@ -384,7 +384,7 @@ namespace OWTest
         {
             TestLog.Start(P, scenario, run, "oldwounds", "OldWounds", expansions: Expansions());
             // Errors from here on are the tests'. The runner also counts those the game logged as it started.
-            errorsBefore = ErrorCount();
+            runLog = TestLogMark.ForErrors();
             CheckLanguage(TestLanguage.Active(P, run, scenario == "german" || scenario == "language" ? "German (Deutsch)" : "English"),
                 "the game runs in the expected language with its own texts");
             StartupChecks();
@@ -5335,8 +5335,7 @@ namespace OWTest
             const string own = "githubcreaker.OldWounds";
             const string without = "nothing, as only the tests look for it.";
             Type[] takes = { typeof(Pawn), typeof(string) };
-            // Counting repeats, as the game's log folds a message the same as the one before it into that one.
-            int Warned(string text) => Log.Messages.Where(m => m.type == LogMessageType.Warning && m.text.Contains(text)).Sum(m => m.repeats);
+            int Warned(TestLogMark mark, string text) => mark.Count(m => m.type == LogMessageType.Warning && m.text.Contains(text));
             System.Reflection.MethodInfo Look(string package, string type, out string thrown)
             {
                 thrown = null;
@@ -5356,10 +5355,10 @@ namespace OWTest
                 (typeof(BareTool), "beside an overload with none"),
             })
             {
-                int before = Warned(type.FullName + ".Set");
+                TestLogMark before = new();
                 System.Reflection.MethodInfo found = Look(own, type.FullName, out string thrown);
                 Check(found != null && thrown == null && found.DeclaringType == type && found.GetParameters().Select(p => p.ParameterType).SequenceEqual(takes)
-                    && Warned(type.FullName + ".Set") == before,
+                    && Warned(before, type.FullName + ".Set") == 0,
                     "a loaded mod's static void Set(Pawn, string) is found " + what + ", and nothing is said", thrown ?? found?.ToString() ?? "none");
             }
             foreach ((string type, string what) in new (string, string)[]
@@ -5370,16 +5369,16 @@ namespace OWTest
             })
             {
                 string warning = "[Old Wounds] Old Wounds is loaded, but has no method static void " + type + ".Set(Pawn, string): " + without;
-                int before = Warned(warning);
+                TestLogMark before = new();
                 System.Reflection.MethodInfo first = Look(own, type, out string thrown);
                 System.Reflection.MethodInfo second = Look(own, type, out string thrownAgain);
-                int warned = Warned(warning) - before;
+                int warned = Warned(before, warning);
                 Check(first == null && second == null && thrown == null && thrownAgain == null && warned == 1,
                     "for " + what + ", none is found, nothing throws, and the missing method is warned of once, with what goes without it",
                     thrown ?? thrownAgain ?? warned + " warning(s)");
             }
             System.Reflection.MethodInfo absent = Look("owtest.nosuchmod", typeof(ExactTool).FullName, out string notLoaded);
-            Check(absent == null && notLoaded == null && Warned("owtest.nosuchmod") == 0, "a method of a mod not loaded isn't looked for, and nothing is said");
+            Check(absent == null && notLoaded == null && Warned(TestLogMark.FromStart, "owtest.nosuchmod") == 0, "a method of a mod not loaded isn't looked for, and nothing is said");
         }
 
         private const string PatchThrowText = "a test patch's own exception";
@@ -5501,12 +5500,13 @@ namespace OWTest
                 logged.Sum(m => m.repeats) + " summary(ies):\n" + string.Join("\n--\n", said) + "\nexpected:\n" + expected);
             Check(OldWounds.Diagnostics.Summary() == expected, "the summary, put together again, is the one in the log", OldWounds.Diagnostics.Summary());
 
-            int Said() => Log.Messages.Where(m => m.text.StartsWith(header, StringComparison.Ordinal)).Sum(m => m.repeats);
-            int before = Said();
+            int Said(TestLogMark mark) => mark.Count(m => m.text.StartsWith(header, StringComparison.Ordinal));
+            TestLogMark before = new();
             OldWounds.Diagnostics.Report(false);
-            int withoutDevMode = Said() - before;
+            int withoutDevMode = Said(before);
+            before = new TestLogMark();
             OldWounds.Diagnostics.Report(true);
-            int withDevMode = Said() - before - withoutDevMode;
+            int withDevMode = Said(before);
             Check(withoutDevMode == 0 && withDevMode == 1, "the summary is put in the log in developer mode only",
                 withoutDevMode + " without developer mode, " + withDevMode + " with it");
 
@@ -5698,24 +5698,24 @@ namespace OWTest
             string At(string template, string place, OldWoundsSettings with = null) => WithTexts(new Dictionary<string, string> { ["OldWounds.Place"] = template },
                 () => TimeLine.Format(with ?? only, "date", 0, 34, place));
             Dictionary<string, string[]> forms = new Dictionary<string, string[]> { ["caravan"] = new[] { "caravan", "caravane" } };
-            int errors = ErrorCount();
+            TestLogMark errorMark = TestLogMark.ForErrors();
             string[] french = WithLanguage(new LanguageWorker_French(), forms, () => new[]
             {
                 At("près de {PLACE}", "Alix  de Anna"), At("près de {PLACE}", "Le Havre"), At("près de {PLACE}", "Camp de Alix"),
             });
-            Check(french.SequenceEqual(new[] { "Près d'Alix  de Anna", "Près de Le Havre", "Près de Camp de Alix" }) && ErrorCount() == errors,
+            Check(french.SequenceEqual(new[] { "Près d'Alix  de Anna", "Près de Le Havre", "Près de Camp de Alix" }) && errorMark.ErrorCount == 0,
                 "in French, \"de\" before a place is shortened as the language wants, and the place's own name stays as it is", string.Join(" / ", french));
             string[] german = WithLanguage(new LanguageWorker_German(), forms, () => new[]
             {
                 At("bei {PLACE}", "Rowan's Rest"), At("bei {PLACE}", "Oscar's"), At("{PLACE}'s Lager", "Rowan's Rest"), At("{PLACE}'s Lager", "Camp Alice"), At("{PLACE}'s Lager", "Max"),
             });
-            Check(german.SequenceEqual(new[] { "Bei Rowan's Rest", "Bei Oscar's", "Rowan's Rests Lager", "Camp Alice' Lager", "Max' Lager" }) && ErrorCount() == errors,
+            Check(german.SequenceEqual(new[] { "Bei Rowan's Rest", "Bei Oscar's", "Rowan's Rests Lager", "Camp Alice' Lager", "Max' Lager" }) && errorMark.ErrorCount == 0,
                 "in German, an \"'s\" after a place is written as the language wants, and one in its name stays", string.Join(" / ", german));
             string[] korean = WithLanguage(new LanguageWorker_Korean(), forms, () => new[]
             {
                 At("{PLACE}(으)로", "큰  산"), At("{PLACE}(으)로", "바다"), At("{PLACE}(으)로", "'산'"), At("{PLACE}(으)로", "산(을)를 바다"),
             });
-            Check(korean.SequenceEqual(new[] { "큰  산으로", "바다로", "'산'으로", "산(을)를 바다로" }) && ErrorCount() == errors,
+            Check(korean.SequenceEqual(new[] { "큰  산으로", "바다로", "'산'으로", "산(을)를 바다로" }) && errorMark.ErrorCount == 0,
                 "in Korean, the particle after a place goes by its last letter, and one in its name stays", string.Join(" / ", korean));
 
             OldWoundsSettings first = new OldWoundsSettings { showTime = false };
@@ -5728,14 +5728,14 @@ namespace OWTest
             Check(english.SequenceEqual(new[]
                 {
                     "fort: alpha · age 34", "At fort: alpha · age 34", "At a · age 34", "Age 34", "<b>fort</b>: A east", "a  A east or a  A east", "At Camp  now",
-                }) && ErrorCount() == errors,
+                }) && errorMark.ErrorCount == 0,
                 "a line that starts with a place's name keeps its small letter, and any other starts with a capital", string.Join(" / ", english));
             string[] asked = WithLanguage(null, forms, () => new[]
             {
                 At("in {lookup: {PLACE}; owtest; 1}", "caravan"), At("in {lookup: {PLACE}; owtest; 1}", "Sector A east"), At("in {PLACE_definite}", "sector A  east"),
                 At("in {replace: {PLACE}; \"east\"-\"west\"}", "Sector A east"),
             });
-            Check(asked.SequenceEqual(new[] { "In caravane", "In Sector A east", "In the sector A  east", "In Sector A west" }) && ErrorCount() == errors,
+            Check(asked.SequenceEqual(new[] { "In caravane", "In Sector A east", "In the sector A  east", "In Sector A west" }) && errorMark.ErrorCount == 0,
                 "a form a translation asks for of a place is given, with nothing else of it changed", string.Join(" / ", asked));
         }
 
@@ -6867,22 +6867,22 @@ namespace OWTest
                     language.keyedReplacements.Remove(key);
                 }
             }
-            int errors = ErrorCount();
+            TestLogMark errorMark = TestLogMark.ForErrors();
             string many = Run("{COUNT} {COUNT_multiple ? times : time}", 3.Named("COUNT"));
             string once = Run("{COUNT} {COUNT_multiple ? times : time}", 1.Named("COUNT"));
             string article = Run("{CAUSE_indefinite}, then {CAUSE}", "operation by Mara: install arm".Named("CAUSE"));
             string named = Run("{CAUSE} ({COUNT})", "{COUNT_multiple ? x : y}".Named("CAUSE"), 2.Named("COUNT"));
             Check(many == "3 times" && once == "1 time" && article == "an operation by Mara: install arm, then operation by Mara: install arm"
-                && named == "{COUNT_multiple ? x : y} (2)" && ErrorCount() == errors,
+                && named == "{COUNT_multiple ? x : y} (2)" && errorMark.ErrorCount == 0,
                 "a translation's {COUNT_multiple ? ...} and {CAUSE_indefinite} resolve as the game's own, nothing after a colon capitalized, and a name holding one shows as it is",
                 many + " / " + once + " / " + article + " / " + named);
             // A token inside another's arguments, as the game's own translations write them.
-            errors = ErrorCount();
+            errorMark = TestLogMark.ForErrors();
             string nestedMany = Run("{COUNT_multiple ? {COUNT} hits : one hit}", 2.Named("COUNT"));
             string nestedOnce = Run("{COUNT_multiple ? {COUNT} hits : one hit}", 1.Named("COUNT"));
             string nestedName = Run("{COUNT_multiple ? {NAME} hits : one hit}", 2.Named("COUNT"), "{COUNT}".Named("NAME"));
             string unknown = Run("{NOPE}, {NOPE_x ? a : b}");
-            Check(nestedMany == "2 hits" && nestedOnce == "one hit" && nestedName == "{COUNT} hits" && unknown == "{NOPE}, {NOPE_x ? a : b}" && ErrorCount() == errors,
+            Check(nestedMany == "2 hits" && nestedOnce == "one hit" && nestedName == "{COUNT} hits" && unknown == "{NOPE}, {NOPE_x ? a : b}" && errorMark.ErrorCount == 0,
                 "a token inside another's arguments resolves as in the game's own texts, a name in it shows as it is, and a token with no argument stays",
                 nestedMany + " / " + nestedOnce + " / " + nestedName + " / " + unknown);
         }
@@ -6896,18 +6896,18 @@ namespace OWTest
         {
             const string key = "OldWounds.OWTestNoun";
             string Run(string template, params NamedArgument[] args) => WithTexts(new Dictionary<string, string> { [key] = template }, () => CauseText.Fill(key, args));
-            int errors = ErrorCount();
+            TestLogMark errorMark = TestLogMark.ForErrors();
             Noun vex = Noun.Name("Vex", ColoredText.NameColor, Gender.Female);
             string[] asked = new[] { Noun.Label("warg"), Noun.Label("elephant"), vex, Noun.Name("Warg 3", null, Gender.Male) }
                 .Select(n => Run("{NAME}, {NAME_indefinite}, {NAME_definite}, {NAME_gender ? he : she}, {NAME_possessive}", n.Named("NAME"))).ToArray();
             string n1 = Named("Vex");
             Check(asked.SequenceEqual(new[] { "warg, a warg, the warg, he, his", "elephant, an elephant, the elephant, he, his", n1 + ", " + n1 + ", " + n1 + ", she, her",
-                    "Warg 3, Warg 3, Warg 3, he, his" }) && ErrorCount() == errors,
+                    "Warg 3, Warg 3, Warg 3, he, his" }) && errorMark.ErrorCount == 0,
                 "a label takes the language's articles, a name and a number none, and each its gender", string.Join(" / ", asked));
             string nested = Run("{COUNT_multiple ? {COUNT} by {NAME_definite}, {NAME_gender ? his : her} own : one}", 2.Named("COUNT"), vex.Named("NAME"));
             Pawn pawn = map.mapPawns.FreeColonists.First(p => p.Name != null);
             string live = Run("{PAWN_labelShort} is a {PAWN_humanlike ? person : beast}", Noun.Name(pawn.LabelShort, ColoredText.NameColor, pawn: pawn).Named("PAWN"));
-            Check(nested == "2 by " + n1 + ", her own" && live == Named(pawn.LabelShort) + " is a person" && ErrorCount() == errors,
+            Check(nested == "2 by " + n1 + ", her own" && live == Named(pawn.LabelShort) + " is a person" && errorMark.ErrorCount == 0,
                 "the same inside another's options, and a pawn still there takes what it does in the game's texts", nested + " / " + live);
 
             string found = null, missed = null, french = null, frenchNested = null, period = null, finished = null;
@@ -6925,10 +6925,10 @@ namespace OWTest
                 return period = WithTexts(new Dictionary<string, string> { ["OldWounds.OnRecord"] = "moins de {PERIOD}", ["OldWounds.LessThanAnHour"] = "une heure" },
                     () => TimeLine.OnRecord(new OldWoundsSettings(), 1));
             });
-            Check(found == "by " + Named("Vexa") && missed == "by " + Named("Mara") && ErrorCount() == errors,
+            Check(found == "by " + Named("Vexa") && missed == "by " + Named("Mara") && errorMark.ErrorCount == 0,
                 "a highlighted name is found in a lookup table, its form highlighted, and one not there stays as it is", found + " / " + missed);
             Check(french == "opération d'" + Named("Alix") + ", par l'éléphant" && frenchNested == "à cause d'" + Named("Alix") + " (Union)"
-                && period == "moins d'" + Timed("une heure") && ErrorCount() == errors,
+                && period == "moins d'" + Timed("une heure") && errorMark.ErrorCount == 0,
                 "French's own fixes reach a highlighted name, one inside a cause and a highlighted time", french + " / " + frenchNested + " / " + period);
             Check(finished == "[de Alix]", "the cause line leaves a finished sentence unchanged", finished);
 
@@ -6952,7 +6952,7 @@ namespace OWTest
         {
             const string key = "OldWounds.OWTestToken";
             string Run(string template, params NamedArgument[] args) => WithTexts(new Dictionary<string, string> { [key] = template }, () => CauseText.Fill(key, args));
-            int errors = ErrorCount();
+            TestLogMark errorMark = TestLogMark.ForErrors();
             string n1 = Named("Vex");
 
             // A cause with a colon in it, as an operation has, and a name a player gave a colon, a semicolon and braces.
@@ -6977,7 +6977,7 @@ namespace OWTest
             };
             Check(operation == "operation by " + Named("Mara") + ": remove part" && nested[0] == "3 times by " + operation && nested[1] == "once"
                 && nested[2] == "she, " + Named(odd) && nested[3] == "person by " + operation
-                && nested[4] == "her " + operation && nested[5] == "3 раза, " + operation && ErrorCount() == errors,
+                && nested[4] == "her " + operation && nested[5] == "3 раза, " + operation && errorMark.ErrorCount == 0,
                 "a colon, a semicolon or a brace in a cause or a name doesn't end the option it is put in", string.Join(" / ", nested));
             Dictionary<string, string[]> forms = new Dictionary<string, string[]>
             {
@@ -6991,7 +6991,7 @@ namespace OWTest
                 Run("{COUNT_multiple ? {lookup: {NAME}; owtest; 1}; {CAUSE} : once}", 2.Named("COUNT"), "a;b".Named("NAME"), cause),
                 Run("{lookup: {replace: {NAME}; \"Rex\"-\"Vex\"}; owtest; 1}", "Rex".Named("NAME")),
             });
-            Check(functions.SequenceEqual(new[] { Named("Rex: the; {NAME}"), "c;d", "c;d; " + operation, "Vexa" }) && ErrorCount() == errors,
+            Check(functions.SequenceEqual(new[] { Named("Rex: the; {NAME}"), "c;d", "c;d; " + operation, "Vexa" }) && errorMark.ErrorCount == 0,
                 "nor does one end a function's argument, and a function inside another resolves first", string.Join(" / ", functions));
 
             // An escape ends at the first closing brace. The next separator or placeholder still belongs to the surrounding text.
@@ -7005,7 +7005,7 @@ namespace OWTest
                 Run("{COUNT_multiple ? {replace: {{X}; \"X\"-\"Y\"} : once}", 2.Named("COUNT")),
                 Run("{replace: {{X}; unfinished", name),
             };
-            Check(escaped.SequenceEqual(new[] { "{NAME} / Vex", "{Y / Vex", "OK", "{X", "{Y", "{replace: {{X}; unfinished" }) && ErrorCount() == errors,
+            Check(escaped.SequenceEqual(new[] { "{NAME} / Vex", "{Y / Vex", "OK", "{X", "{Y", "{replace: {{X}; unfinished" }) && errorMark.ErrorCount == 0,
                 "escaped braces inside functions and choices leave later arguments and placeholders intact", string.Join(" / ", escaped));
 
             // Capitals: what the translation or the table gives stays, with names highlighted or not; what a lookup has no
@@ -7023,7 +7023,7 @@ namespace OWTest
                 string[] expected = new[] { "vex", "vex", "Thing", "Vexa", "same", "Mara", "Vex" }.Select(Shown).ToArray();
                 string[] english = WithLanguage(null, forms, Asked);
                 string[] russian = WithLanguage(new LanguageWorker_Russian(), forms, () => Asked().Append(Ask(lookup, "Vex (Red Band)")).ToArray());
-                Check(english.SequenceEqual(expected) && russian.SequenceEqual(expected.Append(Shown("Vexa (Red Band)"))) && ErrorCount() == errors,
+                Check(english.SequenceEqual(expected) && russian.SequenceEqual(expected.Append(Shown("Vexa (Red Band)"))) && errorMark.ErrorCount == 0,
                     "a form a translation or a table gives keeps its capitals, and a word with no entry its own, " + (color.HasValue ? "highlighted" : "not highlighted"),
                     string.Join(" / ", english) + " // " + string.Join(" / ", russian));
             }
@@ -7037,7 +7037,7 @@ namespace OWTest
             string form = WithLanguage(new LanguageWorker_Russian(), forms, () => Run("{NAME}: {lookup: {WEAPON}; owtest; 1}", Noun.Name("Vex", ColoredText.NameColor).Named("NAME"), rifle));
             string replaced = Run("{replace: {WEAPON}; \"old\"-\"very old\"}", rifle);
             Check(repeated == n1 + " + " + n1 && mixed == n1 + ", " + operation + ", " + n1 && form == n1 + ": new rifle (" + good + ")"
-                && replaced == "very old rifle (" + good + ")" && ErrorCount() == errors,
+                && replaced == "very old rifle (" + good + ")" && errorMark.ErrorCount == 0,
                 "a highlight stays each time its name shows, and on a weapon's quality with the weapon in another form", string.Join(" / ", repeated, mixed, form, replaced));
 
             // Gender, asked for by itself: that of the one named, from the game's own words for it.
@@ -7071,7 +7071,7 @@ namespace OWTest
             string female = Gender.Female.GetLabel();
             string none = Gender.None.GetLabel();
             Check(genders.SequenceEqual(new[] { female + ", she, she", "cow, she, she", Gender.Male.GetLabel() + ", he, he", female, female + ": Rat 1", none + ", it: Lancer 1, remove part" })
-                && SavedLabel.Of(PawnKindDef.Named("Muffalo")).Animal && !SavedLabel.Of(pawn).Animal && ErrorCount() == errors,
+                && SavedLabel.Of(PawnKindDef.Named("Muffalo")).Animal && !SavedLabel.Of(pawn).Animal && errorMark.ErrorCount == 0,
                 "a gender asked for by itself is that of the one named, as its choices and pronouns have it, and a label's its word's", string.Join(" / ", genders));
 
             // The preview keeps its example across draws. Invalidate its description around the temporary translation.
@@ -7083,7 +7083,7 @@ namespace OWTest
                 {
                     ["OldWounds.AttackerDetails"] = "{NAME} ({NAME_gender ? male : female}, {NAME_gender ? M : F : N}, {NAME_pronoun}) {DETAILS}",
                 }, () => Strip((string)AccessTools.Method(typeof(SettingsWindow), "SampleCauseLine").Invoke(null, null)));
-                Check(preview.Contains("Vex (female, F, she)") && ErrorCount() == errors,
+                Check(preview.Contains("Vex (female, F, she)") && errorMark.ErrorCount == 0,
                     "the preview uses Vex's gender for both choices and for her pronoun", preview);
                 SavedLabel missing = SavedLabel.Of(null, Gender.Female);
                 Check(missing.Gender == Gender.Female && missing.Now == null, "the example keeps its gender even without the gunner kind");
@@ -7114,9 +7114,9 @@ namespace OWTest
                 evidence = Evidence.Observed, attacker = "Vex", attackerNamed = true, weaponDef = "OWTest_NoSuchGun", weaponLabel = "old rifle",
                 quality = (int)QualityCategory.Legendary + 3, tick = Find.TickManager.TicksGame,
             });
-            int errors = ErrorCount();
+            TestLogMark errorMark = TestLogMark.ForErrors();
             string tip = Tip(cut, yan);
-            Check(tip.Contains("Cause: Vex, with old rifle") && !tip.Contains("old rifle (") && ErrorCount() == errors,
+            Check(tip.Contains("Cause: Vex, with old rifle") && !tip.Contains("old rifle (") && errorMark.ErrorCount == 0,
                 "a weapon quality the game can't label is left out, and the tooltip still shows the cause, with nothing logged", tip);
             // One beyond the byte the game keeps a quality in, as from a damaged save, would wrap round to "good".
             if (Cause(cut) is WoundCause wrapped)
@@ -7124,7 +7124,7 @@ namespace OWTest
                 wrapped.quality = byte.MaxValue + 1 + (int)QualityCategory.Good;
             }
             tip = Tip(cut, yan);
-            Check(tip.Contains("Cause: Vex, with old rifle") && !tip.Contains("old rifle (") && ErrorCount() == errors,
+            Check(tip.Contains("Cause: Vex, with old rifle") && !tip.Contains("old rifle (") && errorMark.ErrorCount == 0,
                 "a weapon quality beyond the game's range is left out too, not wrapped round to another", tip);
             // Gone before the save, which then holds no cause the game couldn't have recorded.
             yan.health.RemoveHediff(cut);
@@ -8680,9 +8680,6 @@ namespace OWTest
             c.merges, c.sharedMerges == null ? "-" : string.Join(",", c.sharedMerges),
         }) + (c.last != null ? "|last:" + Fields(c.last) : "");
 
-        // Counting repeats, as the game's log folds a message the same as the one before it into that one.
-        private static int ErrorCount() => Log.Messages.Where(m => m.type == LogMessageType.Error).Sum(m => m.repeats);
-
         private bool Check(bool ok, string what, string detail = null) =>
             testChecks.Check(ok, what, string.IsNullOrEmpty(detail) ? null : detail);
 
@@ -8690,7 +8687,7 @@ namespace OWTest
         {
             germanTexts?.Dispose();
             germanTexts = null;
-            testChecks.Finish(scenario, abortReason, ErrorCount() - errorsBefore, pass => TestBatch.ResultId("owtest", pass));
+            testChecks.Finish(scenario, abortReason, runLog.ErrorCount, pass => TestBatch.ResultId("owtest", pass));
             step = 10;
             frames = 0;
         }
