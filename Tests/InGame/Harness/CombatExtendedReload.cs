@@ -30,6 +30,7 @@ namespace OWTest
                 shooter.equipment.AddEquipment(Rated(rifle, QualityCategory.Legendary));
                 ArrivingRound(map, shooter, Mortar, MortarRound);
                 Check(original.Destroyed && Flying(map).Except(before).Count() == 2, "the fired rifle is gone with both shots still in flight");
+                LandFragment(map, shooter);
                 if (ModsConfig.AnomalyActive)
                 {
                     FireBeforeDeath(map, rifle);
@@ -41,6 +42,7 @@ namespace OWTest
 
         private void ShotsAfterReload(Map map)
         {
+            FusedFragmentsAfterReload(map);
             if (ModsConfig.AnomalyActive)
             {
                 LostShooterAfterReload(map);
@@ -103,6 +105,7 @@ namespace OWTest
             GenSpawn.Spawn(gun, ghost.Position, map);
             ghost.equipment.AddEquipment(launcher);
             Fired(map, GrenadeRound, ghost, launcher, CombatCell(map), height: 5f);
+            LandFragment(map, ghost);
             ghost.Kill(null);
             Check(ghost.Dead && ghost.Destroyed && gun.Spawned && launcher.Spawned, "both guns survive the hidden shooter");
         }
@@ -283,13 +286,14 @@ namespace OWTest
             // Two distinct, visible turrets can merge without a common attacker. Their common gun remains public.
             IntVec3 cell = CombatCell(map);
             ThingDef launcher = ThingDef.Named("CE_GrenadeLauncher");
-            Explosion Grenade()
+            Explosion Grenade(Thing by, QualityCategory quality)
             {
-                Thing turret = ThingMaker.MakeThing(ThingDef.Named("Turret_AutoChargeBlaster"));
-                Thing shot = Fired(map, ThingDef.Named("Bullet_40x46mmGrenade_EMP"), turret, Rated(launcher, QualityCategory.Good), cell);
+                Thing shot = Fired(map, ThingDef.Named("Bullet_40x46mmGrenade_EMP"), by, Rated(launcher, quality), cell);
                 return CreatedBlasts(map, () => Hit(shot, null)).Single();
             }
-            Explosion first = Grenade(), both = Grenade();
+            Thing turret = ThingMaker.MakeThing(ThingDef.Named("Turret_AutoChargeBlaster"));
+            Explosion first = Grenade(turret, QualityCategory.Good);
+            Explosion both = Grenade(ThingMaker.MakeThing(turret.def), QualityCategory.Good);
             Check(WasMerged(first), "blasts from two different turrets merged");
             DropBlast(first);
             ReloadBlast(both);
@@ -297,6 +301,29 @@ namespace OWTest
             var burns = ListedWounds(shared);
             Check(burns.Count > 0 && burns.All(h => Cause(h) is WoundCause c && c.Attacker == null && c.WeaponDef == launcher.defName
                 && c.quality == (int)QualityCategory.Good && c.blastWeapon && !c.Unseen), "different visible shooters keep the shared weapon", Details(shared));
+
+            // The same shooter fired the same kind of gun, but neither item's quality is common.
+            foreach (bool reverse in new[] { false, true })
+            foreach (bool reload in new[] { false, true })
+            {
+                cell = CombatCell(map);
+                Explosion a = Grenade(visible, reverse ? QualityCategory.Legendary : QualityCategory.Good);
+                Explosion b = Grenade(visible, reverse ? QualityCategory.Good : QualityCategory.Legendary);
+                Check(WasMerged(a), "two EMP blasts from guns of different qualities merge");
+                DropBlast(a);
+                if (reload)
+                {
+                    ReloadBlast(b);
+                }
+                string name = (reverse ? "Amber" : "Copper") + (reload ? "Saved" : "Live");
+                Pawn mixed = Strike(map, name, b, 22);
+                var injuries = ListedWounds(mixed);
+                Check(injuries.Count > 0 && injuries.All(h => Cause(h) is WoundCause c && c.Attacker == "Beacon"
+                    && c.WeaponDef == launcher.defName && c.blastWeapon && c.quality == -1
+                    && WithoutSentence(h, () => ModLines(Tip(h, mixed))) is string tip
+                    && !tip.Contains("(good)") && !tip.Contains("(legendary)")),
+                    name + " keeps the shared shooter and launcher without either quality", Details(mixed));
+            }
 
             if (!ModsConfig.AnomalyActive)
             {

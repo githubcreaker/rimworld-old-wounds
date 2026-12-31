@@ -249,5 +249,6 @@ configs = ["core"]
 mods = [
     { workshop_id = "2023507013", package_id = "OskarPotocki.VanillaFactionsExpanded.Core", name = "Vanilla Expanded Framework" },
     { workshop_id = "1814383360", package_id = "VanillaExpanded.VWE", name = "Vanilla Weapons Expanded" },
+    { workshop_id = "2329126791", package_id = "VanillaExpanded.VWEHW", name = "Vanilla Weapons Expanded - Heavy Weapons" },
     { workshop_id = "2890901044", package_id = "CETeam.CombatExtended", name = "Combat Extended" },
 ]

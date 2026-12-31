@@ -151,6 +151,17 @@ namespace OldWounds
             {
                 return;
             }
+            BlastSource saved = LookNamed(source);
+            if (saved != null)
+            {
+                sources.AddOrUpdate(blast, saved);
+            }
+        }
+
+        // A CE fragment can outlive its parent and detonate after a save. Use the same fields and
+        // visibility rules as a pending explosion. Only loading creates a source.
+        internal static BlastSource LookNamed(BlastSource source)
+        {
             SavedLabel exploded = source?.Exploded;
             int combined = source?.combinedBy ?? -1;
             bool fromRound = source?.fromRound == true;
@@ -165,9 +176,10 @@ namespace OldWounds
             }
             if (Scribe.mode == LoadSaveMode.LoadingVars && (exploded != null || weapon != null || combined >= 0))
             {
-                sources.AddOrUpdate(blast, new BlastSource(exploded, weapon, weaponLabel, quality,
-                    fromRound: fromRound, anonymousWeapon: anonymous) { combinedBy = combined });
+                return new BlastSource(exploded, weapon, weaponLabel, quality,
+                    fromRound: fromRound, anonymousWeapon: anonymous) { combinedBy = combined };
             }
+            return null;
         }
 
         private static void LookWeapon(BlastSource source, out string weapon, out string label, out int quality)

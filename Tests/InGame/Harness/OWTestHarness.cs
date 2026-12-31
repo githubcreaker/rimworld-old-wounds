@@ -890,7 +890,7 @@ namespace OWTest
             // The colony is saved, with what load must find again, and no fire, which could burn someone before it looks.
             if (WithCombatExtended)
             {
-                ClearIncendiaries(map);
+                ClearIncendiaries(map, "on reload");
             }
             PutOutFires(map);
             SaveColony(map);
@@ -2463,7 +2463,7 @@ namespace OWTest
         /// of good quality, at a colonist of his own, through the weapon's own verb, as a colonist ordered to attack does:
         /// warm-up, burst, the projectiles flying and any blast spreading while the game runs; from far enough for the
         /// weapon's minimum range. Until one of the weapon's shots wounds the colonist, twelve bursts at most, each from the
-        /// same two cells. Each wound of every burst, and the latest injury merged into it, records Wes and the weapon, and
+        /// same distance. Each wound of every burst, and the latest injury merged into it, records Wes and the weapon, and
         /// none is made worse by the shot that made it. Only a flamethrower's wounds can lack the weapon: burns from a fire
         /// it started, which record that fire, or Wes where the fire knows who lit it. With no flame, a wound is made worse
         /// only by a later shot, once each, as its count of merges, watched tick by tick and burst by burst, shows.
@@ -2482,7 +2482,9 @@ namespace OWTest
                 return;
             }
             string aFire = ThingDefOf.Fire.label;
-            Pawn wes = MakeColonist("Wes", map, violent: true);
+            // The Pyromaniac thought scans the weapon's full range, which can exceed the radial search limit in Combat Extended.
+            Pawn wes = MakeColonist("Wes", map, violent: true, prohibitedTraits: new[] { TraitDefOf.Pyromaniac });
+            Check(!wes.story.traits.HasTrait(TraitDefOf.Pyromaniac), "Wes can fire the long-range weapons without a Pyromaniac thought");
             wes.skills.GetSkill(SkillDefOf.Shooting).Level = SkillRecord.MaxLevel;
             List<IntVec3> lanes = new List<IntVec3>();
             foreach ((ModMetaData mod, ThingDef weapon, string name, bool fire) in shots)
@@ -2491,12 +2493,20 @@ namespace OWTest
                 {
                     continue;
                 }
+                // A puddle or soaked pawn left by a previous test can start a new fire during the
+                // next weapon's warm-up. Clear the fuel before taking the bystanders' baseline.
+                if (WithCombatExtended)
+                {
+                    ClearIncendiaries(map, "before firing the " + weapon.label);
+                    PutOutFires(map);
+                }
                 VerbProperties verb = weapon.Verbs[0];
                 // The CE charged rocket's blast reaches eight cells and its fragments travel much farther.
                 // Keep Wes outside their reach and allow for the other pawns walking during the warm-up.
                 bool rocket = WithCombatExtended && weapon.defName == "VWE_Gun_ChargeRocketLauncher";
                 List<Pawn> bystanders = rocket ? TestPawns(map).Where(p => p != wes).ToList() : null;
-                int length = Math.Max(rocket ? 40 : 8, Mathf.CeilToInt(verb.minRange) + 2);
+                // The two Combat Extended flamers can miss with an entire burst at eight cells.
+                int length = Math.Max(rocket ? 40 : WithCombatExtended && fire ? 5 : 8, Mathf.CeilToInt(verb.minRange) + 2);
                 IntVec3 from = IntVec3.Invalid, to = IntVec3.Invalid;
                 if (!Check(length < verb.range && TryFindLane(map, lanes, length, bystanders, out from, out to),
                         "the map has room to fire the " + weapon.label + " from " + length + " cells", "map " + map.Size))
@@ -2541,8 +2551,22 @@ namespace OWTest
                 // clear, so both are put back in their cells before each burst.
                 List<Hediff> wounds = new List<Hediff>();
                 List<int> bursts = new List<int>();
+                // Compare the game's own health data even if the mod misses the attacker, the weapon or the whole wound.
+                IEnumerable<Hediff> Injuries(Pawn p) => p.health.hediffSet.hediffs.Where(h => h is Hediff_Injury or Hediff_MissingPart);
+                var beforeRocket = bystanders?.Append(wes).ToDictionary(p => p, p => Injuries(p).ToDictionary(h => h, h => h.Severity));
                 for (int burst = 0; burst < 12 && !wounds.Any(h => ByWeapon(h) != null); burst++)
                 {
+                    // Other pawns can walk into the lane. A refused cast advances no time, so
+                    // repeating it in those cells can use up every retry without firing a shot.
+                    if (WithCombatExtended && burst > 0 && bursts[burst - 1] == 0)
+                    {
+                        if (!Check(TryFindLane(map, lanes, length, bystanders, out from, out to),
+                            "a fresh lane is clear for the " + weapon.label + " after no shots fired"))
+                        {
+                            break;
+                        }
+                        lanes.Add(from);
+                    }
                     Stand(wes, from);
                     Stand(target, to);
                     Dictionary<Hediff, int> atStart = Eligible().ToDictionary(h => h, MergesOf);
@@ -2559,11 +2583,10 @@ namespace OWTest
                 }
                 Log.Message(P + "the " + weapon.label + " (" + verb.verbClass?.FullName + ") gave " + name + ", in bursts of "
                     + string.Join(", ", bursts) + " shots: " + (wounds.Count == 0 ? "nothing" : string.Join("; ", wounds.Select(Describe))));
-                if (rocket)
+                if (beforeRocket != null)
                 {
-                    bool HitByRocket(WoundCause c) => c?.Attacker == "Wes" && c.WeaponDef == weapon.defName;
-                    var struck = bystanders.Append(wes).Where(p => ListedWounds(p).Any(h =>
-                        HitByRocket(Cause(h)) || HitByRocket(Cause(h)?.Last))).ToList();
+                    var struck = beforeRocket.Keys.Where(p => p.Dead || Injuries(p).Any(h =>
+                        !beforeRocket[p].TryGetValue(h, out float severity) || h.Severity > severity)).ToList();
                     Check(struck.Count == 0, "the charged rocket misses Wes and the other checks' pawns",
                         string.Join("; ", struck.Select(p => p.LabelShort + " " + Details(p))));
                 }
@@ -2689,10 +2712,7 @@ namespace OWTest
                     }
                 }
             }
-            foreach (Thing fire in map.listerThings.ThingsOfDef(ThingDefOf.Fire).ToList())
-            {
-                fire.Destroy();
-            }
+            PutOutFires(map);
             shots = (int)(shooter.records.GetValue(RecordDefOf.ShotsFired) - shotsBefore);
             List<Hediff> wounds = target.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
             if (wounds.Count == 0)
@@ -3452,6 +3472,20 @@ namespace OWTest
                 const string fired = "<oldWoundsHadLauncher>True</oldWoundsHadLauncher>";
                 string again = Rewritten(fired, () => CombatExtended.ExposeLauncher(grenade, false));
                 Check(again == fired, "a local round without its shooter keeps that fact across another save", again);
+                foreach (string origin in new[]
+                {
+                    "<oldWoundsWeapon>VWE_Gun_ChargeRocketLauncher</oldWoundsWeapon><oldWoundsWeaponLabel>charge missile launcher</oldWoundsWeaponLabel>"
+                        + "<oldWoundsWeaponQuality>4</oldWoundsWeaponQuality>",
+                    "<oldWoundsExplodedLabel>IED trap</oldWoundsExplodedLabel><oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>"
+                })
+                {
+                    Thing fragment = ThingMaker.MakeThing(ThingDef.Named(DelayedShell));
+                    AccessTools.Field(ProjectileCE, "equipmentDef").SetValue(fragment, fragment.def);
+                    AccessTools.Field(ProjectileCE, "equipment").SetValue(fragment, fragment);
+                    string node = "<oldWoundsFragmentOf>539</oldWoundsFragmentOf>" + origin;
+                    string saved = Rewritten(node, () => CombatExtended.ExposeLauncher(fragment, false));
+                    Check(saved == node, "an explosive fragment keeps its parent and source across another save", saved);
+                }
             }
             string[] evidence = Enum.GetNames(typeof(Evidence)), contexts = Enum.GetNames(typeof(WoundContext));
             Check(evidence.OrderBy(n => n).SequenceEqual(SavedEvidence.OrderBy(n => n)) && contexts.OrderBy(n => n).SequenceEqual(SavedContexts.OrderBy(n => n)),
@@ -8240,10 +8274,12 @@ namespace OWTest
 
         private static WoundCause Cause(Hediff hediff) => WoundCauses.TryGet(hediff, out WoundCause cause) ? cause : null;
 
-        private static Pawn MakeColonist(string name, Map map, bool violent = false, IntVec3? position = null)
+        private static Pawn MakeColonist(string name, Map map, bool violent = false, IntVec3? position = null,
+            IEnumerable<TraitDef> prohibitedTraits = null)
         {
             Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Colonist, Faction.OfPlayer, forceGenerateNewPawn: true,
-                canGeneratePawnRelations: false, mustBeCapableOfViolence: violent, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f, forceNoGear: true));
+                canGeneratePawnRelations: false, mustBeCapableOfViolence: violent, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f,
+                forceNoGear: true, prohibitedTraits: prohibitedTraits));
             pawn.Name = new NameTriple(name, name, LastName);
             // Without the wounds and conditions it was made with, so that each check sees only its own.
             pawn.health.Reset();

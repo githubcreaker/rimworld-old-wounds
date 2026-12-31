@@ -432,7 +432,15 @@ namespace OWTest
             Thing gun = Rated(ThingDef.Named("Gun_ChargeBlasterHeavyTurret"), QualityCategory.Normal);
             Thing round = Fired(map, ThingDef.Named("Bullet_8x35mmChargedCIWS"), turret, gun, cell);
             var impact = AccessTools.Method(round.GetType(), "Impact", new[] { typeof(Thing) });
-            AimHit(occupant, PartNamed(occupant, "Leg"), () => PastArmor(occupant, () => impact.Invoke(round, new object[] { pod })));
+            void Intercept() => AimHit(occupant, PartNamed(occupant, "Leg"), () => PastArmor(occupant, () => impact.Invoke(round, new object[] { pod })));
+            if (destroy)
+            {
+                WithSeparateBurn(occupant, MakeColonist("Groundside", map), turret, round.def, null, Intercept);
+            }
+            else
+            {
+                Intercept();
+            }
             Check(pod.Destroyed == destroy, destroy ? "the interceptor destroys the pod" : "the pod survives interception");
             InterceptionRecord(occupant, destroy, reload: false);
             if (!pod.Destroyed)

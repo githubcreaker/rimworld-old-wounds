@@ -125,8 +125,13 @@ namespace OldWounds
         internal static void ExposeLauncher(Thing projectile, bool hadLauncher)
         {
             if (Scribe.mode is not (LoadSaveMode.Saving or LoadSaveMode.LoadingVars)
-                || equipmentDef(projectile) is not ThingDef gun || gun == projectile.def)
+                || equipmentDef(projectile) is not ThingDef gun)
             {
+                return;
+            }
+            if (gun == projectile.def)
+            {
+                Origin.Expose(projectile);
                 return;
             }
             if (Scribe.mode == LoadSaveMode.Saving)
@@ -182,10 +187,33 @@ namespace OldWounds
                     : exploding == blamed ? null : BlastSource.Of(BlastSource.LabelOf(exploding));
                 return source == null ? null : new Origin(source, exploding.thingIDNumber);
             }
+
+            // A fragment may already have landed, with its fuse still counting down. Its equipment
+            // reference resolves after LoadingVars, so check that reference when using the origin.
+            internal static void Expose(Thing projectile)
+            {
+                ThingDef def = projectile.def;
+                if (!(def.projectile?.explosionRadius > 0f || def.projectile?.explosionDelay > 0
+                    || def.comps?.Exists(c => c.compClass?.FullName == "CombatExtended.CompExplosiveCE") == true))
+                {
+                    return;
+                }
+                Origin origin = null;
+                if (Scribe.mode == LoadSaveMode.Saving && (equipment(projectile) != projectile
+                    || !origins.TryGetValue(projectile, out origin)))
+                {
+                    return;
+                }
+                int parent = origin?.id ?? -1;
+                Scribe_Values.Look(ref parent, "oldWoundsFragmentOf", -1);
+                if (parent >= 0 && BlastSource.LookNamed(origin?.source) is BlastSource saved && !saved.Combined)
+                {
+                    origins.AddOrUpdate(projectile, new Origin(saved, parent));
+                }
+            }
         }
 
-        // Fragments fly for a few ticks after the thing they came from is gone. Not saved: one loaded in flight only says who
-        // is to blame.
+        // Ordinary shrapnel only keeps this extra detail until reload.
         private static readonly ConditionalWeakTable<Thing, Origin> origins = new();
 
         // The thing throwing fragments now, for the routine it starts, and the one the fragments launched now came from.
@@ -249,28 +277,43 @@ namespace OldWounds
             private readonly Shot outer;
             private readonly ThingDef bullet;
             private readonly Thing shooter;
+            private readonly Thing target;
+            private readonly List<Thing> passengers;
             internal readonly bool selfEquipped;
             internal readonly bool lostLauncher;
             internal readonly ThingDef gun;
             internal readonly int quality;
             internal readonly Origin origin;
 
-            internal Shot(Thing projectile)
+            internal Shot(Thing projectile, Thing target, bool interception = false)
             {
+                this.target = target;
+                if (interception && target is IThingHolder transport)
+                {
+                    // A destroyed pod drops its passengers before they take damage. Remember them
+                    // at impact, without descending into anyone's inventory.
+                    passengers = new List<Thing>();
+                    ThingOwnerUtility.GetAllThingsRecursively(transport, passengers,
+                        passCheck: h => h is Skyfaller or IActiveTransporter or ActiveTransporterInfo);
+                }
                 bullet = projectile.def;
                 shooter = launcher(projectile);
                 selfEquipped = equipment(projectile) == projectile;
                 lostLauncher = shooter == null && HadLauncher(projectile);
                 gun = selfEquipped ? null : equipmentDef(projectile) ?? ArrivedFrom(projectile);
                 quality = QualityOf(projectile);
-                origins.TryGetValue(projectile, out origin);
+                if (selfEquipped)
+                {
+                    origins.TryGetValue(projectile, out origin);
+                }
                 outer = current;
                 current = this;
             }
 
             /// <summary>Whether this is the bullet's damage, by its name or, as a round's extra damage is, by the gun's.</summary>
-            internal bool Dealt(DamageInfo dinfo) =>
-                dinfo.Weapon != null && (dinfo.Weapon == bullet || dinfo.Weapon == gun) && dinfo.Instigator == shooter;
+            internal bool Dealt(Pawn patient, DamageInfo dinfo) =>
+                dinfo.Weapon != null && (dinfo.Weapon == bullet || dinfo.Weapon == gun) && dinfo.Instigator == shooter
+                && (target == patient || passengers?.Contains(patient) == true);
 
             // Ammunition that goes off in a fire is both.
             internal bool GunIsShooter => shooter != null && gun == shooter.def;
@@ -295,7 +338,7 @@ namespace OldWounds
             {
                 return;
             }
-            if (current?.Dealt(dinfo) == true)
+            if (current?.Dealt(patient, dinfo) == true)
             {
                 if (current.origin != null)
                 {
@@ -371,7 +414,7 @@ namespace OldWounds
             && hit.WeaponLinkedHediff == null && (shellHit.patient == pawn && hit.Weapon == null
                 && (hit.Def == shellHit.damage || shellHit.damage == DamageDefOf.EMP && ActionContexts.FromEmp(pawn, hit))
                 || replayFragments && current?.LooseFragment == true
-                    && (current.Dealt(hit) || ArmorPatient == pawn && hit.Def == DamageDefOf.Blunt && hit.Weapon == null));
+                    && (current.Dealt(pawn, hit) || ArmorPatient == pawn && hit.Def == DamageDefOf.Blunt && hit.Weapon == null));
 
         /// <summary>One of Combat Extended's methods, or null; <paramref name="without"/> is what the wounds then lack.</summary>
         internal static MethodInfo Method(string type, string name, bool isStatic, Type returns, Type[] parameters, string without) =>
@@ -503,10 +546,10 @@ namespace OldWounds
                 Optional.UsedIfPatched(CombatExtended.PackageId, target, "a gunshot wound names the gun and not its bullet");
 
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Thing __instance, out CombatExtended.Shot __state)
+            private static void Prefix(Thing __instance, Thing __0, out CombatExtended.Shot __state)
             {
                 __state = null;
-                try { __state = new CombatExtended.Shot(__instance); }
+                try { __state = new CombatExtended.Shot(__instance, __0); }
                 catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's bullet", e); }
             }
 
@@ -523,10 +566,10 @@ namespace OldWounds
             private static MethodBase TargetMethod() => target;
 
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Thing __instance, out CombatExtended.Shot __state)
+            private static void Prefix(Thing __instance, Thing __0, out CombatExtended.Shot __state)
             {
                 __state = null;
-                try { __state = new CombatExtended.Shot(__instance); }
+                try { __state = new CombatExtended.Shot(__instance, __0, interception: true); }
                 catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's interception", e); }
             }
 
@@ -743,7 +786,7 @@ namespace OldWounds
         {
             private static MethodInfo target;
             private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Projectile, "ExposeData", false,
-                typeof(void), Type.EmptyTypes, "a round loaded in flight may lose its weapon or name it after losing the shooter.")) != null;
+                typeof(void), Type.EmptyTypes, "a loaded round or explosive fragment may lose its weapon or name it after losing the shooter.")) != null;
             private static MethodBase TargetMethod() => target;
 
             private static void Prefix(Thing __instance, out bool __state) =>

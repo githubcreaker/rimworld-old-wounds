@@ -348,12 +348,58 @@ namespace OWTest
             extra.Add(new ExtraDamage { def = DamageDefOf.Burn, amount = 4f, chance = 1f });
             shooter.equipment.Remove(gun);
             shooter.equipment.AddEquipment(Rated(rifle, QualityCategory.Legendary));
-            AimHit(victim, victim.RaceProps.body.corePart, () => PastArmor(victim, () => Hit(shot, victim)));
+            // Another mod deals damage with the new rifle to someone else during the original hit.
+            // Both burns name the same shooter and weapon definition.
+            Pawn other = MakeColonist("Firewood", map);
+            WithSeparateBurn(victim, other, shooter, rifle, QualityCategory.Legendary, () =>
+                AimHit(victim, victim.RaceProps.body.corePart, () => PastArmor(victim, () => Hit(shot, victim))));
             var wounds = ListedWounds(victim);
             Check(wounds.Any(h => Cause(h)?.damageDef == "Bullet") && wounds.Any(h => Cause(h)?.damageDef == DamageDefOf.Burn.defName)
                 && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == "VolleyFire" && c.WeaponDef == rifle.defName
                     && c.quality == (int)QualityCategory.Good && !c.blastWeapon),
                 "a bullet and the extra burn from its weapon keep the original rifle's quality through a swap", Details(victim));
+        }
+
+        private void WithSeparateBurn(Pawn victim, Pawn other, Thing shooter, ThingDef weapon, QualityCategory? quality, Action impact)
+        {
+            // The rifle has a grade. The CIWS round has none and must not be replaced by the turret's gun.
+            var harmony = new Harmony("owtest.separatehit");
+            var method = AccessTools.Method(typeof(Thing), nameof(Thing.TakeDamage));
+            try
+            {
+                duringBullet = (victim, () =>
+                {
+                    var burn = new DamageInfo(DamageDefOf.Burn, 4f, 100f, 43f, shooter, PartNamed(other, "Arm"), weapon,
+                        weaponQuality: quality ?? QualityCategory.Normal);
+                    burn.SetIgnoreArmor(true);
+                    burn.SetAllowDamagePropagation(false);
+                    other.TakeDamage(burn);
+                });
+                harmony.Patch(method, postfix: new HarmonyMethod(typeof(OWTestComponent), nameof(SeparateBurn)));
+                impact();
+            }
+            finally
+            {
+                duringBullet = default;
+                harmony.Unpatch(method, HarmonyPatchType.Postfix, harmony.Id);
+            }
+            var separate = ListedWounds(other);
+            string by = shooter is Pawn pawn ? pawn.LabelShort : shooter.def.label;
+            Check(separate.Count > 0 && separate.All(h => Cause(h) is WoundCause c && c.Attacker == by
+                && c.damageDef == DamageDefOf.Burn.defName && c.WeaponDef == weapon.defName && c.quality == ((int?)quality ?? -1)),
+                other.LabelShort + "'s separate burn during the hit keeps " + (quality.HasValue ? "its legendary rifle" : "the round alone"), Details(other));
+        }
+
+        private static (Pawn victim, Action burn) duringBullet;
+
+        private static void SeparateBurn(Thing __instance)
+        {
+            if (__instance == duringBullet.victim)
+            {
+                Action burn = duringBullet.burn;
+                duringBullet = default;
+                burn();
+            }
         }
 
         private static Action duringArmor;
@@ -531,7 +577,7 @@ namespace OWTest
 
         // Both fuel on the ground (as it spawns on load) and a soaked pawn can start a new fire.
         // Include fuel from the other scenarios' explosions, not just the flamethrower.
-        private void ClearIncendiaries(Map map)
+        private void ClearIncendiaries(Map map, string when)
         {
             var fuel = AccessTools.TypeByName("CombatExtended.IncendiaryFuel");
             var soaked = HediffDef.Named("PrometheumSoaked");
@@ -547,7 +593,7 @@ namespace OWTest
                 }
             }
             Check(!map.listerThings.AllThings.Any(fuel.IsInstanceOfType) && !map.mapPawns.AllPawnsSpawned.Any(p => p.health.hediffSet.HasHediff(soaked)),
-                "no spilled fuel or soaked pawn can reignite on reload");
+                "no spilled fuel or soaked pawn can reignite " + when);
         }
 
         /// <summary>A shell with a charge blames itself for its blast and fragments. Whoever fired it did it, with that weapon.</summary>

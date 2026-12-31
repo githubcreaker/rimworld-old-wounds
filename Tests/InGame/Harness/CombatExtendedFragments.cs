@@ -11,6 +11,80 @@ namespace OWTest
 {
     public partial class OWTestComponent
     {
+        private const string DelayedShell = "Bullet_164x284mmDemo_ASB";
+
+        // Save a real fragment after it lands and before it goes off. Neither the parent shell
+        // nor the launcher's item will be available to reconstruct its origin on load.
+        private void LandFragment(Map map, Pawn shooter)
+        {
+            WithExplosionMerging(false, () =>
+            {
+                ThingDef cannon = ThingDef.Named("Gun_ThumpCannon");
+                Thing shell = Fired(map, cannon.Verbs[0].defaultProjectile, shooter, Rated(cannon, QualityCategory.Normal), CombatCell(map));
+                var held = HoldingFragments(() => CreatedBlasts(map, () => Hit(shell, null)).ForEach(DropBlast));
+                var fragments = held.SelectMany(r => LaunchBatch(map, r)).ToList();
+                Thing delayed = fragments.Single(t => t.def.defName == DelayedShell);
+                foreach (Thing other in fragments.Where(t => t != delayed))
+                {
+                    other.Destroy();
+                }
+                Over(delayed, CombatCell(map));
+                if (!Landed(delayed))
+                {
+                    Hit(delayed, null);
+                }
+                Check(shell.Destroyed && delayed.Spawned && Landed(delayed) && Fuse(delayed) > 0,
+                    shooter.LabelShort + "'s thump cannon fragment is on the ground with its fuse running");
+            });
+        }
+
+        private static bool Landed(Thing fragment) => (bool)AccessTools.Field(ProjectileCE, "landed").GetValue(fragment);
+
+        private static int Fuse(Thing fragment) => (int)AccessTools.Field(fragment.GetType(), "ticksToDetonation").GetValue(fragment);
+
+        private void FusedFragmentsAfterReload(Map map)
+        {
+            ThingDef cannon = ThingDef.Named("Gun_ThumpCannon");
+            Pawn shooter = TestPawn(map, "Slinger");
+            var shells = Flying(map).Where(t => t.def.defName == DelayedShell).ToList();
+            WithExplosionMerging(false, () =>
+            {
+                Detonate(false);
+                if (ModsConfig.AnomalyActive)
+                {
+                    Detonate(true);
+                }
+            });
+
+            void Detonate(bool lost)
+            {
+                Thing fragment = shells.SingleOrDefault(t => AccessTools.Field(ProjectileCE, "launcher").GetValue(t) == (lost ? null : shooter));
+                string name = lost ? "Shadowfall" : "Echo";
+                if (!Check(shooter != null && fragment != null && Landed(fragment) && Fuse(fragment) > 0,
+                    name + "'s fragment survived reload " + (lost ? "without its shooter" : "with its shooter")))
+                {
+                    return;
+                }
+                Explosion blast = DetonateFragment(map, fragment, CombatCell(map));
+                Pawn victim = Strike(map, name, blast, 54, (pawn, hit) =>
+                    AimHit(pawn, PartNamed(pawn, "Arm"), () => PastArmor(pawn, hit)));
+                var wounds = ListedWounds(victim);
+                Check(wounds.Any(h => h is Hediff_MissingPart && h.Part.def.defName == "Arm"),
+                    name + " lost an arm to the loaded fragment", Details(victim));
+                if (lost)
+                {
+                    NoWeapon(victim, cannon);
+                }
+                else
+                {
+                    Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Observed
+                        && c.Attacker == "Slinger" && c.WeaponDef == cannon.defName && c.blastWeapon && c.quality == -1
+                        && WithoutSentence(h, () => ModLines(Tip(h, victim))) is string tip && tip.Contains(cannon.label)
+                        && !tip.Contains(fragment.def.label)), "the lost arm names Slinger's cannon after reload", Details(victim));
+                }
+            }
+        }
+
         // Run one batch at a time, including the second batch of the second generation. A fragment
         // can have landed on its first tick, with its fuse still counting down.
         private static List<Thing> LaunchBatch(Map map, IEnumerator routine)
@@ -25,7 +99,7 @@ namespace OWTest
             Over(fragment, cell);
             return CreatedBlasts(map, () =>
             {
-                if (!(bool)AccessTools.Field(ProjectileCE, "landed").GetValue(fragment))
+                if (!Landed(fragment))
                 {
                     Hit(fragment, null);
                 }
