@@ -178,12 +178,52 @@ class Settings(unittest.TestCase):
             },
             {"language": "German (Deutsch)"},
         )
-        for folder in ("Harness", "Plain"):
+        # The full harness inherits the shared sources. The plain loader
+        # needs the language checks alone, even for a removal without Harmony.
+        for folder, sources in (("Harness", None), ("Plain", "TestLanguage.cs")):
             project = ET.parse(GAME / folder / f"OWTest{folder}.csproj")
-            self.assertIn(
-                "$(RimWorldCommonTests)/InGame/TestLanguage.cs",
-                [item.get("Include") for item in project.iter("Compile")],
+            self.assertEqual(
+                project.findtext(".//TestBuildTargets"),
+                "$(RimWorldCommonTests)/InGame/Harness.targets",
             )
+            self.assertIsNotNone(project.find("Import[@Project='$(TestBuildTargets)']"))
+            self.assertEqual(project.findtext(".//HarnessSources"), sources)
+
+    def test_only_the_full_harness_references_the_mod_and_harmony(self):
+        plain = ET.parse(GAME / "Plain/OWTestPlain.csproj")
+        self.assertFalse(plain.findall(".//ProjectReference"))
+        self.assertFalse(plain.findall(".//Reference"))
+        harness = ET.parse(GAME / "Harness/OWTestHarness.csproj")
+        self.assertEqual(
+            [
+                (item.get("Include"), item.findtext("Private"))
+                for item in harness.iter("ProjectReference")
+            ],
+            [("../../../" + CONFIG["build"]["project"], "false")],
+        )
+        self.assertEqual(
+            [
+                (item.get("Include"), item.get("HintPath"), item.get("Private"))
+                for item in harness.iter("Reference")
+            ],
+            [("0Harmony", "$(HarmonyAssembly)", "false")],
+        )
+
+    def test_examples_compile_the_modders_guide_against_the_built_dll(self):
+        project = ET.parse(TESTS / "Examples/OWExamples.csproj")
+        self.assertEqual(
+            [item.get("Include") for item in project.iter("Example")],
+            ["../../MODDERS.md"],
+        )
+        self.assertEqual(
+            project.findtext(".//ExampleUsings"),
+            "System,OldWounds,RimWorld.Planet,Verse",
+        )
+        self.assertEqual(
+            project.findtext(".//ExampleModDll"),
+            "$(MSBuildThisFileDirectory)../../Old Wounds/1.7/Assemblies/OldWounds.dll",
+        )
+        self.assertFalse(project.findall(".//ProjectReference"))
 
     def test_coverage_lists_are_embedded_in_the_harness(self):
         project = ET.parse(GAME / "Harness/OWTestHarness.csproj")

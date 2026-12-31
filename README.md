@@ -201,6 +201,11 @@ without the game.
 dotnet build Tests/Examples
 ```
 
+The examples and in-game tests import build settings from the shared
+checkout. For a checkout elsewhere, add
+`-p:RimWorldCommonTests=/path/to/rimworld-common/Tests` to a direct build.
+The game runner supplies this path automatically.
+
 On macOS with the game and build tools installed, check the Workshop versions,
 rehearse the release groups with a stand-in for RimWorld and test both
 `python3 -I Tests/run.py deploy` and the build's `DeployToRimWorld` option

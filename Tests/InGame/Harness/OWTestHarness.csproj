@@ -4,56 +4,21 @@
     -owtest=<scenario>. The shared runner builds and stages it. See Tests/InGame/README.md. It is never shipped.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>OWTestHarness</AssemblyName>
     <RootNamespace>OWTest</RootNamespace>
-    <Nullable>disable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
-    <DebugType>none</DebugType>
-    <OutputPath>bin/</OutputPath>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <GenerateDependencyFile>false</GenerateDependencyFile>
-    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
-    <!-- The runner supplies its own checkout. Direct builds default to the sibling checkout. -->
-    <RimWorldCommonTests Condition="'$(RimWorldCommonTests)' == ''">$(MSBuildThisFileDirectory)../../../../rimworld-common/Tests</RimWorldCommonTests>
+    <TestBuildTargets>$(RimWorldCommonTests)/InGame/Harness.targets</TestBuildTargets>
   </PropertyGroup>
+  <Import Project="$(TestBuildTargets)" Condition="Exists('$(TestBuildTargets)')" />
 
-  <!--
-    RimWorld 1.7's managed DLLs, as for the mod itself. On macOS the game's folder defaults to the Steam install; override
-    with dotnet build -p:RimWorldManagedDir="/path/to/folder"
-  -->
-  <PropertyGroup Condition="'$(RimWorldManagedDir)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
-    <RimWorldManagedDir>$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS/</RimWorldManagedDir>
-  </PropertyGroup>
-  <PropertyGroup>
-    <_RimWorldDir Condition="'$(RimWorldManagedDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(RimWorldManagedDir)'))</_RimWorldDir>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <Compile Include="$(RimWorldCommonTests)/InGame/TestWorldIdeos.cs" Link="TestWorldIdeos.cs" />
-    <Compile Include="$(RimWorldCommonTests)/InGame/TestBatch.cs" Link="TestBatch.cs" />
-    <Compile Include="$(RimWorldCommonTests)/InGame/TestLanguage.cs" Link="TestLanguage.cs" />
-    <Reference Include="Assembly-CSharp">
-      <HintPath>$(_RimWorldDir)Assembly-CSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityStubs">
-      <HintPath>$(_RimWorldDir)UnityStubs.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-
-  <!-- Harmony, to check that the mod's patches are in place. -->
   <PropertyGroup Condition="'$(HarmonyAssembly)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
     <HarmonyAssembly>$(HOME)/Library/Application Support/Steam/steamapps/workshop/content/294100/2009463077/1.7/Assemblies/0Harmony.dll</HarmonyAssembly>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="0Harmony">
-      <HintPath>$(HarmonyAssembly)</HintPath>
-      <Private>false</Private>
-    </Reference>
+    <Reference Include="0Harmony" HintPath="$(HarmonyAssembly)" Private="false" />
   </ItemGroup>
+  <Target Name="CheckHarnessHarmony" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(HarmonyAssembly)')" Text="The Harmony mod's 0Harmony.dll was not found at '$(HarmonyAssembly)'. Subscribe to Harmony (Steam Workshop 2009463077) or pass -p:HarmonyAssembly=&quot;/path/to/0Harmony.dll&quot;." />
+  </Target>
 
   <!--
     The mod, whose code the harness calls directly. It is referenced as a project, not as its built DLL, so building the
@@ -73,8 +38,4 @@
     <!-- The same for the tested mods' conditions that get a cause or that the game shows as wounds. -->
     <EmbeddedResource Include="coverage-mods.tsv" LogicalName="coverage-mods.tsv" />
   </ItemGroup>
-
-  <Target Name="CheckHarnessReferences" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="!Exists('$(_RimWorldDir)Assembly-CSharp.dll')" Text="RimWorld 1.7's Assembly-CSharp.dll was not found in '$(_RimWorldDir)'. Pass the folder that holds it: dotnet build -p:RimWorldManagedDir=&quot;/path/to/folder&quot;" />
-  </Target>
 </Project>

@@ -4,61 +4,14 @@
     shipped. After a change to the mod's code, build the mod first: dotnet build Tests/Examples
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>OWExamples</AssemblyName>
-    <Nullable>disable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <DebugType>none</DebugType>
-    <OutputPath>bin/</OutputPath>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <GenerateDependencyFile>false</GenerateDependencyFile>
-    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
-    <RimWorldCommonTests Condition="'$(RimWorldCommonTests)' == ''">$(MSBuildThisFileDirectory)../../../rimworld-common/Tests</RimWorldCommonTests>
-    <Python Condition="'$(Python)' == ''">python3</Python>
-    <!-- For the examples that show no using lines of their own. -->
     <ExampleUsings>System,OldWounds,RimWorld.Planet,Verse</ExampleUsings>
+    <ExampleModDll>$(MSBuildThisFileDirectory)../../Old Wounds/1.7/Assemblies/OldWounds.dll</ExampleModDll>
+    <TestBuildTargets>$(RimWorldCommonTests)/Examples.targets</TestBuildTargets>
   </PropertyGroup>
-
-  <PropertyGroup Condition="'$(RimWorldManagedDir)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
-    <RimWorldManagedDir>$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS/</RimWorldManagedDir>
-  </PropertyGroup>
-  <PropertyGroup>
-    <_RimWorldDir Condition="'$(RimWorldManagedDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(RimWorldManagedDir)'))</_RimWorldDir>
-    <_ModDll>$(MSBuildThisFileDirectory)../../Old Wounds/1.7/Assemblies/OldWounds.dll</_ModDll>
-  </PropertyGroup>
+  <Import Project="$(TestBuildTargets)" Condition="Exists('$(TestBuildTargets)')" />
 
   <ItemGroup>
     <Example Include="../../MODDERS.md" />
-    <Reference Include="Assembly-CSharp">
-      <HintPath>$(_RimWorldDir)Assembly-CSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityStubs">
-      <HintPath>$(_RimWorldDir)UnityStubs.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <!-- The DLL, not the project, so that compiling the examples never rebuilds the mod's own files. -->
-    <Reference Include="OldWounds">
-      <HintPath>$(_ModDll)</HintPath>
-      <Private>false</Private>
-    </Reference>
   </ItemGroup>
-
-  <Target Name="CheckExampleReferences" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="!Exists('$(_RimWorldDir)Assembly-CSharp.dll')" Text="RimWorld 1.7's Assembly-CSharp.dll was not found in '$(_RimWorldDir)'. Pass the folder that holds it: dotnet build -p:RimWorldManagedDir=&quot;/path/to/folder&quot;" />
-    <Error Condition="!Exists('$(_ModDll)')" Text="The mod's DLL was not found at '$(_ModDll)'. Build the mod first." />
-    <Error Condition="!Exists('$(RimWorldCommonTests)/Runner/examples.py')" Text="The shared tools' Runner/examples.py was not found in '$(RimWorldCommonTests)'. Clone rimworld-common beside this repository, or pass its Tests folder: dotnet build -p:RimWorldCommonTests=&quot;/path/to/rimworld-common/Tests&quot;" />
-  </Target>
-
-  <Target Name="WriteExamples" BeforeTargets="BeforeCompile;CoreCompile">
-    <PropertyGroup>
-      <_ExamplesDir>$(MSBuildProjectDirectory)/$(IntermediateOutputPath)examples</_ExamplesDir>
-    </PropertyGroup>
-    <Exec Command="&quot;$(Python)&quot; -I &quot;$(RimWorldCommonTests)/Runner/examples.py&quot; --out &quot;$(_ExamplesDir)&quot; --usings &quot;$(ExampleUsings)&quot; @(Example->'&quot;%(FullPath)&quot;', ' ')" StandardOutputImportance="high" />
-    <ItemGroup>
-      <Compile Include="$(_ExamplesDir)/*.cs" />
-    </ItemGroup>
-  </Target>
 </Project>

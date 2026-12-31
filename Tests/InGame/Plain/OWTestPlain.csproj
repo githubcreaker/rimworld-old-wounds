@@ -6,40 +6,10 @@
     The shared runner builds and stages it. See Tests/InGame/README.md. It is never shipped.
   -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>OWTestPlain</AssemblyName>
     <RootNamespace>OWTest</RootNamespace>
-    <Nullable>disable</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <LangVersion>latest</LangVersion>
-    <DebugType>none</DebugType>
-    <OutputPath>bin/</OutputPath>
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <GenerateDependencyFile>false</GenerateDependencyFile>
-    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
-    <RimWorldCommonTests Condition="'$(RimWorldCommonTests)' == ''">$(MSBuildThisFileDirectory)../../../../rimworld-common/Tests</RimWorldCommonTests>
+    <HarnessSources>TestLanguage.cs</HarnessSources>
+    <TestBuildTargets>$(RimWorldCommonTests)/InGame/Harness.targets</TestBuildTargets>
   </PropertyGroup>
-
-  <PropertyGroup Condition="'$(RimWorldManagedDir)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">
-    <RimWorldManagedDir>$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld/RimWorld.app/Contents/MacOS/</RimWorldManagedDir>
-  </PropertyGroup>
-  <PropertyGroup>
-    <_RimWorldDir Condition="'$(RimWorldManagedDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(RimWorldManagedDir)'))</_RimWorldDir>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <Compile Include="$(RimWorldCommonTests)/InGame/TestLanguage.cs" Link="TestLanguage.cs" />
-    <Reference Include="Assembly-CSharp">
-      <HintPath>$(_RimWorldDir)Assembly-CSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityStubs">
-      <HintPath>$(_RimWorldDir)UnityStubs.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-
-  <Target Name="CheckPlainReferences" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="!Exists('$(_RimWorldDir)Assembly-CSharp.dll')" Text="RimWorld 1.7's Assembly-CSharp.dll was not found in '$(_RimWorldDir)'. Pass the folder that holds it: dotnet build -p:RimWorldManagedDir=&quot;/path/to/folder&quot;" />
-  </Target>
+  <Import Project="$(TestBuildTargets)" Condition="Exists('$(TestBuildTargets)')" />
 </Project>
