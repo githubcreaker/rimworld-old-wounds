@@ -211,7 +211,9 @@ namespace OWTest
                     string.Join("; ", ListedWounds(hollis).Select(Describe)));
             }
 
+            ExtraRoundCheck(map, rifle);
             ArmorBlowCheck(map, zed, vex, gun, OfRifle);
+            ExplosiveFragmentChecks(map, vex);
             FragmentChecks(map, zed, vex);
             ShellChecks(map, zed, vex, gun, named);
 
@@ -329,20 +331,84 @@ namespace OWTest
             Check(Bruised(cuir) && ListedWounds(cuir).All(h => Cause(h) is WoundCause c && c.Attacker == "Zed" && c.WeaponDef == blade.defName
                 && c.quality == (int)QualityCategory.Excellent && c.Merges == 0), "a cut through a vest and the bruise beside it both record Zed's blade", All(cuir));
 
-            // Someone else's punch inside that hit isn't the blade's.
-            Pawn other = MakeColonist("Lacey", map);
-            int token = ActionContexts.PushHit(other, cut);
-            try { other.TakeDamage(Plain(DamageDefOf.Blunt, 3f, vex, torso)); }
-            finally { ActionContexts.PopTo(token); }
-            Check(ListedWounds(other).Count > 0 && ListedWounds(other).All(h => Cause(h) is WoundCause c && c.Attacker == "Vex" && c.WeaponDef == null),
-                "a blow by someone else inside such a hit isn't the blade's", All(other));
+            SeparateBlowChecks(map, zed, vex, blade);
+        }
 
-            Pawn same = MakeColonist("Linen", map);
-            token = ActionContexts.PushHit(same, cut);
-            try { same.TakeDamage(Plain(DamageDefOf.Blunt, 3f, zed, PartNamed(same, "Leg"))); }
-            finally { ActionContexts.PopTo(token); }
-            Check(ListedWounds(same).Count > 0 && ListedWounds(same).All(h => Cause(h) is WoundCause c && c.Attacker == "Zed" && c.WeaponDef == null),
-                "a separate blow to the leg by the swordsman doesn't inherit the sword", All(same));
+        // Weapon traits can put a second hit on the projectile, credited to the gun instead of the bullet.
+        // Use the same list on a real round. The shooter has a better rifle by the time it lands.
+        private void ExtraRoundCheck(Map map, ThingDef rifle)
+        {
+            Pawn shooter = MakeColonist("VolleyFire", map, violent: true);
+            Pawn victim = MakeColonist("Matchwood", map);
+            ThingWithComps gun = Rated(rifle, QualityCategory.Good);
+            shooter.equipment.DestroyAllEquipment();
+            shooter.equipment.AddEquipment(gun);
+            Thing shot = Fired(map, rifle.Verbs[0].defaultProjectile, shooter, gun, victim.Position);
+            var extra = (List<ExtraDamage>)AccessTools.Field(ProjectileCE, "extraDamages").GetValue(shot);
+            extra.Add(new ExtraDamage { def = DamageDefOf.Burn, amount = 4f, chance = 1f });
+            shooter.equipment.Remove(gun);
+            shooter.equipment.AddEquipment(Rated(rifle, QualityCategory.Legendary));
+            AimHit(victim, victim.RaceProps.body.corePart, () => PastArmor(victim, () => Hit(shot, victim)));
+            var wounds = ListedWounds(victim);
+            Check(wounds.Any(h => Cause(h)?.damageDef == "Bullet") && wounds.Any(h => Cause(h)?.damageDef == DamageDefOf.Burn.defName)
+                && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == "VolleyFire" && c.WeaponDef == rifle.defName
+                    && c.quality == (int)QualityCategory.Good && !c.blastWeapon),
+                "a bullet and the extra burn from its weapon keep the original rifle's quality through a swap", Details(victim));
+        }
+
+        private static Action duringArmor;
+
+        private static void AddBlow()
+        {
+            Action hit = duringArmor;
+            duringArmor = null;
+            hit?.Invoke();
+        }
+
+        // Simulate another mod dealing a separate blow while CE still has the cut's armor check open.
+        private void SeparateBlowChecks(Map map, Pawn zed, Pawn vex, ThingDef blade)
+        {
+            var harmony = new Harmony("owtest.armor");
+            var method = AccessTools.Method("CombatExtended.ArmorUtilityCE:GetAfterArmorDamage");
+            try
+            {
+                harmony.Patch(method, postfix: new HarmonyMethod(typeof(OWTestComponent), nameof(AddBlow)));
+                Blow("Lacey", vex, "Torso", 45f);
+                Blow("Linen", zed, "Leg", 45f);
+                Blow("Buckram", zed, "Torso", 90f);
+                Blow("Serge", zed, "Torso", 45f, ignoreArmor: true);
+            }
+            finally
+            {
+                harmony.Unpatch(method, HarmonyPatchType.Postfix, harmony.Id);
+                duringArmor = null;
+            }
+
+            void Blow(string name, Pawn by, string part, float angle, bool ignoreArmor = false)
+            {
+                Pawn victim = MakeColonist(name, map);
+                victim.apparel.DestroyAll();
+                BodyPartRecord torso = victim.RaceProps.body.corePart;
+                BodyPartRecord target = PartNamed(victim, part);
+                bool inside = false;
+                duringArmor = () =>
+                {
+                    inside = CombatExtended.ArmorPatient == victim && CombatExtended.armor.part == torso;
+                    var punch = new DamageInfo(DamageDefOf.Blunt, 4f, 30f, angle, by, target);
+                    punch.SetIgnoreArmor(ignoreArmor);
+                    punch.SetAllowDamagePropagation(false);
+                    victim.TakeDamage(punch);
+                };
+                var cut = new DamageInfo(DamageDefOf.Cut, 4f, 30f, 45f, zed, torso, blade, weaponQuality: QualityCategory.Excellent);
+                cut.SetAllowDamagePropagation(false);
+                victim.TakeDamage(cut);
+                var wounds = ListedWounds(victim);
+                var blows = wounds.Where(h => Cause(h)?.damageDef == "Blunt").ToList();
+                Check(inside && wounds.Any(h => Cause(h)?.WeaponDef == blade.defName)
+                    && blows.Any(h => h.Part == target) && blows.All(h => Cause(h) is WoundCause c
+                        && c.Attacker == by.LabelShort && c.WeaponDef == null && c.quality == -1),
+                    "a separate blow to " + name + " during the armor check keeps its attacker without the sword", Details(victim));
+            }
         }
 
         private void FragmentChecks(Map map, Pawn zed, Pawn vex)
@@ -357,7 +423,7 @@ namespace OWTest
                 CheckFragment(briar, "Zed", trap, null, trap);
             }
 
-            NestedLaunchCheck(map, cell, zed, vex);
+            NestedLaunchCheck(map, cell, zed, vex, p => CheckFragment(p, "Zed", trap, null, trap));
 
             // An enemy's trap is itself to blame, which says it all.
             Pawn dray = MakeColonist("Shingle", map);
@@ -503,13 +569,10 @@ namespace OWTest
                 OfShooter(Strike(map, "Crater", own), "blast");
             }
             blasts.ForEach(DropBlast);
-            if (held.Count > 0)
+            Pawn fragmentVictim = MakeColonist("Sherd", map);
+            if (Check(HitWithFragment(map, held, fragmentVictim), "the shell throws fragments"))
             {
-                Pawn victim = MakeColonist("Sherd", map);
-                if (Check(HitWithFragment(map, held, victim), "the shell throws fragments"))
-                {
-                    OfShooter(victim, "fragment");
-                }
+                OfShooter(fragmentVictim, "fragment");
             }
 
             WithExplosionMerging(true, () =>

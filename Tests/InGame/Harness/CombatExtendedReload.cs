@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
@@ -29,6 +30,10 @@ namespace OWTest
                 shooter.equipment.AddEquipment(Rated(rifle, QualityCategory.Legendary));
                 ArrivingRound(map, shooter, Mortar, MortarRound);
                 Check(original.Destroyed && Flying(map).Except(before).Count() == 2, "the fired rifle is gone with both shots still in flight");
+                if (ModsConfig.AnomalyActive)
+                {
+                    FireBeforeDeath(map, rifle);
+                }
                 SaveArmCheckpoint(ArmStage.Scar);
             }
             finally { Clear(map, before); }
@@ -36,6 +41,10 @@ namespace OWTest
 
         private void ShotsAfterReload(Map map)
         {
+            if (ModsConfig.AnomalyActive)
+            {
+                LostShooterAfterReload(map);
+            }
             Pawn shooter = TestPawn(map, "Slinger");
             ThingDef rifle = ThingDef.Named("Gun_AssaultRifle");
             var rounds = Flying(map).Where(t => AccessTools.Field(ProjectileCE, "launcher").GetValue(t) == shooter).ToList();
@@ -68,6 +77,130 @@ namespace OWTest
                 "a shell loaded in flight keeps its mortar and shooter", Details(victim));
         }
 
+        private static ThingDef GrenadeRound => ThingDef.Named("Bullet_40x46mmGrenade_HE");
+        private static ThingDef GrenadeLauncher => ThingDef.Named("CE_GrenadeLauncher");
+
+        private Pawn HiddenShooter(Map map, string name, Faction faction)
+        {
+            Pawn ghost = MakeAttacker(name, faction);
+            GenSpawn.Spawn(ghost, CombatCell(map), map);
+            ghost.health.AddHediff(HediffDef.Named("HoraxianInvisibility"));
+            ghost.mindState.lastBecameVisibleTick = -999999;
+            ghost.mindState.lastBecameInvisibleTick = Find.TickManager.TicksGame - 100000;
+            Check(ghost.IsHiddenFromPlayer(), name + " is hidden when firing");
+            return ghost;
+        }
+
+        private void FireBeforeDeath(Map map, ThingDef rifle)
+        {
+            Pawn ghost = HiddenShooter(map, "Shaded", Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false));
+            ThingWithComps gun = Rated(rifle, QualityCategory.Good);
+            ThingWithComps launcher = Rated(GrenadeLauncher, QualityCategory.Good);
+            ghost.equipment.DestroyAllEquipment();
+            ghost.equipment.AddEquipment(gun);
+            Fired(map, rifle.Verbs[0].defaultProjectile, ghost, gun, CombatCell(map), height: 5f);
+            ghost.equipment.Remove(gun);
+            GenSpawn.Spawn(gun, ghost.Position, map);
+            ghost.equipment.AddEquipment(launcher);
+            Fired(map, GrenadeRound, ghost, launcher, CombatCell(map), height: 5f);
+            ghost.Kill(null);
+            Check(ghost.Dead && ghost.Destroyed && gun.Spawned && launcher.Spawned, "both guns survive the hidden shooter");
+        }
+
+        private void LostShooterAfterReload(Map map)
+        {
+            ThingDef rifle = ThingDef.Named("Gun_AssaultRifle");
+            Thing Lost(ThingDef round, ThingDef gun)
+            {
+                var shot = Flying(map).SingleOrDefault(t => t.def == round && AccessTools.Field(ProjectileCE, "launcher").GetValue(t) == null);
+                return Check(shot != null && AccessTools.Field(ProjectileCE, "equipment").GetValue(shot) is Thing item
+                    && item.def == gun && item.TryGetQuality(out var q) && q == QualityCategory.Good,
+                    "the loaded " + round.label + " has its good weapon and no shooter") ? shot : null;
+            }
+            if (Lost(rifle.Verbs[0].defaultProjectile, rifle) is Thing bullet)
+            {
+                Pawn victim = MakeColonist("Stray", map, position: Over(bullet, CombatCell(map)));
+                PastArmor(victim, () => Hit(bullet, victim));
+                NoWeapon(victim, rifle);
+            }
+            if (Lost(GrenadeRound, GrenadeLauncher) is Thing grenade)
+            {
+                Over(grenade, CombatCell(map));
+                Explosion blast = null;
+                var held = HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(grenade, null)).Single());
+                Pawn victim = MakeColonist("Spall", map);
+                if (Check(HitWithFragment(map, held, victim), "the grenade with a missing shooter throws fragments"))
+                {
+                    NoWeapon(victim, GrenadeLauncher);
+                }
+                Pawn lost = Strike(map, "Absent", blast, 52, (pawn, hit) =>
+                    AimHit(pawn, PartNamed(pawn, "Arm"), () => PastArmor(pawn, hit)));
+                Check(ListedWounds(lost).Any(h => h is Hediff_MissingPart), "the loaded grenade takes off an arm");
+                NoWeapon(lost, GrenadeLauncher);
+            }
+        }
+
+        private void NoWeapon(Pawn victim, ThingDef gun)
+        {
+            // CE can still name its weapon in the game's injury label, above our cause.
+            var wounds = ListedWounds(victim);
+            string Fallback(Hediff h) => WithoutSentence(h, () => ModLines(Tip(h, victim)));
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Evidence == Evidence.Unrecorded
+                && c.Attacker == null && c.WeaponDef == null && c.quality == -1 && !c.blastWeapon && !c.Unseen
+                && !Tip(h, victim).Contains("Blast source:") && Fallback(h) is string text
+                && text.StartsWith("Cause: not recorded", StringComparison.Ordinal) && !text.Contains(gun.label)),
+                victim.LabelShort + "'s wounds disclose no weapon after losing the shooter",
+                string.Join("\n", wounds.Select(h => Describe(h) + "\n" + Fallback(h))));
+        }
+
+        // Keep the live explosion. Require a fresh source from our saved fields.
+        private void ReloadBlast(Explosion blast)
+        {
+            var table = (ConditionalWeakTable<Explosion, BlastSource>)AccessTools.Field(typeof(BlastSource), "sources").GetValue(null);
+            ReloadFields(() => BlastSource.Expose(blast), () =>
+            {
+                Check(table.Remove(blast), "the pending blast has an in-memory source to discard");
+                BlastSource.Expose(blast);
+                Check(table.TryGetValue(blast, out _), "the saved fields alone restored the pending blast's source");
+            });
+        }
+
+        private void LocalShooterChecks(Map map, Pawn hidden, Pawn visible)
+        {
+            Explosion Grenade(Pawn by, IntVec3 cell)
+            {
+                Thing shot = Fired(map, GrenadeRound, by, Rated(GrenadeLauncher, QualityCategory.Good), cell);
+                Explosion blast = null;
+                HoldingFragments(() => blast = CreatedBlasts(map, () => Hit(shot, null)).Single());
+                return blast;
+            }
+
+            Explosion anonymous = Grenade(null, CombatCell(map));
+            ReloadBlast(anonymous);
+            Pawn victim = Strike(map, "Unmanned", anonymous, 14);
+            var wounds = ListedWounds(victim);
+            Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == null
+                && c.WeaponDef == GrenadeLauncher.defName && c.quality == (int)QualityCategory.Good),
+                "a grenade launched without a shooter retains its known weapon", Details(victim));
+
+            foreach (bool merge in new[] { false, true })
+            {
+                IntVec3 cell = CombatCell(map);
+                Explosion first = Grenade(hidden, cell);
+                Check(first.instigator == hidden && first.weapon == GrenadeLauncher, "the local blast has both weapon and shooter");
+                ReloadBlast(first);
+                first.instigator = null;
+                if (merge)
+                {
+                    Explosion both = Grenade(visible, cell);
+                    Check(WasMerged(first), "a visible shooter's grenade joins the restored local blast");
+                    DropBlast(first);
+                    first = both;
+                }
+                NoWeapon(Strike(map, merge ? "Cloud" : "Haze", first, 15), GrenadeLauncher);
+            }
+        }
+
         private Explosion MortarBlast(Map map, IntVec3 cell, Pawn shooter)
         {
             Thing shell = ArrivingRound(map, shooter, Mortar, MortarRound, cell);
@@ -86,7 +219,7 @@ namespace OWTest
             Explosion merged = MortarBlast(map, cell, by);
             Check(WasMerged(first) && merged.instigator == null && merged.weapon == null, "the combined mortar blast has no local shooter or weapon");
             DropBlast(first);
-            ReloadFields(() => BlastSource.Expose(merged), () => BlastSource.Expose(merged));
+            ReloadBlast(merged);
             if (third != null)
             {
                 Explosion next = MortarBlast(map, cell, third);
@@ -105,7 +238,7 @@ namespace OWTest
             Explosion first = MortarBlast(map, cell, hidden);
             Check(first.instigator == hidden && hidden.IsHiddenFromPlayer() && first.weapon == null,
                 "the first shell names its hidden shooter and has no local weapon");
-            ReloadFields(() => BlastSource.Expose(first), () => BlastSource.Expose(first));
+            ReloadBlast(first);
             first.instigator = null;
             Explosion merged = MortarBlast(map, cell, visible);
             Check(WasMerged(first) && !visible.IsHiddenFromPlayer(), "a visible shooter's shell joins the single restored blast");
@@ -133,7 +266,7 @@ namespace OWTest
         {
             Pawn visible = MakeColonist("Beacon", map, violent: true);
             Explosion single = MortarBlast(map, CombatCell(map), visible);
-            ReloadFields(() => BlastSource.Expose(single), () => BlastSource.Expose(single));
+            ReloadBlast(single);
             Pawn lone = Strike(map, "Lens", single, 15);
             var singleHits = ListedWounds(lone);
             Check(singleHits.Count > 0 && singleHits.All(h => Cause(h) is WoundCause c && c.Attacker == "Beacon"
@@ -159,7 +292,7 @@ namespace OWTest
             Explosion first = Grenade(), both = Grenade();
             Check(WasMerged(first), "blasts from two different turrets merged");
             DropBlast(first);
-            ReloadFields(() => BlastSource.Expose(both), () => BlastSource.Expose(both));
+            ReloadBlast(both);
             Pawn shared = Strike(map, "Bridge", both, 22);
             var burns = ListedWounds(shared);
             Check(burns.Count > 0 && burns.All(h => Cause(h) is WoundCause c && c.Attacker == null && c.WeaponDef == launcher.defName
@@ -169,12 +302,8 @@ namespace OWTest
             {
                 return;
             }
-            Pawn ghost = MakeAttacker("Veil", zed.Faction);
-            GenSpawn.Spawn(ghost, CombatCell(map), map);
-            ghost.health.AddHediff(HediffDef.Named("HoraxianInvisibility"));
-            ghost.mindState.lastBecameVisibleTick = -999999;
-            ghost.mindState.lastBecameInvisibleTick = Find.TickManager.TicksGame - 100000;
-            Check(ghost.IsHiddenFromPlayer(), "the shared shooter is hidden");
+            Pawn ghost = HiddenShooter(map, "Veil", zed.Faction);
+            LocalShooterChecks(map, ghost, visible);
             Pawn unseen = Strike(map, "Mist", MergedMortars(map, ghost), 15);
             var wounds = ListedWounds(unseen);
             Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Unseen && c.Attacker == null && c.WeaponDef == null

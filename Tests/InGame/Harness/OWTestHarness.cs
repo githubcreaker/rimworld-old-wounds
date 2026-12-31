@@ -2492,9 +2492,13 @@ namespace OWTest
                     continue;
                 }
                 VerbProperties verb = weapon.Verbs[0];
-                int length = Math.Max(8, Mathf.CeilToInt(verb.minRange) + 2);
+                // The CE charged rocket's blast reaches eight cells and its fragments travel much farther.
+                // Keep Wes outside their reach and allow for the other pawns walking during the warm-up.
+                bool rocket = WithCombatExtended && weapon.defName == "VWE_Gun_ChargeRocketLauncher";
+                List<Pawn> bystanders = rocket ? TestPawns(map).Where(p => p != wes).ToList() : null;
+                int length = Math.Max(rocket ? 40 : 8, Mathf.CeilToInt(verb.minRange) + 2);
                 IntVec3 from = IntVec3.Invalid, to = IntVec3.Invalid;
-                if (!Check(length < verb.range && TryFindLane(map, lanes, length, out from, out to),
+                if (!Check(length < verb.range && TryFindLane(map, lanes, length, bystanders, out from, out to),
                         "the map has room to fire the " + weapon.label + " from " + length + " cells", "map " + map.Size))
                 {
                     continue;
@@ -2555,6 +2559,14 @@ namespace OWTest
                 }
                 Log.Message(P + "the " + weapon.label + " (" + verb.verbClass?.FullName + ") gave " + name + ", in bursts of "
                     + string.Join(", ", bursts) + " shots: " + (wounds.Count == 0 ? "nothing" : string.Join("; ", wounds.Select(Describe))));
+                if (rocket)
+                {
+                    bool HitByRocket(WoundCause c) => c?.Attacker == "Wes" && c.WeaponDef == weapon.defName;
+                    var struck = bystanders.Append(wes).Where(p => ListedWounds(p).Any(h =>
+                        HitByRocket(Cause(h)) || HitByRocket(Cause(h)?.Last))).ToList();
+                    Check(struck.Count == 0, "the charged rocket misses Wes and the other checks' pawns",
+                        string.Join("; ", struck.Select(p => p.LabelShort + " " + Details(p))));
+                }
                 if (!Check(wounds.Count > 0, "Wes's shots with the " + weapon.label + " (" + mod.Name + ") wound " + name, Whereabouts(name)))
                 {
                     continue;
@@ -2596,13 +2608,14 @@ namespace OWTest
         /// stand on each cell, no roof is over any, and no pawn is near it; away from the map's middle, where the other
         /// checks' pawns stand, and from the lanes used. The trees on it are cut, as they would stop a shot.
         /// </summary>
-        private static bool TryFindLane(Map map, List<IntVec3> used, int length, out IntVec3 from, out IntVec3 to)
+        private static bool TryFindLane(Map map, List<IntVec3> used, int length, List<Pawn> bystanders, out IntVec3 from, out IntVec3 to)
         {
             foreach (IntVec3 start in MiddleFirst(map, 50f))
             {
                 IntVec3 end = start + new IntVec3(length, 0, 0);
                 if (start.DistanceTo(map.Center) < 22f || end.DistanceTo(map.Center) < 22f || used.Any(u => u.DistanceTo(start) < 20f)
-                    || !end.InBounds(map))
+                    || !end.InBounds(map) || bystanders != null && (end.CloseToEdge(map, 10)
+                        || bystanders.Any(p => p.Position.InHorDistOf(end, 55f))))
                 {
                     continue;
                 }
@@ -2652,6 +2665,11 @@ namespace OWTest
             weapon.TryGetComp<CompQuality>()?.SetQuality(QualityCategory.Good, ArtGenerationContext.Colony);
             shooter.equipment.DestroyAllEquipment();
             shooter.equipment.AddEquipment(weapon);
+            // Fresh weapons have empty magazines under CE. This test orders an attack without a reload job.
+            if (WithCombatExtended && weapon.AllComps.FirstOrDefault(c => c.GetType().FullName == "CombatExtended.CompAmmoUser") is ThingComp magazine)
+            {
+                FillMagazine(magazine);
+            }
             List<Hediff> before = target.health.hediffSet.hediffs.ToList();
             float shotsBefore = shooter.records.GetValue(RecordDefOf.ShotsFired);
             Verb verb = weapon.TryGetComp<CompEquippable>()?.PrimaryVerb;
@@ -3408,6 +3426,8 @@ namespace OWTest
                 "<oldWoundsBlast>Lightning</oldWoundsBlast>",
                 "<oldWoundsCombinedBy>0</oldWoundsCombinedBy>",
                 "<oldWoundsCombinedBy>712</oldWoundsCombinedBy>",
+                "<oldWoundsWeapon>CE_GrenadeLauncher</oldWoundsWeapon><oldWoundsWeaponLabel>M79</oldWoundsWeaponLabel>"
+                    + "<oldWoundsWeaponQuality>3</oldWoundsWeaponQuality><oldWoundsAnonymousWeapon>True</oldWoundsAnonymousWeapon>",
                 "<oldWoundsWeapon>Artillery_Mortar</oldWoundsWeapon><oldWoundsWeaponLabel>mortar</oldWoundsWeaponLabel>"
                     + "<oldWoundsFromRound>True</oldWoundsFromRound>",
                 "<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast><oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>",
@@ -3425,6 +3445,14 @@ namespace OWTest
             var round = new Projectile_Explosive();
             string rewritten = Rewritten(launched, () => BlastSource.ExposeRound(round));
             Check(rewritten == launched, "the weapon of a launched round is read and written as it was saved", rewritten);
+            if (WithCombatExtended)
+            {
+                Thing grenade = ThingMaker.MakeThing(GrenadeRound);
+                AccessTools.Field(ProjectileCE, "equipmentDef").SetValue(grenade, GrenadeLauncher);
+                const string fired = "<oldWoundsHadLauncher>True</oldWoundsHadLauncher>";
+                string again = Rewritten(fired, () => CombatExtended.ExposeLauncher(grenade, false));
+                Check(again == fired, "a local round without its shooter keeps that fact across another save", again);
+            }
             string[] evidence = Enum.GetNames(typeof(Evidence)), contexts = Enum.GetNames(typeof(WoundContext));
             Check(evidence.OrderBy(n => n).SequenceEqual(SavedEvidence.OrderBy(n => n)) && contexts.OrderBy(n => n).SequenceEqual(SavedContexts.OrderBy(n => n)),
                 "the kinds of evidence and context have the names saves have, with any new one added to the lists here",

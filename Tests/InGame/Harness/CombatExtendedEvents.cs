@@ -134,9 +134,13 @@ namespace OWTest
         }
 
         // A mod fires an ordinary round inside the first real fragment launch. Both rounds must still be identifiable.
-        private void NestedLaunchCheck(Map map, IntVec3 cell, Pawn zed, Pawn vex)
+        private void NestedLaunchCheck(Map map, IntVec3 cell, Pawn zed, Pawn vex, Action<Pawn> checkTrap)
         {
             var held = HoldingFragments(() => DropBlast(SetOffTrap(map, cell, "TrapIED_HighExplosive", Faction.OfPlayer, zed)));
+            if (!Check(held.Count > 0, "the trap starts a fragment launch for the nested shot"))
+            {
+                return;
+            }
             var before = Flying(map);
             var harmony = new Harmony("owtest.nestedshot");
             var method = AccessTools.Method(ProjectileCE, "Launch", new[] { typeof(Thing), typeof(Vector2), typeof(Thing) });
@@ -161,6 +165,13 @@ namespace OWTest
                 Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.Attacker == "Vex" && c.WeaponDef == rifle.defName
                     && c.quality == (int)QualityCategory.Good && c.Exploded == null && !c.blastWeapon),
                     "Vex's separate shot keeps its rifle, free of Zed's trap", string.Join("; ", wounds.Select(Describe)));
+            }
+            Thing fragment = Flying(map).Except(before).FirstOrDefault(t => t != shot);
+            if (Check(fragment != null, "the original fragment survives the nested launch"))
+            {
+                Pawn victim = MakeColonist("Flake", map);
+                PastArmor(victim, () => Hit(fragment, victim));
+                checkTrap(victim);
             }
             Clear(map, before);
         }

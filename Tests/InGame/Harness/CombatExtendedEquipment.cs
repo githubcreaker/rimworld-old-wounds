@@ -117,6 +117,9 @@ namespace OWTest
             }
         }
 
+        private static void FillMagazine(object magazine) =>
+            AccessTools.Method(magazine.GetType(), "ResetAmmoCount").Invoke(magazine, new object[] { null });
+
         // Use the actual attachment, magazine and firing verb. Switch back before the round lands and
         // put a better rifle in the shooter's hands so that reading the current weapon would fail.
         private void UnderbarrelChecks(Map map)
@@ -137,7 +140,7 @@ namespace OWTest
                 {
                     AccessTools.Method(type, "SwitchToUB").Invoke(barrel, null);
                     object magazine = AccessTools.Property(type, "CompAmmo").GetValue(barrel);
-                    AccessTools.Method(magazine.GetType(), "ResetAmmoCount").Invoke(magazine, new object[] { null });
+                    FillMagazine(magazine);
                     var target = new LocalTargetInfo(user.Position + IntVec3.East * 2);
                     AccessTools.Field(typeof(Verb), "currentTarget").SetValue(verb, target);
                     bool fired = (bool)AccessTools.Method(verb.GetType(), "TryCastShot").Invoke(verb, null);

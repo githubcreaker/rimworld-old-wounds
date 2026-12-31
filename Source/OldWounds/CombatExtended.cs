@@ -83,13 +83,18 @@ namespace OldWounds
         private static int QualityOf(Thing projectile) =>
             equipment(projectile) is Thing weapon ? BlastSource.QualityOf(weapon) : -1;
 
-        /// <summary>The weapon that fired this projectile, for damage that leaves it out; null where it has none, as a fragment.</summary>
+        /// <summary>The verified source of a round, including a fragment that can itself explode or throw fragments.</summary>
         private static BlastSource FiredFrom(Thing projectile)
         {
             if (equipmentDef(projectile) is ThingDef weapon)
             {
-                // A fragment supplies itself, and ammunition cooking off supplies its own stack as the gun.
-                return weapon != projectile.def && weapon != launcher(projectile)?.def ? BlastSource.Of(weapon, QualityOf(projectile)) : null;
+                if (weapon == projectile.def)
+                {
+                    return equipment(projectile) == projectile && origins.TryGetValue(projectile, out var origin) ? origin.source : null;
+                }
+                // Ammunition cooking off supplies its own stack as the gun.
+                Thing by = launcher(projectile);
+                return weapon == by?.def ? null : BlastSource.Of(weapon, QualityOf(projectile), anonymous: by == null && !HadLauncher(projectile));
             }
             return ArrivedFrom(projectile) is ThingDef gun ? BlastSource.FromRound(gun, -1) : null;
         }
@@ -110,6 +115,32 @@ namespace OldWounds
         // Keep it on the one arriving projectile, without changing the projectile or its damage.
         private static readonly ConditionalWeakTable<Thing, ThingDef> arrivals = new();
         [ThreadStatic] internal static (Map map, IntVec3 cell, Thing by, ThingDef shell, ThingDef gun) arriving;
+
+        // CE can clear the launcher during saving, before its references are written. Remember only that there
+        // was one, never who it was. A round launched without a shooter can still name a supplied weapon.
+        private static readonly ConditionalWeakTable<Thing, ThingDef> fired = new();
+        private static bool HadLauncher(Thing projectile) =>
+            fired.TryGetValue(projectile, out var gun) && gun == equipmentDef(projectile);
+
+        internal static void ExposeLauncher(Thing projectile, bool hadLauncher)
+        {
+            if (Scribe.mode is not (LoadSaveMode.Saving or LoadSaveMode.LoadingVars)
+                || equipmentDef(projectile) is not ThingDef gun || gun == projectile.def)
+            {
+                return;
+            }
+            if (Scribe.mode == LoadSaveMode.Saving)
+            {
+                hadLauncher |= HadLauncher(projectile);
+            }
+            Scribe_Values.Look(ref hadLauncher, "oldWoundsHadLauncher");
+            if (hadLauncher && (Scribe.mode == LoadSaveMode.LoadingVars || launcher(projectile) == null))
+            {
+                fired.AddOrUpdate(projectile, gun);
+            }
+        }
+
+        internal static bool HasLauncher(Thing projectile) => launcher(projectile) != null;
 
         internal static void ExposeArrival(Thing projectile)
         {
@@ -219,6 +250,7 @@ namespace OldWounds
             private readonly ThingDef bullet;
             private readonly Thing shooter;
             internal readonly bool selfEquipped;
+            internal readonly bool lostLauncher;
             internal readonly ThingDef gun;
             internal readonly int quality;
             internal readonly Origin origin;
@@ -228,6 +260,7 @@ namespace OldWounds
                 bullet = projectile.def;
                 shooter = launcher(projectile);
                 selfEquipped = equipment(projectile) == projectile;
+                lostLauncher = shooter == null && HadLauncher(projectile);
                 gun = selfEquipped ? null : equipmentDef(projectile) ?? ArrivedFrom(projectile);
                 quality = QualityOf(projectile);
                 origins.TryGetValue(projectile, out origin);
@@ -272,7 +305,7 @@ namespace OldWounds
                 }
                 else if (current.selfEquipped || current.gun != null)
                 {
-                    weapon = current.GunIsShooter ? null : current.gun;
+                    weapon = current.GunIsShooter || current.lostLauncher ? null : current.gun;
                     // -1 means the original item is unavailable. A replacement of the same kind says nothing about it.
                     quality = current.quality;
                 }
@@ -291,8 +324,12 @@ namespace OldWounds
         // since two different shells can have come from the same launcher.
         internal static Thing Shooter(Thing attacker, ThingDef weapon, ref BlastSource blast)
         {
-            for (int i = 0; i < 4 && IsProjectile(attacker) && launcher(attacker) is Thing by; i++)
+            for (int i = 0; i < 4 && IsProjectile(attacker); i++)
             {
+                if (launcher(attacker) is not Thing by)
+                {
+                    return HadLauncher(attacker) ? null : attacker;
+                }
                 if (blast == null && weapon == null)
                 {
                     blast = FiredFrom(attacker);
@@ -305,9 +342,11 @@ namespace OldWounds
         [ThreadStatic] internal static (Pawn patient, BodyPartRecord part) armor;
         internal static Pawn ArmorPatient => armor.patient;
 
-        // CE puts the partial penetration bruise on the first outside part of the part being checked.
+        // CE puts the bruise on the first outside part, in the direction of the original hit. An independent
+        // blow can land on that same part during armor processing, even from the same attacker.
         internal static bool IsArmorBlow(DamageInfo hit, DamageInfo dinfo) =>
             armor.part != null && dinfo.HitPart == armor.part && dinfo.Def == DamageDefOf.Blunt && dinfo.Weapon == null && dinfo.Instigator != null
+            && !dinfo.IgnoreArmor && dinfo.Angle == hit.Angle
             && dinfo.Instigator == hit.Instigator && dinfo.WeaponLinkedHediff == hit.WeaponLinkedHediff
             && hit.Def?.armorCategory != null && hit.Def.armorCategory == DamageArmorCategoryDefOf.Sharp;
 
@@ -704,13 +743,20 @@ namespace OldWounds
         {
             private static MethodInfo target;
             private static bool Prepare() => (target ??= CombatExtended.Method(CombatExtended.Projectile, "ExposeData", false,
-                typeof(void), Type.EmptyTypes, "a shell from another map may lose its weapon when loaded in flight.")) != null;
+                typeof(void), Type.EmptyTypes, "a round loaded in flight may lose its weapon or name it after losing the shooter.")) != null;
             private static MethodBase TargetMethod() => target;
 
-            private static void Postfix(Thing __instance)
+            private static void Prefix(Thing __instance, out bool __state) =>
+                __state = Scribe.mode == LoadSaveMode.Saving && CombatExtended.HasLauncher(__instance);
+
+            private static void Postfix(Thing __instance, bool __state)
             {
-                try { CombatExtended.ExposeArrival(__instance); }
-                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's arriving shell", e); }
+                try
+                {
+                    CombatExtended.ExposeLauncher(__instance, __state);
+                    CombatExtended.ExposeArrival(__instance);
+                }
+                catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's projectile", e); }
             }
         }
 

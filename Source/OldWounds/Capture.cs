@@ -554,11 +554,20 @@ namespace OldWounds
             if (blast?.Combined == true)
             {
                 instigator = blast.SharedAttacker(explosion as Explosion);
+            }
+            if (blast != null)
+            {
+                // An explosive fragment can name itself as the weapon. A local grenade can still
+                // name its gun after losing the shooter. Only use what the verified source allows.
                 weapon = null;
                 if (instigator == null && blast.Exploded == null && blast.PublicWeapon(instigator) == null)
                 {
                     return false;
                 }
+            }
+            else if (instigator == null && weapon == null && dinfo.WeaponLinkedHediff == null)
+            {
+                return false;
             }
             // What exploded says nothing of who set it off, so it stays with an unseen attacker too.
             cause.explodedIs = blast?.Exploded;

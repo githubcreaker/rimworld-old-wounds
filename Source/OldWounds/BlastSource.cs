@@ -26,6 +26,8 @@ namespace OldWounds
         private readonly bool fallbackOnly;
         // The round knows the weapon and the game's blast doesn't: one a weapon's ability launched, or an arriving CE shell.
         private readonly bool fromRound;
+        // A local CE round can have a gun but no shooter even at launch.
+        private readonly bool anonymousWeapon;
         // A CE merge can erase the attacker or choose one side. -1 for an ordinary blast, 0 for no common
         // attacker. Remember a shared attacker weakly so visibility can still be checked when the blast hits.
         private int combinedBy = -1;
@@ -38,7 +40,8 @@ namespace OldWounds
             SkyfallerDef = skyfallerDef;
         }
 
-        private BlastSource(SavedLabel exploded, string weapon, string weaponLabel, int quality, bool fallbackOnly = false, bool fromRound = false)
+        private BlastSource(SavedLabel exploded, string weapon, string weaponLabel, int quality, bool fallbackOnly = false,
+            bool fromRound = false, bool anonymousWeapon = false)
         {
             Exploded = exploded;
             Weapon = weapon;
@@ -46,10 +49,12 @@ namespace OldWounds
             Quality = quality;
             this.fallbackOnly = fallbackOnly;
             this.fromRound = fromRound;
+            this.anonymousWeapon = anonymousWeapon;
         }
 
         /// <summary>For damage that leaves out the weapon it was dealt with.</summary>
-        internal static BlastSource Of(ThingDef weapon, int quality) => new BlastSource(null, weapon.defName, weapon.label, quality);
+        internal static BlastSource Of(ThingDef weapon, int quality, bool anonymous = false) =>
+            new BlastSource(null, weapon.defName, weapon.label, quality, anonymousWeapon: anonymous);
 
         /// <summary>For a round that names whoever fired it, and not the weapon.</summary>
         internal static BlastSource FromRound(ThingDef weapon, int quality) => new BlastSource(null, weapon.defName, weapon.label, quality, fromRound: true);
@@ -96,8 +101,10 @@ namespace OldWounds
 
         // The game saves no reference to an attacker who has died or a fire that has gone out, so the loaded blast can have
         // lost its attacker. What exploded still holds, and tells nothing of who set it off. A weapon could tell what a
-        // hidden attacker was, so without the attacker it isn't named.
+        // hidden attacker was. Keep the match even then so PublicWeapon can suppress the gun in the damage too.
+        // A CE fragment registered at launch gives its blast the same def for projectile and weapon.
         private static bool Holds(BlastSource source, Explosion blast) => source.Combined
+            || (blast.projectile != null && blast.weapon == blast.projectile && (source.Weapon != null || source.Exploded != null))
             || (source.Weapon != null && blast.projectile != null && (source.fromRound
                 ? blast.weapon == null && blast.instigator != null : blast.weapon?.defName == source.Weapon))
             || (!source.HasAttacker || source.fallbackOnly ? Anonymous(blast)
@@ -147,16 +154,19 @@ namespace OldWounds
             SavedLabel exploded = source?.Exploded;
             int combined = source?.combinedBy ?? -1;
             bool fromRound = source?.fromRound == true;
+            bool anonymous = source?.anonymousWeapon == true;
             SavedLabel.Look(ref exploded, "oldWoundsExploded");
             LookWeapon(source, out string weapon, out string weaponLabel, out int quality);
             Scribe_Values.Look(ref combined, "oldWoundsCombinedBy", -1);
             if (weapon != null)
             {
                 Scribe_Values.Look(ref fromRound, "oldWoundsFromRound");
+                Scribe_Values.Look(ref anonymous, "oldWoundsAnonymousWeapon");
             }
             if (Scribe.mode == LoadSaveMode.LoadingVars && (exploded != null || weapon != null || combined >= 0))
             {
-                sources.AddOrUpdate(blast, new BlastSource(exploded, weapon, weaponLabel, quality, fromRound: fromRound) { combinedBy = combined });
+                sources.AddOrUpdate(blast, new BlastSource(exploded, weapon, weaponLabel, quality,
+                    fromRound: fromRound, anonymousWeapon: anonymous) { combinedBy = combined });
             }
         }
 
@@ -405,7 +415,7 @@ namespace OldWounds
 
         // A weapon can identify a hidden attacker. When a shared attacker can't be found, even a later
         // merge mustn't promote that weapon to one shared by different, visible shooters.
-        internal string PublicWeapon(Thing attacker) => combinedBy > 0 && attacker == null ? null : Weapon;
+        internal string PublicWeapon(Thing attacker) => attacker != null || combinedBy == 0 || anonymousWeapon ? Weapon : null;
 
         // Read the original attribution before CE changes either explosion. A third merge must compare against
         // the facts common to the first two, even when all of those facts were lost.
@@ -417,17 +427,11 @@ namespace OldWounds
                 source?.Combined == true ? source.SharedAttacker(blast) : CombatExtended.Shooter(blast.instigator, blast.weapon, ref source);
             string Gun(Explosion blast, BlastSource source, Thing attacker)
             {
-                if (source?.Combined == true)
+                if (source?.Combined == true || source?.Weapon != null || source?.Exploded != null)
                 {
                     return source.PublicWeapon(attacker);
                 }
-                // A single blast can lose its shooter on load, before its first merge. A second shooter
-                // mustn't make a weapon public that the first blast can no longer name on its own.
-                if (attacker == null && source?.Weapon != null && !Holds(source, blast))
-                {
-                    return null;
-                }
-                return source?.Weapon ?? (blast.weapon == attacker?.def ? null : blast.weapon?.defName);
+                return blast.weapon == attacker?.def ? null : blast.weapon?.defName;
             }
 
             Thing first = Attacker(a, ref left);
