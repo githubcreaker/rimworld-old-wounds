@@ -3435,6 +3435,8 @@ namespace OWTest
                     + "<oldWoundsFromRound>True</oldWoundsFromRound>",
                 "<oldWoundsBlast>SkyfallerImpact</oldWoundsBlast><oldWoundsIncoming>ShipChunkIncoming</oldWoundsIncoming>",
                 "<oldWoundsExplodedLabel>IED trap</oldWoundsExplodedLabel><oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>",
+                "<oldWoundsExplodedLabel>IED trap</oldWoundsExplodedLabel><oldWoundsExplodedThing>TrapIED_HighExplosive</oldWoundsExplodedThing>"
+                    + "<oldWoundsExplodedFallback>True</oldWoundsExplodedFallback><oldWoundsCombinedBy>712</oldWoundsCombinedBy>",
                 "<oldWoundsWeapon>Gun_HellcatRifle</oldWoundsWeapon><oldWoundsWeaponLabel>hellcat rifle</oldWoundsWeaponLabel>"
                     + "<oldWoundsWeaponQuality>3</oldWoundsWeaponQuality>",
             })
@@ -4301,6 +4303,10 @@ namespace OWTest
             List<string> growing = AllTestPawns(map).Where(p => p.health.hediffSet.HasRegeneration && p.health.hediffSet.hediffs.Any(h => h is Hediff_MissingPart))
                 .Select(p => p.LabelShort).ToList();
             Check(growing.Count == 0, "no test pawn with a lost part is saved regenerating", string.Join(", ", growing));
+            // A pending blast would lose an attacker whom nothing saves.
+            List<string> lost = attackers.Where(p => !p.Destroyed && !p.Spawned && p.ParentHolder == null && !Find.WorldPawns.Contains(p))
+                .Select(p => p.LabelShort).ToList();
+            Check(lost.Count == 0, "the world still holds every test attacker who will be saved", string.Join(", ", lost));
             Hediff stale = StaleCause(map);
             List<string> expected = Signatures(map);
             File.WriteAllLines(ExpectFile, expected);
@@ -8229,8 +8235,8 @@ namespace OWTest
         /// <summary>After a load, a new wound is recorded as before.</summary>
         private void NewWoundCheck(Map map)
         {
-            // An attacker made now: the game may have reused main's, a free world pawn, for a pawn of its own since. The cut
-            // goes to Bob, whom the checks before this need too: Ann may have died in main's failed operation.
+            // An attacker made now, after the load. The cut goes to Bob, whom the checks before this need too: Ann may have
+            // died in main's failed operation.
             Pawn bob = TestPawn(map, "Bob");
             Faction enemy = Find.FactionManager.RandomEnemyFaction(allowNonHumanlike: false);
             Check(enemy != null, "the loaded world has an enemy faction");
@@ -8274,14 +8280,20 @@ namespace OWTest
             return pawn;
         }
 
+        // Everyone MakeAttacker made in this launch.
+        private static readonly List<Pawn> attackers = new List<Pawn>();
+
         private static Pawn MakeAttacker(string name, Faction faction)
         {
             Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(faction), faction, forceGenerateNewPawn: true,
                 canGeneratePawnRelations: false, forceNoGear: true));
             pawn.Name = new NameTriple(name, name, LastName);
             Find.WorldPawns.PassToWorld(pawn, PawnDiscardDecideMode.KeepForever);
+            attackers.Add(pawn);
             return pawn;
         }
+
+        internal static bool IsTestPawn(Pawn pawn) => (pawn?.Name as NameTriple)?.Last == LastName;
 
         /// <summary>A humanlike kind of the faction's: not every faction has a basic member kind.</summary>
         private static PawnKindDef MemberKind(Faction faction) => faction.def.basicMemberKind ?? faction.RandomPawnKind() ?? PawnKindDefOf.Villager;
@@ -8731,6 +8743,26 @@ namespace OWTest
         }
 
         internal static WorldObject NoOne(Pawn pawn) => null;
+    }
+
+    /// <summary>
+    /// The game can turn any free world pawn into one it needs, as the character a unique weapon is named after, whom it
+    /// then forgets. It may not take a test pawn: the save would lose an attacker whose blast is still to land. It still
+    /// reuses any other pawn.
+    /// </summary>
+    [StaticConstructorOnStartup]
+    public static class TestPawnsAreKept
+    {
+        static TestPawnsAreKept()
+        {
+            if (GenCommandLine.TryGetCommandLineArg("owtest", out string _))
+            {
+                new Harmony("owtest.keptpawns").Patch(AccessTools.Method(typeof(PawnGenerator), "IsValidCandidateToRedress"),
+                    postfix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(Refuse)));
+            }
+        }
+
+        private static void Refuse(Pawn pawn, ref bool __result) => __result = __result && !OWTestComponent.IsTestPawn(pawn);
     }
 
     /// <summary>

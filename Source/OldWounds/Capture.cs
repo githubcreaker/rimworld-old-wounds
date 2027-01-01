@@ -574,7 +574,7 @@ namespace OldWounds
                 return false;
             }
             // What exploded says nothing of who set it off, so it stays with an unseen attacker too.
-            cause.explodedIs = blast?.Exploded;
+            cause.explodedIs = blast?.ExplodedBesides(instigator);
             if (instigator is Pawn attacker && attacker.IsHiddenFromPlayer())
             {
                 // Unseen when it struck: nothing about it, not even its weapon, which could name what it was.

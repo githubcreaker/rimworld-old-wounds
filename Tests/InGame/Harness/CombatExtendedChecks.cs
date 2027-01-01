@@ -238,7 +238,11 @@ namespace OWTest
                     UnderbarrelChecks(map);
                 }
             });
-            WithExplosionMerging(true, () => SharedShooterChecks(map, zed));
+            WithExplosionMerging(true, () =>
+            {
+                MergedAmmoChecks(map);
+                SharedShooterChecks(map, zed);
+            });
 
             // Ammunition in a fire shoots by itself: the ammunition did it, with no gun.
             Thing ammo = ThingMaker.MakeThing(DefDatabase<ThingDef>.AllDefs.First(d => d.thingClass?.FullName == "CombatExtended.AmmoThing"));

@@ -150,11 +150,6 @@ namespace OldWounds
 
         private static void ExposeNamed(Explosion blast, BlastSource source)
         {
-            // Scribe drops a destroyed attacker. Only then does the backup label become an ordinary source on reload.
-            if (Scribe.mode == LoadSaveMode.Saving && source?.fallbackOnly == true && blast.instigator is { Destroyed: false })
-            {
-                return;
-            }
             BlastSource saved = LookNamed(source);
             if (saved != null)
             {
@@ -170,7 +165,13 @@ namespace OldWounds
             int combined = source?.combinedBy ?? -1;
             bool fromRound = source?.fromRound == true;
             bool anonymous = source?.anonymousWeapon == true;
+            bool fallback = source?.fallbackOnly == true;
             SavedLabel.Look(ref exploded, "oldWoundsExploded");
+            if (exploded != null)
+            {
+                // Scribe drops a destroyed attacker. The label still has to know that it stood for that attacker.
+                Scribe_Values.Look(ref fallback, "oldWoundsExplodedFallback");
+            }
             LookWeapon(source, out string weapon, out string weaponLabel, out int quality);
             Scribe_Values.Look(ref combined, "oldWoundsCombinedBy", -1);
             if (weapon != null)
@@ -180,7 +181,7 @@ namespace OldWounds
             }
             if (Scribe.mode == LoadSaveMode.LoadingVars && (exploded != null || weapon != null || combined >= 0))
             {
-                return new BlastSource(exploded, weapon, weaponLabel, quality,
+                return new BlastSource(exploded, weapon, weaponLabel, quality, fallbackOnly: exploded != null && fallback,
                     fromRound: fromRound, anonymousWeapon: anonymous) { combinedBy = combined };
             }
             return null;
@@ -460,10 +461,10 @@ namespace OldWounds
                 {
                     sources.AddOrUpdate(blast, fired);
                 }
-                else if (CombatExtended.DetonatingAmmo(blast) is Thing ammo && Of(LabelOf(ammo)) is BlastSource stored)
+                else if (CombatExtended.DetonatingAmmo(blast) is Thing ammo && LabelOf(ammo) is SavedLabel label)
                 {
                     // The stack is the live attacker. The label only applies once a save has dropped it.
-                    sources.AddOrUpdate(blast, stored);
+                    sources.AddOrUpdate(blast, new BlastSource(label, null, null, -1, fallbackOnly: true));
                 }
                 else
                 {
@@ -501,6 +502,9 @@ namespace OldWounds
         // merge mustn't promote that weapon to one shared by different, visible shooters.
         internal string PublicWeapon(Thing attacker) => attacker != null || combinedBy == 0 || anonymousWeapon ? Weapon : null;
 
+        /// <summary>What exploded, unless it is the attacker itself: two merged blasts of one ammunition stack share both.</summary>
+        internal SavedLabel ExplodedBesides(Thing attacker) => fallbackOnly && attacker != null ? null : Exploded;
+
         // Read the original attribution before CE changes either explosion. A third merge must compare against
         // the facts common to the first two, even when all of those facts were lost.
         internal static BlastSource Common(Explosion a, Explosion b)
@@ -527,18 +531,19 @@ namespace OldWounds
             bool sameGun = weapon != null && weapon == Gun(b, right, second) && (by != null
                 || !(first is Pawn p && p.IsHiddenFromPlayer() || second is Pawn q && q.IsHiddenFromPlayer()));
             return new BlastSource(exploded, sameGun ? weapon : null, sameGun ? left?.WeaponLabel ?? a.weapon?.label : null,
-                sameGun && left != null && left.Quality == right?.Quality ? left.Quality : -1)
+                sameGun && left != null && left.Quality == right?.Quality ? left.Quality : -1,
+                fallbackOnly: exploded != null && (left.fallbackOnly || right.fallbackOnly))
             {
                 combinedBy = by?.thingIDNumber ?? 0,
                 shared = by != null ? new System.WeakReference<Thing>(by) : null
             };
         }
 
-        internal static void OnMerge(Explosion merged, Explosion other, BlastSource common)
-        {
-            sources.Remove(other);
-            sources.AddOrUpdate(merged, common);
-        }
+        /// <summary>
+        /// For the blast that is left. The other keeps its own source until the game removes it: it can be in the middle of a
+        /// cell, having just set off the ammunition whose blast takes it over, with others there still to hit.
+        /// </summary>
+        internal static void OnMerge(Explosion merged, BlastSource common) => sources.AddOrUpdate(merged, common);
     }
 
     internal static partial class Patches

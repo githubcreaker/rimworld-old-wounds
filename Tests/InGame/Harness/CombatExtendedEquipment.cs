@@ -201,20 +201,9 @@ namespace OWTest
             {
                 foreach (string name in new[] { "Magazine", "Depot", "Mismatch" })
                 {
-                    Thing ammo = GenSpawn.Spawn(ThingMaker.MakeThing(def), CombatCell(map), map);
-                    ammo.HitPoints = 1;
-                    var detonate = AccessTools.Method(ammo.GetType(), "TryDetonate");
-                    var blasts = new List<Explosion>();
-                    try
-                    {
-                        HoldingFragments(() =>
-                        {
-                            for (int i = 0; i < 24 && blasts.Count == 0; i++)
-                            {
-                                blasts = CreatedBlasts(map, () => detonate.Invoke(ammo, new object[] { 1f }));
-                            }
-                        });
-                    }
+                    Thing ammo = AmmoStack(map, def, CombatCell(map));
+                    List<Explosion> blasts;
+                    try { blasts = Detonated(map, ammo); }
                     finally { Remove(ammo); }
                     if (!Check(blasts.Count == 1 && blasts[0].instigator == ammo && blasts[0].weapon == null
                         && blasts[0].projectile == def, name + "'s stack detonates directly"))
@@ -241,21 +230,139 @@ namespace OWTest
                         {
                             return false;
                         }
-                        string text = WithoutSentence(wound, () => ModLines(Tip(wound, victim)));
-                        return name switch
-                        {
-                            "Magazine" => c.Attacker == def.label && c.Exploded == null && CountOf(text, def.label) == 1
-                                && !Tip(wound, victim).Contains("Blast source:"),
-                            "Depot" => c.Attacker == null && c.Exploded == def.label && CountOf(text, def.label) == 1
-                                && Tip(wound, victim).Contains("Blast source: " + def.label),
-                            _ => c.Evidence == Evidence.Unrecorded && c.Exploded == null && !text.Contains(def.label)
-                        };
+                        return name == "Mismatch" ? c.Evidence == Evidence.Unrecorded && c.Exploded == null
+                                && !WithoutSentence(wound, () => ModLines(Tip(wound, victim))).Contains(def.label)
+                            : NamesAmmoOnce(wound, victim, def, attacker: name == "Magazine");
                     }
                     Check(wounds.Count > 0 && wounds.All(Correct), name + "'s direct detonation names only verified ammunition",
                         Details(victim) + "\n" + string.Join("\n", wounds.Select(w => Tip(w, victim))));
                 }
             }
             finally { Rand.PopState(); }
+        }
+
+        private static Thing AmmoStack(Map map, ThingDef def, IntVec3 cell)
+        {
+            Thing ammo = GenSpawn.Spawn(ThingMaker.MakeThing(def), cell, map);
+            ammo.HitPoints = 1;
+            return ammo;
+        }
+
+        // Combat Extended leaves each detonation to chance, so keep trying. Only the blast matters here, not the fragments.
+        private static List<Explosion> Detonated(Map map, Thing ammo)
+        {
+            var detonate = AccessTools.Method(ammo.GetType(), "TryDetonate");
+            var blasts = new List<Explosion>();
+            HoldingFragments(() =>
+            {
+                for (int i = 0; i < 24 && blasts.Count == 0; i++)
+                {
+                    blasts = CreatedBlasts(map, () => detonate.Invoke(ammo, new object[] { 1f }));
+                }
+            });
+            return blasts;
+        }
+
+        /// <summary>The ammunition is either the attacker or what exploded, never both.</summary>
+        private static bool NamesAmmoOnce(Hediff wound, Pawn victim, ThingDef def, bool attacker) => Cause(wound) is WoundCause c
+            && c.Attacker == (attacker ? def.label : null) && c.Exploded == (attacker ? null : def.label)
+            && CountOf(WithoutSentence(wound, () => ModLines(Tip(wound, victim))), def.label) == 1
+            && Tip(wound, victim).Contains("Blast source: " + def.label) == !attacker;
+
+        // Combat Extended merges blasts unless the player turns that off. A stack that detonates again before its first
+        // blast lands is both what exploded and the attacker the two blasts share.
+        private void MergedAmmoChecks(Map map)
+        {
+            ThingDef def = ThingDef.Named("Ammo_30x29mmGrenade_HE");
+            Rand.PushState(593483);
+            try
+            {
+                // One stack, then one restored and joined by a third blast, one destroyed before the save, and two stacks.
+                foreach (string name in new[] { "Pallet", "Silo", "Bunker", "Annex" })
+                {
+                    IntVec3 cell = CombatCell(map);
+                    Thing ammo = AmmoStack(map, def, cell);
+                    Explosion Another(Explosion earlier)
+                    {
+                        Explosion blast = Detonated(map, ammo).SingleOrDefault();
+                        bool merged = earlier != null && blast != null && WasMerged(earlier);
+                        if (earlier != null)
+                        {
+                            DropBlast(earlier);
+                        }
+                        return Check(merged, name + "'s ammunition detonates again and the blasts merge") ? blast : null;
+                    }
+                    try
+                    {
+                        Explosion first = Detonated(map, ammo).SingleOrDefault();
+                        if (name == "Annex")
+                        {
+                            Remove(ammo);
+                            ammo = AmmoStack(map, def, cell);
+                        }
+                        Explosion both = Another(first);
+                        if (name is "Bunker" or "Annex")
+                        {
+                            Remove(ammo);
+                        }
+                        if (both != null && (name is "Silo" or "Bunker"))
+                        {
+                            ReloadBlast(both);
+                        }
+                        if (name == "Silo")
+                        {
+                            both = Another(both);
+                        }
+                        if (both == null)
+                        {
+                            continue;
+                        }
+                        Pawn victim = StruckAlone(name, both);
+                        NamedOnce(victim, name is "Pallet" or "Silo", name + "'s merged detonations name the ammunition once");
+                    }
+                    finally { Remove(ammo); }
+                }
+
+                // Here the blast reaches another stack just before the victim in the same cell. That stack detonates at once, and
+                // the first blast merges into the new one while it is still dealing damage. It must keep its own source.
+                bool tookOver = false;
+                for (int i = 1; i <= 6 && !tookOver; i++)
+                {
+                    IntVec3 cell = CombatCell(map);
+                    Thing ammo = AmmoStack(map, def, cell);
+                    Explosion blast = Detonated(map, ammo).SingleOrDefault();
+                    Remove(ammo);
+                    if (!Check(blast != null, "the first stack detonates, attempt " + i))
+                    {
+                        continue;
+                    }
+                    ReloadBlast(blast);
+                    blast.instigator = null;
+                    ammo = AmmoStack(map, def, cell);
+                    Pawn victim = StruckAlone("Cellar" + i, blast);
+                    tookOver = WasMerged(blast);
+                    Remove(ammo);
+                    NamedOnce(victim, false, "Cellar" + i + "'s blast names its ammunition" + (tookOver ? " though another takes over" : ""));
+                }
+                Check(tookOver, "ammunition set off by a blast takes that blast over");
+            }
+            finally { Rand.PopState(); }
+
+            // The stack can lie in the same cell and go off too. Leave out its fragments and the blast it starts.
+            Pawn StruckAlone(string name, Explosion blast)
+            {
+                Pawn victim = null;
+                HoldingFragments(() => CreatedBlasts(map, () => victim = Strike(map, name, blast, 15)).ForEach(DropBlast));
+                return victim;
+            }
+
+            void NamedOnce(Pawn victim, bool attacker, string what)
+            {
+                var wounds = ListedWounds(victim);
+                Check(wounds.Count > 0 && wounds.All(h => Cause(h) is WoundCause c && c.WeaponDef == null && c.damageDef == "Bomb"
+                    && c.Tick == Find.TickManager.TicksGame && NamesAmmoOnce(h, victim, def, attacker)), what,
+                    Details(victim) + "\n" + string.Join("\n", wounds.Select(w => Tip(w, victim))));
+            }
         }
 
         private void CookOffChecks(Map map)

@@ -537,14 +537,14 @@ namespace OldWounds
                 catch (Exception e) { WoundCauses.ReportOnce("comparing Combat Extended explosions", e); }
             }
 
-            // The one left of the two, and the one gone.
-            private static void Postfix(bool __result, Explosion __1, Explosion __2, BlastSource __state)
+            // The blast left of the two.
+            private static void Postfix(bool __result, Explosion __1, BlastSource __state)
             {
                 try
                 {
-                    if (__result && __1 != null && __2 != null && __state != null)
+                    if (__result && __1 != null && __state != null)
                     {
-                        BlastSource.OnMerge(__1, __2, __state);
+                        BlastSource.OnMerge(__1, __state);
                     }
                 }
                 catch (Exception e) { WoundCauses.ReportOnce("Combat Extended's merged explosions", e); }

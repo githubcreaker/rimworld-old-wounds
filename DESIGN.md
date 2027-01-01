@@ -446,6 +446,14 @@ itself is the attacker and the projectile names that same ammunition,
 Old Wounds keeps its label with the blast. The live stack takes credit
 once. After a save loses the stack, the label applies only if the
 projectile still matches and the blast has no attacker or weapon.
+Two merged blasts from one stack share it as their attacker, so the label
+stays a backup for the combined blast too. Blasts from two stacks of the
+same ammunition share only the label.
+
+A blast can set off ammunition in a cell while others in that cell are
+still to be hit, and Combat Extended merges it into the new blast at once.
+The first blast keeps its own source for those last hits. The new one gets
+what both share.
 A round fired by burning ammunition follows the usual projectile rules.
 
 An explosive fragment can land and sit on the ground before it explodes.
@@ -489,10 +497,11 @@ RimWorld drops references to destroyed things when it saves. A pending
 blast can lose the fire that set off chemfuel, a pawn who died or the
 explosive itself. For example, when a colonist steps on an enemy IED,
 RimWorld credits the trap. While the trap is the attacker, the tooltip
-names it once. If the trap is destroyed before the save, Old Wounds saves
-its label in the same fields it uses for other explosives. After reload,
-the wound names the trap alone. This also covers a shell that goes off by
-itself. Old Wounds skips this backup for a pawn that explodes and omits a
+names it once. Old Wounds saves its label in the same fields it uses for
+other explosives, and `oldWoundsExplodedFallback` marks it as a backup for
+the attacker. After reload, the wound names the trap alone, whether or not
+the trap survived. This also covers a shell that goes off by itself. Old
+Wounds skips this backup for a pawn that explodes and omits a
 burner's or launcher's weapon if the shooter is lost. Either could identify
 a hidden pawn.
 
@@ -1373,6 +1382,8 @@ reproduced these in the game. Each was checked against the build since.
 | Changing guns in flight could give an ordinary bullet or blast the replacement's quality | **Fixed** (4.3, 4.4). The tests switch rifles after launch, switch or drop incendiary launchers and check the quality on a merged burn after a reload. |
 | A pending ordinary shot could name a hidden shooter's gun after the game lost the shooter | **Fixed** (4.4). The save includes a bullet and a round in flight, a spreading blast and a control blast without a shooter from the start. |
 | A direct explosion of stored ammunition could lose its name with Combat Extended | **Fixed** (4.4). The test reloads the blast's saved fields without the stack and also tries a different projectile. |
+| Two merged blasts from one stack of ammunition could name it both as the attacker and as what exploded, with Combat Extended | **Fixed** (4.4). Tested with one stack and with two, and after reloading the saved fields with and without the stack. |
+| A blast that set off ammunition beside a pawn could lose its source before it hit that pawn, with Combat Extended | **Fixed** (4.4). The test drops a stack in the victim's cell and checks the wounds from the first blast. |
 | A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
 | A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): a visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved, unless it is of a kind that can be hidden (section 4.6, item 6). Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. Porcupine quills were tested here too, until they got a cause of their own (next row). |
 | A porcupine quill, which doesn't heal on its own, has no cause of its own, and one from the porcupine's defense shows nothing (a later note) | **Fixed** (4.4): quills are wounds. One from a bite or scratch is the porcupine's; one from its defense is the defense's, from a frame on `CompPorcupine.PostPostApplyDamage`. Tested with both, a second defense quill merging into the first, and a save and load. A healer mech serum, Anomaly's unnatural healing or losing the part can also take a quill, and its cause goes with it. |
