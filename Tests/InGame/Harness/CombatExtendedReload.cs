@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
+using RimWorld.Planet;
 using Verse;
 
 namespace OWTest
@@ -341,6 +342,7 @@ namespace OWTest
             NoSharedWeapon(Strike(map, "Fog", MergedMortars(map, ghost), 15), "the hidden shooter is absent");
             // From someone in plain sight: a third shell of the ghost's own would keep the weapon out by itself.
             NoSharedWeapon(Strike(map, "ThirdShell", MergedMortars(map, ghost, third: visible), 15), "a visible shooter's shell joins those of the missing one");
+            Find.WorldPawns.PassToWorld(ghost, PawnDiscardDecideMode.KeepForever);
         }
     }
 }

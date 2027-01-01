@@ -1,0 +1,13 @@
+# Why a result failed in the release checks of 1.1.0, for release verify --explained.
+# The cause was read from the log in tests/<group>/results of that check's folder.
+
+[[failure]]
+commit = "4741dc7b68120784ebcb5174a02510823e1fe152"
+group = "combat-extended"
+config = "all"
+scenario = "main"
+cause = """
+The test, not the mod. Of 1,207 checks, one failed: that the world still holds every test attacker before the save. A
+check of a missing shooter takes the attacker Veil off the map on purpose and left them there, with no blast waiting to
+name them. The check before the save was new in this commit. The test now puts Veil among the world's pawns when it is
+done. It changes only the test harness."""
