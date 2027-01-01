@@ -2,6 +2,10 @@
 
 Changes for players, newest first. The latest release matches the version in `About/About.xml`. The [release guide](Tests/Release/README.md) explains how to check it.
 
+## Unreleased
+
+- Hits and explosions now keep the weapon's quality when another mod extends RimWorld's quality component. This applies to new wounds. Existing records stay as they were.
+
 ## 1.1.0
 
 Old Wounds now names traps, other explosives, fire-spraying weapons and crashing shuttles, supports Combat Extended, gives the cause of a decayed heart, and no longer dates scars that returning pawns got while away. You can continue existing saves as usual. Wounds recorded before the update keep what they say.

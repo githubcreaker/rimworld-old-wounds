@@ -387,7 +387,7 @@ namespace OldWounds
             {
                 if (round.EquipmentDef is ThingDef gun)
                 {
-                    var source = Of(gun, gun.HasComp(typeof(CompQuality)) ? (int)grade : -1,
+                    var source = Of(gun, gun.HasComp<CompQuality>() ? (int)grade : -1,
                         anonymous: round.Launcher == null && !LostShooter(round));
                     bool doomsday = round is Projectile_DoomsdayRocket;
                     return new Creation(source, round.Launcher, round.Map, round.Position, doomsday ? DamageDefOf.Bomb : round.DamageDef,

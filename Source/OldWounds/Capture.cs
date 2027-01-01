@@ -617,7 +617,7 @@ namespace OldWounds
             {
                 cause.weaponDef = weapon.defName;
                 cause.weaponLabel = weapon.label;
-                if (weapon.HasComp(typeof(CompQuality)))
+                if (weapon.HasComp<CompQuality>())
                 {
                     cause.quality = quality ?? Quality(instigator, weapon, dinfo);
                 }

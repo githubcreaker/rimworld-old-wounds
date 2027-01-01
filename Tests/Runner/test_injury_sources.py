@@ -43,7 +43,10 @@ class InjurySources(unittest.TestCase):
             p.read_text(encoding="utf-8") for p in HARNESS.rglob("*.cs")
         )
         checks = set(
-            re.findall(r"\b(?:void|bool|Map|Pawn|Hediff|string)\s+(\w+)\s*\(", harness)
+            re.findall(
+                r"\b(?:void|bool|Map|Pawn|Hediff|Explosion|string)\s+(\w+)\s*\(",
+                harness,
+            )
         )
         self.assertTrue(SOURCES)
         for row in SOURCES:

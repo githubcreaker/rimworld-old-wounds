@@ -74,6 +74,31 @@ namespace OWTest
             NoWeapon(victim, shot.EquipmentDef);
         }
 
+        public sealed class CustomQuality : CompQuality { }
+
+        // A mod can supply its own quality component. Restore the def before saving, so the
+        // recorded grade has to survive the change back to the ordinary launcher as well.
+        private Explosion CustomQualityChecks(Map map, IntVec3 at, Pawn user, ThingDef gun)
+        {
+            var original = gun.comps;
+            try
+            {
+                gun.comps = original.Select(c => typeof(CompQuality).IsAssignableFrom(c.compClass)
+                    ? new CompProperties(typeof(CustomQuality)) : c).ToList();
+                var hit = new DamageInfo(DamageDefOf.Bullet, 1f, angle: 0f, weapon: gun, weaponQuality: QualityCategory.Excellent);
+                var cause = OldWounds.Capture.Record(user, null, hit, report: false);
+                Check(cause.WeaponDef == gun.defName && cause.quality == (int)QualityCategory.Excellent,
+                    "a direct hit keeps the grade of a weapon with a custom quality component");
+
+                Projectile shot = ShootAt(map, at, user, gun, QualityCategory.Excellent);
+                Check(user.equipment.Primary.compQuality is CustomQuality { Quality: QualityCategory.Excellent },
+                    "the launcher fired with an excellent custom quality component");
+                user.equipment.DestroyAllEquipment();
+                return DetonateRound(map, shot);
+            }
+            finally { gun.comps = original; }
+        }
+
         private void ProjectileChecks(Map map, Pawn attacker, Func<IntVec3> area, Action<Explosion, string> pending)
         {
             var user = MakeColonist("Quinn", map, true);
@@ -107,9 +132,7 @@ namespace OWTest
             CheckBurn(map, MakeColonist("Singe", map, position: wave.Position), wave, QualityCategory.Good);
 
             // The excellent launcher is gone before the blast begins. Its weapon and quality must survive a save.
-            Projectile excellent = ShootAt(map, area(), user, gun, QualityCategory.Excellent);
-            user.equipment.DestroyAllEquipment();
-            pending(DetonateRound(map, excellent), "Ashfall");
+            pending(CustomQualityChecks(map, area(), user, gun), "Ashfall");
             pending(DetonateRound(map, ShootAt(map, area(), null, gun, QualityCategory.Good)), "Outset");
 
             // Unlike the previous blast, these had a shooter. Lose it both before and after the blast begins.
