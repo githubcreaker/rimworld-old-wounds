@@ -214,6 +214,7 @@ namespace OWTest
             ExtraRoundCheck(map, rifle);
             ArmorBlowCheck(map, zed, vex, gun, OfRifle);
             ExplosiveFragmentChecks(map, vex);
+            BombletChecks(map, zed, vex);
             FragmentChecks(map, zed, vex);
             ShellChecks(map, zed, vex, gun, named);
 

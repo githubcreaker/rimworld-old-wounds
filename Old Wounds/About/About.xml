@@ -37,7 +37,11 @@ When organ decay destroys an organ, the tooltip says "organ decay" and dates the
 
 If a cryptosleep casket is destroyed, the occupant's new wounds identify the destruction. Injuries that ancient pod occupants already had have no known date. Fishing accidents (Odyssey) can include the game's letter title, as in "fishing accident (Piranha bite)".
 
-Old Wounds recognizes roof collapses. When the game describes a blast, the tooltip can also say what caused it, such as a lightning strike, a short circuit, a battery explosion or a meteorite impact.
+Old Wounds recognizes roof collapses. When the game describes a blast, the tooltip can also say what caused it, such as a lightning strike, a short circuit, a battery explosion, a meteorite impact or a crashing shuttle.
+
+RimWorld blames whoever set off your trap, shell or chemfuel for the blast. Old Wounds adds what exploded, such as "Blast source: IED trap". It can also name the weapon behind a burst of fire from a hellcat rifle, an incinerator (Anomaly) or a scorcher (Biotech), and behind a grenade or incendiary shell from a unique weapon's launcher (Odyssey).
+
+Old Wounds supports Combat Extended. It can name the gun behind a bullet or a bruise under armor, and the trap, grenade or launcher behind a fragment.
 
 When a ghoul's or a void-touched colonist's lost body part grows back (Anomaly), its wound says so. Parts lost with it and still missing take its cause and date. Parts lost earlier keep their own.
 

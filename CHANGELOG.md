@@ -13,7 +13,7 @@ Old Wounds now names traps, other explosives, fire-spraying weapons and crashing
 - When a shuttle crashes during a quest (Royalty or Biotech), injuries from the impact now say "crashing shuttle" instead of "falling object". For a mechanitor ship (Biotech) they say "crashing mechanitor ship".
 - With Ideology, the game can add ritual scars to a pawn who left and comes back. They used to appear as made just now. They still say "ritual scarification", with no date, age or place.
 - Some tooltips, injuries without an attacker and loading a save now use slightly less temporary memory. The savings are small, so don't expect to notice them in play.
-- The description in the game's mod list now says that Old Wounds replaces Tixiv's "Who shot my leg off?" and explains how the tooltips avoid spoiling what the game keeps hidden. It also gives the addresses of the source code and this changelog. The Workshop page already has this text.
+- The description in the game's mod list now covers traps and other explosives, crashing shuttles, fire-spraying weapons, unique weapon launchers and Combat Extended. It says that Old Wounds replaces Tixiv's "Who shot my leg off?" and explains how the tooltips avoid spoiling what the game keeps hidden. It also gives the addresses of the source code and this changelog.
 - The preview image in the mod list has a new background of stars and a shaded title.
 
 ## 1.0.0

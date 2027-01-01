@@ -90,7 +90,7 @@ namespace OldWounds
             {
                 if (weapon == projectile.def)
                 {
-                    return equipment(projectile) == projectile && origins.TryGetValue(projectile, out var origin) ? origin.source : null;
+                    return OriginOf(projectile)?.source;
                 }
                 // Ammunition cooking off supplies its own stack as the gun.
                 Thing by = launcher(projectile);
@@ -215,6 +215,9 @@ namespace OldWounds
 
         // Ordinary shrapnel only keeps this extra detail until reload.
         private static readonly ConditionalWeakTable<Thing, Origin> origins = new();
+
+        private static Origin OriginOf(Thing projectile) =>
+            equipment(projectile) == projectile && origins.TryGetValue(projectile, out var origin) ? origin : null;
 
         // The thing throwing fragments now, for the routine it starts, and the one the fragments launched now came from.
         [ThreadStatic] internal static Origin thrower;
@@ -371,6 +374,16 @@ namespace OldWounds
             {
                 if (launcher(attacker) is not Thing by)
                 {
+                    // A bomblet with a charge of its own takes the blame for its blast and fragments. Once whoever
+                    // set it off is gone, a trap can still be named. A gun can't (BlastSource.PublicWeapon).
+                    if (OriginOf(attacker) is Origin thrown)
+                    {
+                        if (blast == null && weapon == null)
+                        {
+                            blast = thrown.source;
+                        }
+                        return null;
+                    }
                     return HadLauncher(attacker) ? null : attacker;
                 }
                 if (blast == null && weapon == null)

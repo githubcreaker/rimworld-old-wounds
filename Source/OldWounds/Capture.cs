@@ -617,7 +617,7 @@ namespace OldWounds
                     cause.quality = quality ?? Quality(instigator, weapon, dinfo);
                 }
             }
-            return blast != null || NamesAttacker(dinfo);
+            return true;
         }
 
         /// <summary>

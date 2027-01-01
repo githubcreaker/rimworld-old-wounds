@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
@@ -108,6 +109,102 @@ namespace OWTest
                     fragment.DoTick();
                 }
             }).Single();
+        }
+
+        // A bomblet carries a charge of its own, which blames the bomblet for its blast and for the fragments it throws.
+        // Combat Extended throws bomblets only for other mods, so lend them to its trap and grenade, with fragments added.
+        private void BombletChecks(Map map, Pawn zed, Pawn vex)
+        {
+            ThingDef bomblet = ThingDef.Named("Fragment_Bomblet"), trap = ThingDef.Named("TrapIED_HighExplosive");
+            CompProperties Throws(ThingDef def) => def.comps.First(c => c.GetType().Name == "CompProperties_Fragments");
+            var list = AccessTools.Field(Throws(trap).GetType(), "fragments");
+            List<ThingDefCountClass> One(ThingDef def) => new List<ThingDefCountClass> { new ThingDefCountClass(def, 1) };
+            var pieces = (CompProperties)Activator.CreateInstance(Throws(trap).GetType());
+            list.SetValue(pieces, One(ThingDef.Named("Fragment_Small")));
+            var origins = (ConditionalWeakTable<Thing, CombatExtended.Origin>)AccessTools.Field(typeof(CombatExtended), "origins").GetValue(null);
+            var launcher = AccessTools.Field(ProjectileCE, "launcher");
+            var before = Flying(map);
+            bomblet.comps.Add(pieces);
+            try
+            {
+                WithExplosionMerging(false, () =>
+                {
+                    Burst(trap, lost: false, "Cluster", "Scatter");
+                    Burst(trap, lost: true, "Remnant", "Leftover");
+                    Burst(GrenadeRound, lost: false, "Fusillade", "Splinter");
+                    Burst(GrenadeRound, lost: true, "Foundling", "Castoff");
+                });
+            }
+            finally
+            {
+                bomblet.comps.Remove(pieces);
+                Clear(map, before);
+            }
+
+            void Burst(ThingDef thrower, bool lost, string inBlast, string byPiece)
+            {
+                Thing thrown = Throw(thrower);
+                if (!Check(thrown != null, thrower.label + " throws a bomblet"))
+                {
+                    return;
+                }
+                if (lost)
+                {
+                    // As after a save without the shooter: only the saved fields, and no launcher.
+                    ReloadFields(() => CombatExtended.ExposeLauncher(thrown, true), () =>
+                    {
+                        origins.Remove(thrown);
+                        CombatExtended.ExposeLauncher(thrown, false);
+                    });
+                    launcher.SetValue(thrown, null);
+                }
+                Explosion blast = null;
+                var held = HoldingFragments(() => blast = DetonateFragment(map, thrown, CombatCell(map)));
+                CheckBomblet(Strike(map, inBlast, blast, 14), thrower, lost);
+                Pawn victim = MakeColonist(byPiece, map);
+                if (Check(HitWithFragment(map, held, victim), "the bomblet throws a fragment at " + byPiece))
+                {
+                    CheckBomblet(victim, thrower, lost);
+                }
+            }
+
+            Thing Throw(ThingDef thrower)
+            {
+                object usual = list.GetValue(Throws(thrower));
+                list.SetValue(Throws(thrower), One(bomblet));
+                try
+                {
+                    IntVec3 cell = CombatCell(map);
+                    return HoldingFragments(() =>
+                    {
+                        if (thrower == trap)
+                        {
+                            DropBlast(SetOffTrap(map, cell, trap.defName, Faction.OfPlayer, zed));
+                            return;
+                        }
+                        Thing shot = Fired(map, thrower, vex, Rated(GrenadeLauncher, QualityCategory.Good), cell);
+                        CreatedBlasts(map, () => Hit(shot, null)).ForEach(DropBlast);
+                    }).SelectMany(r => LaunchBatch(map, r)).FirstOrDefault(t => t.def == bomblet);
+                }
+                finally { list.SetValue(Throws(thrower), usual); }
+            }
+
+            void CheckBomblet(Pawn victim, ThingDef thrower, bool lost)
+            {
+                if (thrower != trap && lost)
+                {
+                    NoWeapon(victim, GrenadeLauncher);
+                    return;
+                }
+                var wounds = ListedWounds(victim);
+                bool named = thrower == trap
+                    ? wounds.All(h => Cause(h) is WoundCause c && c.Attacker == (lost ? null : "Zed") && c.Exploded == trap.label && c.WeaponDef == null
+                        && WithoutSentence(h, () => ModLines(Tip(h, victim))) is string tip && tip.Contains(trap.label) && !tip.Contains(bomblet.label))
+                    : wounds.All(h => Cause(h) is WoundCause c && c.Attacker == "Vex" && c.WeaponDef == GrenadeLauncher.defName
+                        && c.quality == (int)QualityCategory.Good && c.Exploded == null);
+                Check(wounds.Count > 0 && named, victim.LabelShort + "'s wounds name the " + (thrower == trap ? trap.label : GrenadeLauncher.label)
+                    + " behind the bomblet" + (lost ? ", without whoever set it off" : ""), Details(victim));
+            }
         }
 
         private void ExplosiveFragmentChecks(Map map, Pawn vex)

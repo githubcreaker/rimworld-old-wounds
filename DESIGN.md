@@ -434,6 +434,11 @@ pass to its blast and further fragments. The usual visibility check
 applies when the damage lands. Ordinary shrapnel has no extra save fields.
 An older save cannot supply a missing origin.
 
+A bomblet with a charge of its own is blamed for its blast and fragments.
+Old Wounds follows it back to whoever threw it. If a save loses that
+person, the wound can still name the trap the bomblet came from. A gun
+stays out of the record, and so does the bomblet.
+
 For a Combat Extended shell arriving from another map, Old Wounds matches
 one projectile by its definition, launcher, map and entry cell. It keeps
 the firing weapon's definition in a weak table and saves its name as
