@@ -876,7 +876,8 @@ namespace OWTest
                 ClearIncendiaries(map, "on reload");
             }
             PutOutFires(map);
-            UniqueWeaponFamily();
+            AttackerHealthCheck(enemy);
+            NamingFamily();
             SaveColony(map);
         }
 
@@ -7885,7 +7886,8 @@ namespace OWTest
             List<string> gained = found.Except(expected).ToList();
             Check(lost.Count == 0 && gained.Count == 0 && expected.Count > 0, "every test wound has the cause it was saved with (" + expected.Count + " wounds)",
                 "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
-            CheckUniqueWeaponFamily();
+            CheckAttackerHealthAfterLoad();
+            CheckNamingFamily();
             CheckSourceReload(map);
             CheckDeathRecords(map, true);
             CheckAttributionRecords(map, true);
@@ -8286,11 +8288,14 @@ namespace OWTest
         // Everyone MakeAttacker made in this launch.
         private static readonly List<Pawn> attackers = new List<Pawn>();
 
-        private static Pawn MakeAttacker(string name, Faction faction)
+        private static Pawn MakeAttacker(string name, Faction faction, Action<Pawn> onGenerated = null)
         {
             Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(MemberKind(faction), faction, forceGenerateNewPawn: true,
-                canGeneratePawnRelations: false, forceNoGear: true));
+                canGeneratePawnRelations: false, forceNoGear: true, fixedBiologicalAge: 30f, fixedChronologicalAge: 30f));
             pawn.Name = new NameTriple(name, name, LastName);
+            // Off-map attackers still get health updates. A generated carcinoma cost Ash an arm on the first tick after loading.
+            onGenerated?.Invoke(pawn);
+            pawn.health.Reset();
             Find.WorldPawns.PassToWorld(pawn, PawnDiscardDecideMode.KeepForever);
             attackers.Add(pawn);
             return pawn;
@@ -8749,14 +8754,14 @@ namespace OWTest
     }
 
     /// <summary>
-    /// Keep the harness's attackers available for pending blasts. Odyssey borrows a Drifter
-    /// to name a unique weapon and then forgets them. Ask for a new pawn with no relatives
-    /// so neither a missing world pawn nor a new family link can end up in the save.
+    /// Keep the harness's attackers available for pending blasts. Book descriptions and
+    /// unique weapon names use a temporary Drifter. Give them a new pawn without relatives
+    /// so the game cannot borrow a world pawn or leave a family link to someone it forgets.
     /// </summary>
     [StaticConstructorOnStartup]
     public static class TestPawnsAreKept
     {
-        [ThreadStatic] private static bool makingUniqueWeapon;
+        [ThreadStatic] private static bool naming;
 
         static TestPawnsAreKept()
         {
@@ -8764,27 +8769,29 @@ namespace OWTest
             var harmony = new Harmony("owtest.keptpawns");
             harmony.Patch(AccessTools.Method(typeof(PawnGenerator), "IsValidCandidateToRedress"),
                 postfix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(Refuse)));
-            if (ModsConfig.OdysseyActive)
+            void GuardNaming(Type type, string method)
             {
-                harmony.Patch(AccessTools.Method(typeof(CompUniqueWeapon), nameof(CompUniqueWeapon.PostPostMake)),
-                    prefix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(BeginWeapon)),
-                    finalizer: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(EndWeapon)));
-                harmony.Patch(AccessTools.Method(typeof(PawnGenerator), nameof(PawnGenerator.GeneratePawn), new[] { typeof(PawnGenerationRequest) }),
-                    prefix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(NameOnly)));
+                harmony.Patch(AccessTools.Method(type, method),
+                    prefix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(BeginNaming)),
+                    finalizer: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(EndNaming)));
             }
+            GuardNaming(typeof(Book), nameof(Book.GenerateBook));
+            if (ModsConfig.OdysseyActive) GuardNaming(typeof(CompUniqueWeapon), nameof(CompUniqueWeapon.PostPostMake));
+            harmony.Patch(AccessTools.Method(typeof(PawnGenerator), nameof(PawnGenerator.GeneratePawn), new[] { typeof(PawnGenerationRequest) }),
+                prefix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(NameOnly)));
         }
 
-        private static void BeginWeapon(out bool __state)
+        private static void BeginNaming(out bool __state)
         {
-            __state = makingUniqueWeapon;
-            makingUniqueWeapon = true;
+            __state = naming;
+            naming = true;
         }
 
-        private static void EndWeapon(bool __state) => makingUniqueWeapon = __state;
+        private static void EndNaming(bool __state) => naming = __state;
 
         private static void NameOnly(ref PawnGenerationRequest request)
         {
-            if (!makingUniqueWeapon || request.KindDef != PawnKindDefOf.Drifter) return;
+            if (!naming || request.KindDef != PawnKindDefOf.Drifter) return;
             request.ForceGenerateNewPawn = true;
             request.CanGeneratePawnRelations = false;
         }

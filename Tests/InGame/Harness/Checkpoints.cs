@@ -51,8 +51,45 @@ namespace OWTest
                 "restoring Harmony clears the dependency warning and keeps the original load order");
         }
 
-        // Give the unique rifle's naming request the same single candidate as an ordinary
-        // request. The second call must be free to reuse the parent again.
+        private static Hediff ArmGunshot(Pawn pawn)
+        {
+            Hediff wound = pawn.health.AddHediff(HediffDef.Named("Gunshot"), PartNamed(pawn, "Arm"));
+            wound.Severity = 2f;
+            wound.TryGetComp<HediffComp_GetsPermanent>().IsPermanent = true;
+            return wound;
+        }
+
+        private void AttackerHealthCheck(Faction enemy)
+        {
+            // Recreate Ash's generated conditions before the reset, then give the attacker a scar we mean to keep.
+            bool seeded = false;
+            Pawn attacker = MakeAttacker("AshCheck", enemy, pawn =>
+            {
+                pawn.health.Reset();
+                Hediff old = ArmGunshot(pawn);
+                Hediff cancer = pawn.health.AddHediff(HediffDefOf.Carcinoma, old.Part);
+                cancer.Severity = 1.918111f;
+                seeded = old.IsPermanent() && cancer.CurStage.destroyPart;
+            });
+            Check(seeded && attacker.ageTracker.AgeBiologicalYears == 30 && attacker.ageTracker.AgeChronologicalYears == 30
+                && attacker.health.hediffSet.hediffs.Count == 0 && Find.WorldPawns.Contains(attacker),
+                "a test attacker enters the world at 30 without the generated gunshot or destructive carcinoma");
+            ArmGunshot(attacker);
+        }
+
+        private void CheckAttackerHealthAfterLoad()
+        {
+            Pawn attacker = Find.WorldPawns.AllPawnsAlive.SingleOrDefault(p => IsTestPawn(p) && ((NameTriple)p.Name).Nick == "AshCheck");
+            if (!Check(attacker != null, "the test attacker with the arm scar is still in the world after reload")) return;
+            BodyPartRecord arm = PartNamed(attacker, "Arm");
+            Hediff scar = attacker.health.hediffSet.hediffs.FirstOrDefault(h => h.Part == arm && h.def == HediffDef.Named("Gunshot"));
+            attacker.health.HealthTickInterval(15);
+            Check(scar != null && scar.IsPermanent() && attacker.health.hediffSet.hediffs.Contains(scar)
+                && !attacker.health.hediffSet.PartIsMissing(arm) && !attacker.health.hediffSet.HasHediff(HediffDefOf.Carcinoma),
+                "after reload a health update leaves the attacker's arm and deliberate gunshot scar intact");
+        }
+
+        // Offer the same parent to each naming request and to an ordinary request immediately after it.
         [ThreadStatic] private static Pawn namingCandidate;
         [ThreadStatic] private static bool nameOnly;
 
@@ -67,9 +104,8 @@ namespace OWTest
 
         private const string FamilyName = "Testfamily"; // Deliberately outside the harness's usual protection.
 
-        private void UniqueWeaponFamily()
+        private void NamingFamily()
         {
-            if (!ModsConfig.OdysseyActive) return;
             Faction faction = FactionUtility.DefaultFactionFrom(PawnKindDefOf.Drifter.defaultFactionDef);
             Pawn Relative(string name, Gender gender, int age)
             {
@@ -90,21 +126,30 @@ namespace OWTest
                 Relative("Ian", Gender.Male, 26).relations.AddDirectRelation(PawnRelationDefOf.Parent, parent);
                 Relative("Ericka", Gender.Female, 23).relations.AddDirectRelation(PawnRelationDefOf.Parent, parent);
 
-                var harmony = new Harmony("owtest.weaponfamily");
+                void CheckNaming(string item, Action make)
+                {
+                    nameOnly = false;
+                    make();
+                    Check(nameOnly, item + " asks for a new pawn without generating any family links");
+                    if (!Check(Find.WorldPawns.Contains(parent), "naming " + item + " leaves the offered parent in the world")) return;
+                    Pawn ordinary = PawnGenerator.GeneratePawn(PawnKindDefOf.Drifter, faction);
+                    Check(ordinary == parent, "the parent can still be reused after naming " + item);
+                    Find.WorldPawns.PassToWorld(ordinary, PawnDiscardDecideMode.KeepForever);
+                }
+
+                var harmony = new Harmony("owtest.namingfamily");
                 var generate = AccessTools.Method(typeof(PawnGenerator), "GenerateOrRedressPawnInternal");
                 try
                 {
                     namingCandidate = parent;
-                    nameOnly = false;
                     harmony.Patch(generate, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(OfferParent)));
-                    ThingMaker.MakeThing(LauncherGun);
-                    Check(nameOnly, "a unique rifle asks for a new pawn without generating any family links");
-                    if (Check(Find.WorldPawns.Contains(parent), "naming a unique rifle leaves the offered parent in the world"))
+                    if (ModsConfig.OdysseyActive) CheckNaming("a unique rifle", () => ThingMaker.MakeThing(LauncherGun));
+                    CheckNaming("a schematic", () =>
                     {
-                        Pawn ordinary = PawnGenerator.GeneratePawn(PawnKindDefOf.Drifter, faction);
-                        Check(ordinary == parent, "the parent can still be reused outside unique weapon creation");
-                        Find.WorldPawns.PassToWorld(ordinary, PawnDiscardDecideMode.KeepForever);
-                    }
+                        var book = (Book)ThingMaker.MakeThing(ThingDefOf.Schematic);
+                        book.TryGetComp<CompQuality>().SetQuality(QualityCategory.Poor, null);
+                        Check(!string.IsNullOrEmpty(book.FlavorUI), "the schematic still has a generated description");
+                    });
                 }
                 finally
                 {
@@ -115,16 +160,15 @@ namespace OWTest
             finally { Rand.PopState(); }
         }
 
-        private void CheckUniqueWeaponFamily()
+        private void CheckNamingFamily()
         {
-            if (!ModsConfig.OdysseyActive) return;
             var family = Find.WorldPawns.AllPawnsAlive.Where(p => (p.Name as NameTriple)?.Last == FamilyName).ToList();
             Pawn Relative(string name) => family.SingleOrDefault(p => ((NameTriple)p.Name).Nick == name);
             Pawn parent = Relative("Tobias");
             Check(parent != null && Relative("Melissa")?.relations.DirectRelationExists(PawnRelationDefOf.Spouse, parent) == true
                 && Relative("Ian")?.relations.DirectRelationExists(PawnRelationDefOf.Parent, parent) == true
                 && Relative("Ericka")?.relations.DirectRelationExists(PawnRelationDefOf.Parent, parent) == true,
-                "after reload the unique rifle's naming candidate is still a spouse and the parent of both children");
+                "after reload the naming candidate is still a spouse and the parent of both children");
         }
 
         // main keeps a separate save of Bob's scar. After checking the ordinary colony, load plays from that save,
