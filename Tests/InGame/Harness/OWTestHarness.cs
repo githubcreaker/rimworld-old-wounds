@@ -876,6 +876,7 @@ namespace OWTest
                 ClearIncendiaries(map, "on reload");
             }
             PutOutFires(map);
+            UniqueWeaponFamily();
             SaveColony(map);
         }
 
@@ -7884,6 +7885,7 @@ namespace OWTest
             List<string> gained = found.Except(expected).ToList();
             Check(lost.Count == 0 && gained.Count == 0 && expected.Count > 0, "every test wound has the cause it was saved with (" + expected.Count + " wounds)",
                 "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
+            CheckUniqueWeaponFamily();
             CheckSourceReload(map);
             CheckDeathRecords(map, true);
             CheckAttributionRecords(map, true);
@@ -8746,20 +8748,44 @@ namespace OWTest
     }
 
     /// <summary>
-    /// The game can turn any free world pawn into one it needs, as the character a unique weapon is named after, whom it
-    /// then forgets. It may not take a test pawn: the save would lose an attacker whose blast is still to land. It still
-    /// reuses any other pawn.
+    /// Keep the harness's attackers available for pending blasts. Odyssey borrows a Drifter
+    /// to name a unique weapon and then forgets them. Ask for a new pawn with no relatives
+    /// so neither a missing world pawn nor a new family link can end up in the save.
     /// </summary>
     [StaticConstructorOnStartup]
     public static class TestPawnsAreKept
     {
+        [ThreadStatic] private static bool makingUniqueWeapon;
+
         static TestPawnsAreKept()
         {
-            if (GenCommandLine.TryGetCommandLineArg("owtest", out string _))
+            if (!GenCommandLine.TryGetCommandLineArg("owtest", out string _)) return;
+            var harmony = new Harmony("owtest.keptpawns");
+            harmony.Patch(AccessTools.Method(typeof(PawnGenerator), "IsValidCandidateToRedress"),
+                postfix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(Refuse)));
+            if (ModsConfig.OdysseyActive)
             {
-                new Harmony("owtest.keptpawns").Patch(AccessTools.Method(typeof(PawnGenerator), "IsValidCandidateToRedress"),
-                    postfix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(Refuse)));
+                harmony.Patch(AccessTools.Method(typeof(CompUniqueWeapon), nameof(CompUniqueWeapon.PostPostMake)),
+                    prefix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(BeginWeapon)),
+                    finalizer: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(EndWeapon)));
+                harmony.Patch(AccessTools.Method(typeof(PawnGenerator), nameof(PawnGenerator.GeneratePawn), new[] { typeof(PawnGenerationRequest) }),
+                    prefix: new HarmonyMethod(typeof(TestPawnsAreKept), nameof(NameOnly)));
             }
+        }
+
+        private static void BeginWeapon(out bool __state)
+        {
+            __state = makingUniqueWeapon;
+            makingUniqueWeapon = true;
+        }
+
+        private static void EndWeapon(bool __state) => makingUniqueWeapon = __state;
+
+        private static void NameOnly(ref PawnGenerationRequest request)
+        {
+            if (!makingUniqueWeapon || request.KindDef != PawnKindDefOf.Drifter) return;
+            request.ForceGenerateNewPawn = true;
+            request.CanGeneratePawnRelations = false;
         }
 
         private static void Refuse(Pawn pawn, ref bool __result) => __result = __result && !OWTestComponent.IsTestPawn(pawn);

@@ -6,6 +6,7 @@ using System.Xml;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
+using RimWorld.Planet;
 using RimWorldTests;
 using Verse;
 
@@ -48,6 +49,82 @@ namespace OWTest
             }
             Check(dependency.IsSatisfied && Warning() == before && ModsConfig.ActiveModsInLoadOrder.Select(m => m.PackageId).SequenceEqual(original),
                 "restoring Harmony clears the dependency warning and keeps the original load order");
+        }
+
+        // Give the unique rifle's naming request the same single candidate as an ordinary
+        // request. The second call must be free to reuse the parent again.
+        [ThreadStatic] private static Pawn namingCandidate;
+        [ThreadStatic] private static bool nameOnly;
+
+        private static void OfferParent(ref PawnGenerationRequest request)
+        {
+            if (request.KindDef != PawnKindDefOf.Drifter || namingCandidate == null) return;
+            request.Faction = namingCandidate.Faction;
+            request.MinChanceToRedressWorldPawn = 1f;
+            request.RedressValidator = pawn => pawn == namingCandidate;
+            nameOnly = request.ForceGenerateNewPawn && !request.CanGeneratePawnRelations;
+        }
+
+        private const string FamilyName = "Testfamily"; // Deliberately outside the harness's usual protection.
+
+        private void UniqueWeaponFamily()
+        {
+            if (!ModsConfig.OdysseyActive) return;
+            Faction faction = FactionUtility.DefaultFactionFrom(PawnKindDefOf.Drifter.defaultFactionDef);
+            Pawn Relative(string name, Gender gender, int age)
+            {
+                Pawn pawn = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDefOf.Drifter, faction,
+                    forceGenerateNewPawn: true, canGeneratePawnRelations: false, forceNoGear: true,
+                    fixedBiologicalAge: age, fixedChronologicalAge: age, fixedGender: gender));
+                pawn.Name = new NameTriple(name, name, FamilyName);
+                pawn.health.Reset();
+                Find.WorldPawns.PassToWorld(pawn, PawnDiscardDecideMode.KeepForever);
+                return pawn;
+            }
+
+            Rand.PushState(4);
+            try
+            {
+                Pawn parent = Relative("Tobias", Gender.Male, 55);
+                Relative("Melissa", Gender.Female, 54).relations.AddDirectRelation(PawnRelationDefOf.Spouse, parent);
+                Relative("Ian", Gender.Male, 26).relations.AddDirectRelation(PawnRelationDefOf.Parent, parent);
+                Relative("Ericka", Gender.Female, 23).relations.AddDirectRelation(PawnRelationDefOf.Parent, parent);
+
+                var harmony = new Harmony("owtest.weaponfamily");
+                var generate = AccessTools.Method(typeof(PawnGenerator), "GenerateOrRedressPawnInternal");
+                try
+                {
+                    namingCandidate = parent;
+                    nameOnly = false;
+                    harmony.Patch(generate, prefix: new HarmonyMethod(typeof(OWTestComponent), nameof(OfferParent)));
+                    ThingMaker.MakeThing(LauncherGun);
+                    Check(nameOnly, "a unique rifle asks for a new pawn without generating any family links");
+                    if (Check(Find.WorldPawns.Contains(parent), "naming a unique rifle leaves the offered parent in the world"))
+                    {
+                        Pawn ordinary = PawnGenerator.GeneratePawn(PawnKindDefOf.Drifter, faction);
+                        Check(ordinary == parent, "the parent can still be reused outside unique weapon creation");
+                        Find.WorldPawns.PassToWorld(ordinary, PawnDiscardDecideMode.KeepForever);
+                    }
+                }
+                finally
+                {
+                    namingCandidate = null;
+                    harmony.Unpatch(generate, HarmonyPatchType.Prefix, harmony.Id);
+                }
+            }
+            finally { Rand.PopState(); }
+        }
+
+        private void CheckUniqueWeaponFamily()
+        {
+            if (!ModsConfig.OdysseyActive) return;
+            var family = Find.WorldPawns.AllPawnsAlive.Where(p => (p.Name as NameTriple)?.Last == FamilyName).ToList();
+            Pawn Relative(string name) => family.SingleOrDefault(p => ((NameTriple)p.Name).Nick == name);
+            Pawn parent = Relative("Tobias");
+            Check(parent != null && Relative("Melissa")?.relations.DirectRelationExists(PawnRelationDefOf.Spouse, parent) == true
+                && Relative("Ian")?.relations.DirectRelationExists(PawnRelationDefOf.Parent, parent) == true
+                && Relative("Ericka")?.relations.DirectRelationExists(PawnRelationDefOf.Parent, parent) == true,
+                "after reload the unique rifle's naming candidate is still a spouse and the parent of both children");
         }
 
         // main keeps a separate save of Bob's scar. After checking the ordinary colony, load plays from that save,
