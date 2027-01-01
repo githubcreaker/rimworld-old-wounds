@@ -5,6 +5,7 @@ using System.Linq;
 using HarmonyLib;
 using OldWounds;
 using RimWorld;
+using RimWorld.Planet;
 using UnityEngine;
 using Verse;
 
@@ -546,7 +547,14 @@ namespace OWTest
             var comp = soaked.comps.Single(c => c.GetType().Name == "HediffComp_Prometheum");
             float adjustment = 0f;
             var before = ListedWounds(mech);
-            PastArmor(mech, () => comp.CompPostTickInterval(ref adjustment, 60));
+            // RimWorld randomly skips fire tales. Always record this one to exercise its pawn reference on reload.
+            float ignoreChance = TaleDefOf.WasOnFire.ignoreChance;
+            try
+            {
+                TaleDefOf.WasOnFire.ignoreChance = 0f;
+                PastArmor(mech, () => comp.CompPostTickInterval(ref adjustment, 60));
+            }
+            finally { TaleDefOf.WasOnFire.ignoreChance = ignoreChance; }
             var burns = ListedWounds(mech).Except(before).ToList();
             Check(burns.Count > 0 && burns.All(h => Cause(h) is WoundCause c && c.Context == WoundContext.Prometheum
                 && c.Attacker == null && c.Tick >= 0 && c.damageDef == "Flame_Secondary" && Tip(h, mech).Contains("Cause: burning prometheum")),
@@ -556,6 +564,28 @@ namespace OWTest
             if (mech.Spawned)
             {
                 mech.DeSpawn();
+                // An unused tale alone cannot keep the lancer through a world pawn collection before the save.
+                Find.WorldPawns.PassToWorld(mech, PawnDiscardDecideMode.KeepForever);
+            }
+            Tale tale = Find.TaleManager.AllTalesListForReading.FirstOrDefault(t => t.def == TaleDefOf.WasOnFire && t.DominantPawn == mech);
+            if (Check(tale != null, "the prometheum fire leaves a WasOnFire tale for the lancer", mech.ThingID))
+            {
+                File.WriteAllLines(ExpectFile + ".prometheum", new[] { tale.GetUniqueLoadID(), mech.ThingID });
+            }
+        }
+
+        private void PrometheumAfterReload()
+        {
+            string path = ExpectFile + ".prometheum";
+            string[] ids = File.Exists(path) ? File.ReadAllLines(path) : Array.Empty<string>();
+            if (!Check(ids.Length == 2, "main saved the fire tale and lancer IDs")) return;
+            Tale tale = Find.TaleManager.AllTalesListForReading.FirstOrDefault(t => t.GetUniqueLoadID() == ids[0]);
+            Pawn mech = tale?.DominantPawn;
+            if (Check(tale?.def == TaleDefOf.WasOnFire && mech?.ThingID == ids[1] && Find.WorldPawns.Contains(mech),
+                "after reload the WasOnFire tale still refers to the same prometheum lancer",
+                ids[0] + " expected " + ids[1] + ", found " + (tale == null ? "no tale" : mech?.ThingID ?? "no pawn")))
+            {
+                Check(Find.WorldPawns.ForcefullyKeptPawns.Contains(mech), "the world keeps the lancer even when its fire tale is unused");
             }
         }
     }

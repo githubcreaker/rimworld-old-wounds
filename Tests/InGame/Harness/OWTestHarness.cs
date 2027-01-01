@@ -7892,6 +7892,7 @@ namespace OWTest
             EnvironmentReload(map);
             if (WithCombatExtended)
             {
+                PrometheumAfterReload();
                 InterceptionRecord(AllTestPawns(map).SingleOrDefault(p => ((NameTriple)p.Name).Nick == "FallenPod"), destroyed: true, reload: true);
             }
             Pawn sal = TestPawn(map, "Sal");
