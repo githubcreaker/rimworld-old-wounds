@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
 using RimWorld;
@@ -26,7 +28,7 @@ namespace OldWounds
         private readonly bool fallbackOnly;
         // The round knows the weapon and the game's blast doesn't: one a weapon's ability launched, or an arriving CE shell.
         private readonly bool fromRound;
-        // A local CE round can have a gun but no shooter even at launch.
+        // A round can have a gun but no shooter even at launch.
         private readonly bool anonymousWeapon;
         // A CE merge can erase the attacker or choose one side. -1 for an ordinary blast, 0 for no common
         // attacker. Remember a shared attacker weakly so visibility can still be checked when the blast hits.
@@ -104,6 +106,8 @@ namespace OldWounds
         // hidden attacker was. Keep the match even then so PublicWeapon can suppress the gun in the damage too.
         // A CE fragment registered at launch gives its blast the same def for projectile and weapon.
         private static bool Holds(BlastSource source, Explosion blast) => source.Combined
+            || (blast.instigator == null && blast.weapon == null && blast.projectile != null
+                && source.Exploded?.IsThing(blast.projectile) == true)
             || (blast.projectile != null && blast.weapon == blast.projectile && (source.Weapon != null || source.Exploded != null))
             || (source.Weapon != null && blast.projectile != null && (source.fromRound
                 ? blast.weapon == null && blast.instigator != null : blast.weapon?.defName == source.Weapon))
@@ -247,9 +251,30 @@ namespace OldWounds
             }
         }
 
-        internal static void ExposeRound(Projectile_Explosive round)
+        // RimWorld saves the gun and its quality, but can lose the shooter. Keep only the fact
+        // that there was one, tied to that gun. The reference itself resolves after LoadingVars.
+        private static readonly ConditionalWeakTable<Projectile, ThingDef> fired = new();
+        private static bool LostShooter(Projectile shot) => shot.Launcher == null
+            && fired.TryGetValue(shot, out var gun) && shot.EquipmentDef == gun;
+
+        internal static void ExposeRound(Projectile shot)
         {
-            if (Scribe.mode != LoadSaveMode.Saving && Scribe.mode != LoadSaveMode.LoadingVars)
+            if (Scribe.mode is not (LoadSaveMode.Saving or LoadSaveMode.LoadingVars)
+                || shot is not (Bullet or Projectile_Explosive or Projectile_DoomsdayRocket or Projectile_HellsphereCannon))
+            {
+                return;
+            }
+            if (shot.EquipmentDef is ThingDef gun)
+            {
+                bool hadLauncher = shot.Launcher != null || LostShooter(shot);
+                Scribe_Values.Look(ref hadLauncher, "oldWoundsHadLauncher");
+                if (Scribe.mode == LoadSaveMode.LoadingVars && hadLauncher)
+                {
+                    fired.AddOrUpdate(shot, gun);
+                }
+                return;
+            }
+            if (shot is not Projectile_Explosive round)
             {
                 return;
             }
@@ -258,6 +283,27 @@ namespace OldWounds
             if (Scribe.mode == LoadSaveMode.LoadingVars && weapon != null)
             {
                 rounds.AddOrUpdate(round, new BlastSource(null, weapon, label, quality, fromRound: true));
+            }
+        }
+
+        // A bullet sets the primary hit's quality, even Normal. Its extra damage can leave that field unset.
+        // Restrict the launch information to this bullet's victim and gun, including inside nested impacts.
+        [ThreadStatic] internal static (Bullet shot, Pawn target, QualityCategory grade) bullet;
+
+        internal static void CompleteBullet(Pawn patient, DamageInfo damage, ref ThingDef weapon, ref int? quality)
+        {
+            if (bullet.target != patient || weapon == null || bullet.shot.EquipmentDef != weapon
+                || bullet.shot.Launcher != damage.Instigator || damage.WeaponLinkedHediff != null)
+            {
+                return;
+            }
+            if (LostShooter(bullet.shot))
+            {
+                weapon = null;
+            }
+            else if (damage.WeaponQuality == QualityCategory.Normal)
+            {
+                quality = (int)bullet.grade;
             }
         }
 
@@ -276,6 +322,8 @@ namespace OldWounds
             private readonly BlastSource named;
             private readonly Thing attacker;
             private readonly ThingDef projectile;
+            private readonly ThingDef gun;
+            private int fireBlasts;
             private DamageDef expected;
             private float radius;
 
@@ -291,12 +339,14 @@ namespace OldWounds
                 current = this;
             }
 
-            private Creation(BlastSource named, Thing attacker, Map map, IntVec3 cell, DamageDef damage, float radius, ThingDef projectile = null)
+            private Creation(BlastSource named, Thing attacker, Map map, IntVec3 cell, DamageDef damage, float radius, ThingDef projectile = null,
+                ThingDef gun = null)
                 : this(WoundContext.None, map, cell, damage, radius)
             {
                 this.named = named;
                 this.attacker = attacker;
                 this.projectile = projectile;
+                this.gun = gun;
             }
 
             /// <summary>
@@ -330,11 +380,21 @@ namespace OldWounds
             }
 
             /// <summary>
-            /// A round whose weapon <see cref="Launch"/> noted, as it explodes. Null for any other, and for one that has lost
-            /// its shooter: the weapon could tell what a hidden one was.
+            /// Ordinary rounds carry their gun. An ability's round needs the weapon noted by <see cref="Launch"/>.
             /// </summary>
-            internal static Creation Exploding(Projectile_Explosive round) => round.Launcher != null && rounds.TryGetValue(round, out var weapon)
-                ? new Creation(weapon, round.Launcher, round.Map, round.Position, round.DamageDef, 0, round.def) : null;
+            internal static Creation Exploding(Projectile round, QualityCategory grade)
+            {
+                if (round.EquipmentDef is ThingDef gun)
+                {
+                    var source = Of(gun, gun.HasComp(typeof(CompQuality)) ? (int)grade : -1,
+                        anonymous: round.Launcher == null && !LostShooter(round));
+                    bool doomsday = round is Projectile_DoomsdayRocket;
+                    return new Creation(source, round.Launcher, round.Map, round.Position, doomsday ? DamageDefOf.Bomb : round.DamageDef,
+                        0, round.def, gun) { fireBlasts = doomsday ? 3 : 0 };
+                }
+                return round is Projectile_Explosive explosive && round.Launcher != null && rounds.TryGetValue(explosive, out var weapon)
+                    ? new Creation(weapon, round.Launcher, round.Map, round.Position, round.DamageDef, 0, round.def) : null;
+            }
 
             internal void End()
             {
@@ -348,19 +408,26 @@ namespace OldWounds
             internal void Match(Explosion blast, bool scaled = false)
             {
                 if (expected == null || blast.damType != expected || map == null || blast.Map != map
-                    || !(named != null ? blast.instigator == attacker && blast.weapon == null && blast.projectile == projectile : Anonymous(blast))
+                    || !(named != null ? blast.instigator == attacker && blast.weapon == gun && blast.projectile == projectile : Anonymous(blast))
                     || (radius > 0 && !(scaled && named != null) && Math.Abs(blast.radius - radius) > 0.001f))
                 {
                     return;
                 }
                 bool anyOccupiedCell = thing != null && context != WoundContext.SkyfallerImpact;
-                if (anyOccupiedCell ? !thing.OccupiedRect().Contains(blast.Position) : cell.IsValid && blast.Position != cell)
+                // A doomsday rocket follows the central bomb with three fires within five cells on either axis.
+                bool secondary = fireBlasts > 0 && expected == DamageDefOf.Flame;
+                if (secondary ? !CellRect.CenteredOn(cell, 5).Contains(blast.Position)
+                    : anyOccupiedCell ? !thing.OccupiedRect().Contains(blast.Position) : cell.IsValid && blast.Position != cell)
                 {
                     return;
                 }
                 if (named != null)
                 {
-                    expected = null;
+                    if (secondary)
+                    {
+                        fireBlasts--;
+                    }
+                    expected = fireBlasts > 0 ? DamageDefOf.Flame : null;
                     sources.AddOrUpdate(blast, named);
                     return;
                 }
@@ -392,6 +459,11 @@ namespace OldWounds
                 if (CombatExtended.ProjectileWeapon(blast) is BlastSource fired)
                 {
                     sources.AddOrUpdate(blast, fired);
+                }
+                else if (CombatExtended.DetonatingAmmo(blast) is Thing ammo && Of(LabelOf(ammo)) is BlastSource stored)
+                {
+                    // The stack is the live attacker. The label only applies once a save has dropped it.
+                    sources.AddOrUpdate(blast, stored);
                 }
                 else
                 {
@@ -673,14 +745,36 @@ namespace OldWounds
             }
         }
 
-        [HarmonyPatch(typeof(Projectile_Explosive), "Explode")]
-        private static class RoundExplodes
+        [HarmonyPatch(typeof(Bullet), "Impact")]
+        private static class BulletImpact
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Projectile_Explosive __instance, out BlastSource.Creation __state)
+            private static void Prefix(Bullet __instance, Thing __0, QualityCategory ___equipmentQuality,
+                out (Bullet, Pawn, QualityCategory) __state)
+            {
+                __state = BlastSource.bullet;
+                BlastSource.bullet = (__instance, __0 as Pawn, ___equipmentQuality);
+            }
+            [HarmonyPriority(Priority.First)]
+            private static void Postfix((Bullet, Pawn, QualityCategory) __state) => BlastSource.bullet = __state;
+            private static void Finalizer((Bullet, Pawn, QualityCategory) __state) => BlastSource.bullet = __state;
+        }
+
+        [HarmonyPatch]
+        private static class RoundExplodes
+        {
+            private static IEnumerable<MethodBase> TargetMethods()
+            {
+                yield return AccessTools.Method(typeof(Projectile_Explosive), "Explode");
+                yield return AccessTools.Method(typeof(Projectile_DoomsdayRocket), "Impact");
+                yield return AccessTools.Method(typeof(Projectile_HellsphereCannon), "Impact");
+            }
+
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Projectile __instance, QualityCategory ___equipmentQuality, out BlastSource.Creation __state)
             {
                 __state = null;
-                try { __state = BlastSource.Creation.Exploding(__instance); }
+                try { __state = BlastSource.Creation.Exploding(__instance, ___equipmentQuality); }
                 catch (Exception e) { WoundCauses.ReportOnce("launched round", e); }
             }
             [HarmonyPriority(Priority.First)]
@@ -688,10 +782,10 @@ namespace OldWounds
             private static void Finalizer(BlastSource.Creation __state) => __state?.End();
         }
 
-        [HarmonyPatch(typeof(Projectile_Explosive), nameof(Projectile_Explosive.ExposeData))]
+        [HarmonyPatch(typeof(Projectile), nameof(Projectile.ExposeData))]
         private static class RoundSaved
         {
-            private static void Postfix(Projectile_Explosive __instance)
+            private static void Postfix(Projectile __instance)
             {
                 try { BlastSource.ExposeRound(__instance); }
                 catch (Exception e) { WoundCauses.ReportOnce("saving a launched round", e); }

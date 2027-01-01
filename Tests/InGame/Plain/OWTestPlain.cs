@@ -114,7 +114,8 @@ namespace OWTest
             string saved = File.ReadAllText(path);
             Check(!saved.Contains("<oldWounds>"), "the new save has none of Old Wounds' causes");
             Check(!saved.Contains("<oldWoundsBlast") && !saved.Contains("<oldWoundsIncoming") && !saved.Contains("<oldWoundsExploded")
-                && !saved.Contains("<oldWoundsWeapon"),
+                && !saved.Contains("<oldWoundsWeapon") && !saved.Contains("<oldWoundsHadLauncher")
+                && !saved.Contains("<oldWoundsAnonymousWeapon"),
                 "saving without the mod drops the explosion sources");
             Check(saved.Contains("Testwound"), "the new save has the test pawns");
             Check(!saved.Contains("Class=\"OWTest."), "the new save names no class of the loader");

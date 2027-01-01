@@ -111,6 +111,13 @@ namespace OldWounds
             impacting != null && blast.projectile == impacting.def && blast.weapon == equipmentDef(impacting)
                 && blast.instigator == launcher(impacting) && blast.Map == impacting.Map ? FiredFrom(impacting) : null;
 
+        // A stack detonating in place names the stack as attacker and its definition as projectile.
+        // A cooked-off round in flight, a shot at the stack or a projectile alone isn't evidence of that.
+        internal static Thing DetonatingAmmo(Explosion blast) =>
+            blast.weapon == null && blast.intendedTarget == null && blast.instigator is Thing ammo
+            && blast.projectile == ammo.def && ammo.Map == blast.Map && ammo.Position == blast.Position
+            && ammo.GetType().FullName == "CombatExtended.AmmoThing" ? ammo : null;
+
         // A world shell brings the gun's definition to the map, but no item to read a quality from.
         // Keep it on the one arriving projectile, without changing the projectile or its damage.
         private static readonly ConditionalWeakTable<Thing, ThingDef> arrivals = new();

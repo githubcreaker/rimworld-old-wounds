@@ -191,6 +191,73 @@ namespace OWTest
             }
         }
 
+        // A stack can detonate directly, without firing a projectile. Keep the live explosion and
+        // round-trip our fields, as for the other pending CE blasts in CombatExtendedReload.
+        private void StoredAmmoChecks(Map map)
+        {
+            ThingDef def = ThingDef.Named("Ammo_30x29mmGrenade_HE");
+            Rand.PushState(593482);
+            try
+            {
+                foreach (string name in new[] { "Magazine", "Depot", "Mismatch" })
+                {
+                    Thing ammo = GenSpawn.Spawn(ThingMaker.MakeThing(def), CombatCell(map), map);
+                    ammo.HitPoints = 1;
+                    var detonate = AccessTools.Method(ammo.GetType(), "TryDetonate");
+                    var blasts = new List<Explosion>();
+                    try
+                    {
+                        HoldingFragments(() =>
+                        {
+                            for (int i = 0; i < 24 && blasts.Count == 0; i++)
+                            {
+                                blasts = CreatedBlasts(map, () => detonate.Invoke(ammo, new object[] { 1f }));
+                            }
+                        });
+                    }
+                    finally { Remove(ammo); }
+                    if (!Check(blasts.Count == 1 && blasts[0].instigator == ammo && blasts[0].weapon == null
+                        && blasts[0].projectile == def, name + "'s stack detonates directly"))
+                    {
+                        blasts.ForEach(DropBlast);
+                        continue;
+                    }
+                    Explosion blast = blasts.Single();
+                    if (name != "Magazine")
+                    {
+                        ReloadBlast(blast);
+                        blast.instigator = null;
+                        if (name == "Mismatch")
+                        {
+                            blast.projectile = GrenadeRound;
+                        }
+                    }
+                    Pawn victim = Strike(map, name, blast, 15);
+                    var wounds = ListedWounds(victim);
+                    bool Correct(Hediff wound)
+                    {
+                        WoundCause c = Cause(wound);
+                        if (c == null || c.WeaponDef != null || c.Tick != Find.TickManager.TicksGame || c.damageDef != "Bomb")
+                        {
+                            return false;
+                        }
+                        string text = WithoutSentence(wound, () => ModLines(Tip(wound, victim)));
+                        return name switch
+                        {
+                            "Magazine" => c.Attacker == def.label && c.Exploded == null && CountOf(text, def.label) == 1
+                                && !Tip(wound, victim).Contains("Blast source:"),
+                            "Depot" => c.Attacker == null && c.Exploded == def.label && CountOf(text, def.label) == 1
+                                && Tip(wound, victim).Contains("Blast source: " + def.label),
+                            _ => c.Evidence == Evidence.Unrecorded && c.Exploded == null && !text.Contains(def.label)
+                        };
+                    }
+                    Check(wounds.Count > 0 && wounds.All(Correct), name + "'s direct detonation names only verified ammunition",
+                        Details(victim) + "\n" + string.Join("\n", wounds.Select(w => Tip(w, victim))));
+                }
+            }
+            finally { Rand.PopState(); }
+        }
+
         private void CookOffChecks(Map map)
         {
             object settings = AccessTools.Field(AccessTools.TypeByName("CombatExtended.Controller"), "settings").GetValue(null);

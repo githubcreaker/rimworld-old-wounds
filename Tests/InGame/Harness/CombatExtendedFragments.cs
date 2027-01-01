@@ -160,12 +160,14 @@ namespace OWTest
                 }
                 Explosion blast = null;
                 var held = HoldingFragments(() => blast = DetonateFragment(map, thrown, CombatCell(map)));
-                CheckBomblet(Strike(map, inBlast, blast, 14), thrower, lost);
+                // The fragment moves once before its routine yields. Keep the center empty until
+                // it has hit its own target, or it can hit the blast victim first.
                 Pawn victim = MakeColonist(byPiece, map);
                 if (Check(HitWithFragment(map, held, victim), "the bomblet throws a fragment at " + byPiece))
                 {
                     CheckBomblet(victim, thrower, lost);
                 }
+                CheckBomblet(Strike(map, inBlast, blast, 14), thrower, lost);
             }
 
             Thing Throw(ThingDef thrower)

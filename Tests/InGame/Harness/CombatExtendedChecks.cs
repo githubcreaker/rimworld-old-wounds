@@ -231,6 +231,7 @@ namespace OWTest
             WithExplosionMerging(false, () =>
             {
                 CookOffChecks(map);
+                StoredAmmoChecks(map);
                 if (ModsConfig.OdysseyActive)
                 {
                     PulserCheck(map);

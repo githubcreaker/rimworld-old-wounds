@@ -199,9 +199,10 @@ and a list view to read the result.
   with no identity (section 4.6). A doctor is recorded the same way, name or not: with Biotech a mech can operate, and one no
   one has named reads as its number ("Paramedic 1").
 - The weapon def name, known quality, tool or body part used and damage def.
-  Ordinary hits use the quality in `DamageInfo` unless it says Normal, also
-  the default when unset. Then the weapon of the same kind in the attacker's
-  hands can supply it. A Combat Extended projectile uses its own firing item.
+  A bullet or explosive round keeps the launch quality, including Normal.
+  Without a verified projectile, use the quality in `DamageInfo` unless it
+  says Normal, also the default when unset. Only then can a weapon of the
+  same kind in hand supply it. A Combat Extended projectile uses its own firing item.
   If that item is lost, the quality stays unknown even if the attacker now
   holds another weapon of the same kind. A shield riposte uses the quality
   of the shield involved in that counterattack.
@@ -416,14 +417,36 @@ information on the next save. When damage lands, the wound gets its own
 record dated at that hit. The explosion's thing ID distinguishes otherwise
 identical blasts in one tick and stays out of the wound's save.
 
-For a local Combat Extended round with a weapon, `oldWoundsHadLauncher`
-records whether it had a shooter before saving could clear that reference.
+RimWorld already saves the gun and its launch quality on ordinary rounds.
+During `Bullet.Impact`, Old Wounds matches the victim, shooter and weapon.
+A non-Normal quality in the damage takes precedence. Otherwise the bullet's
+own quality applies even to extra damage. A nested impact gets its own
+scope. A separate hit on the same pawn with the same shooter and weapon
+inside that call can still match.
+
+For `Projectile_Explosive.Explode` and the impacts of doomsday rockets
+and hellsphere cannon rounds, the weapon and its quality pass to the
+matching blast. The three fires of a doomsday rocket follow the central
+bomb. Each wave saves its own source. The ordinary battle sentence can
+already name the weapon, so the tooltip does not repeat it on a blast line.
+
+On an armed round, `oldWoundsHadLauncher` records whether the round had
+a shooter before saving could clear that reference. This applies to both
+ordinary rounds and local Combat Extended rounds.
 The flag contains no identity. If the shooter is lost, the round's direct
-hit, fragments and blast withhold the weapon and quality. A pending blast
+hit, fragments and blast withhold the weapon and quality in Old Wounds'
+record. This does not change a label or sentence supplied by the game. A pending blast
 can still name a gun supplied without a shooter from the start
 (`oldWoundsAnonymousWeapon`). A later merge cannot restore a withheld
 weapon. A round saved before this update can lack the information to
 distinguish those cases.
+
+With Combat Extended, ammunition can detonate in place. When the stack
+itself is the attacker and the projectile names that same ammunition,
+Old Wounds keeps its label with the blast. The live stack takes credit
+once. After a save loses the stack, the label applies only if the
+projectile still matches and the blast has no attacker or weapon.
+A round fired by burning ammunition follows the usual projectile rules.
 
 An explosive fragment can land and sit on the ground before it explodes.
 For a verified fragment, `oldWoundsFragmentOf` holds the parent object's
@@ -849,7 +872,7 @@ vanilla's fields at draw time:
   other mods it uses, and the mods whose finders of a pawn's place are
   registered, in the order they are asked. In the game alone it reads `[Old
   Wounds] 1.1.0, as started (shown in developer mode):`, then, each on a
-  line of its own, `Patched 63 method(s):` with their names, `Other mods:
+  line of its own, `Patched 66 method(s):` with their names, `Other mods:
   none that Old Wounds uses is loaded` and `Finders of a pawn's place: 0`.
   Without developer mode it says nothing. It lists Old Wounds' own patches
   only. Another mod's patch on one of those methods is in Harmony's list
@@ -1346,7 +1369,10 @@ reproduced these in the game. Each was checked against the build since.
 | Another mod's skipping prefix pops an outer frame | **Fixed** (4.4, action contexts). Tested with a skipping prefix on the heat check inside an operation. |
 | A later merged injury's weapon is left out | **Fixed** (4.5). Tested with three later burns: another weapon, a weapon with no attacker, and the label's own. |
 | A renamed pawn's pre-existing wound keeps the old name | **Fixed** (4.5). Tested within one tick. |
-| The damage says Normal quality when nothing set it | **Fixed** (4.3). The damage's own quality comes first, then the weapon in the attacker's hands. Tested with a legendary rifle in the attacker's hands, with and without a quality in the damage, and a revolver with no attacker. |
+| The damage says Normal quality when nothing set it | **Fixed** (4.3). Without a verified shot, prefer an explicit non-Normal quality in the damage, then a weapon of the same kind in hand. Tested with a legendary rifle in hand, with and without a quality in the damage, and a revolver with no attacker. |
+| Changing guns in flight could give an ordinary bullet or blast the replacement's quality | **Fixed** (4.3, 4.4). The tests switch rifles after launch, switch or drop incendiary launchers and check the quality on a merged burn after a reload. |
+| A pending ordinary shot could name a hidden shooter's gun after the game lost the shooter | **Fixed** (4.4). The save includes a bullet and a round in flight, a spreading blast and a control blast without a shooter from the start. |
+| A direct explosion of stored ammunition could lose its name with Combat Extended | **Fixed** (4.4). The test reloads the blast's saved fields without the stack and also tries a different projectile. |
 | A part another mod removes during the downing check reads as lost when downed (a later note) | **Fixed:** the downing frame applies only to a source of consciousness, as the game picks the brain. Tested with an arm a test patch removes there. |
 | A condition that isn't a wound loses the game's sentence with the log entry (a later note) | **Fixed** (4.5): a visible condition with vanilla's sentence gets the fallback a wound from before the mod gets, with nothing saved, unless it is of a kind that can be hidden (section 4.6, item 6). Tested with a psychic shock lance's shock and sand in the eyes added with no sentence. Porcupine quills were tested here too, until they got a cause of their own (next row). |
 | A porcupine quill, which doesn't heal on its own, has no cause of its own, and one from the porcupine's defense shows nothing (a later note) | **Fixed** (4.4): quills are wounds. One from a bite or scratch is the porcupine's; one from its defense is the defense's, from a frame on `CompPorcupine.PostPostApplyDamage`. Tested with both, a second defense quill merging into the first, and a save and load. A healer mech serum, Anomaly's unnatural healing or losing the part can also take a quill, and its cause goes with it. |

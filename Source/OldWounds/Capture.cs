@@ -548,6 +548,10 @@ namespace OldWounds
             // Null lets ordinary damage supply its quality. A projectile can explicitly say it is unknown (-1).
             int? quality = null;
             BlastSource blast = ActionContexts.BlastOf(pawn, dinfo, out Thing explosion);
+            if (blast == null)
+            {
+                BlastSource.CompleteBullet(pawn, dinfo, ref weapon, ref quality);
+            }
             // One attacker can set off two traps at once, so by the blast.
             cause.sourceId = (blast != null ? explosion : instigator)?.thingIDNumber ?? -1;
             CombatExtended.Complete(pawn, dinfo, ref instigator, ref weapon, ref quality, ref blast, ref cause.sourceId);
@@ -587,7 +591,8 @@ namespace OldWounds
                 cause.weaponDef = firingWeapon;
                 cause.weaponLabel = blast.WeaponLabel;
                 cause.quality = blast.Quality;
-                cause.blastWeapon = true;
+                // The game's ordinary projectile blast already names its gun in the battle sentence.
+                cause.blastWeapon = explosion?.GetType() != typeof(Explosion) || dinfo.Weapon?.defName != firingWeapon;
             }
             if (dinfo.WeaponLinkedHediff != null)
             {
@@ -621,10 +626,8 @@ namespace OldWounds
         }
 
         /// <summary>
-        /// The weapon's quality, or -1 for unknown. The damage carries it only where the game sets it, as for a
-        /// bullet's own hit but not for its extra damage, and says Normal otherwise. So: the damage's, unless Normal,
-        /// which could be unset; else that of the weapon in the attacker's hands, if it is the one. The damage's comes
-        /// first, as a mod may change the attacker's weapon between the shot and the hit.
+        /// The fallback for hits with no verified projectile. Normal can also mean unset here.
+        /// Prefer a stated quality, then a weapon of the same kind in hand, or -1 for unknown.
         /// </summary>
         private static int Quality(Thing instigator, ThingDef weapon, DamageInfo dinfo)
         {

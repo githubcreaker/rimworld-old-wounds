@@ -161,6 +161,10 @@ namespace OWTest
                     Check(blast.Spawned && ListedWounds(victim).Count == 0 && !victim.IsBurning(),
                         name + " is safe before the delayed blast arrives");
                 }
+                if (!WithCombatExtended)
+                {
+                    ProjectileChecks(map, attacker, ClearArea, Pending);
+                }
                 Pending(LightningAt(map, ClearArea()).Single(), "Afterglow");
                 if (Explodes(DelayedObject))
                 {
@@ -223,6 +227,7 @@ namespace OWTest
             NamedBlastRecords(map, true);
             if (!WithCombatExtended)
             {
+                ProjectileReload(map, Waiting);
                 string trap = ThingDef.Named("TrapIED_HighExplosive").label;
                 if (Land("Scree") is Pawn caught)
                 {

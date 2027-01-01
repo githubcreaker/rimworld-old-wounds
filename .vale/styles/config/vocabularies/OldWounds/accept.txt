@@ -20,6 +20,7 @@ Extended's
 [Gg]ameplay
 [Gg]ravships?
 [Hh]ediffs?
+[Hh]ellsphere
 [Hh]umanlikes?
 [Ii]deoligions?
 [Ll]uciferium

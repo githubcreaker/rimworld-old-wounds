@@ -41,11 +41,20 @@ namespace OWTest
                 HiddenLossCheck(map, attacker);
                 CopiedLossCheck(map, attacker);
                 DiseaseChecks(map, doctor, attacker);
+                if (ModsConfig.BiotechActive)
+                {
+                    SprayCheck(map, "Proj_Acid", "acid spray", "Mica", "Brin");
+                }
+                if (ModsConfig.OdysseyActive)
+                {
+                    SprayCheck(map, "Proj_SludgeSpray", "sludge spew", "Silt", "Mud");
+                    SprayCheck(map, "Proj_StrongSludgeSpray", "egg spew", "Hatch", "Brood");
+                }
                 if (ModsConfig.AnomalyActive)
                 {
                     PsychicRitualChecks(map, attacker);
                     DevourerCheck(map);
-                    CorrosiveSprayCheck(map);
+                    SprayCheck(map, "Proj_CorrosiveFluid", "corrosive spray", "Nila", "Fenn");
                     CaptiveChecks(map, doctor, attacker);
                     OrganDecayCheck(map, "Wren", HediffDefOf.OrganDecayCreepjoiner);
                     RegenerationCheck(map, attacker);
@@ -908,20 +917,19 @@ namespace OWTest
             AcidWounds(victim, beast, beast.KindLabel, "interrupted digestion");
         }
 
-        private void CorrosiveSprayCheck(Map map)
+        private void SprayCheck(Map map, string projectile, string ability, string patient, string shooter)
         {
             bool Open(IntVec3 cell) => cell.InBounds(map) && cell.Standable(map) && cell.GetThingList(map).Count == 0;
             if (!Check(TryFindMeleeCells(MiddleFirst(map, 35f), Open, out IntVec3 target, out IntVec3 from),
-                    "two empty cells for the corrosive spray projectile"))
+                    "two empty cells for " + ability))
             {
                 return;
             }
-            Pawn victim = MakeColonist("Nila", map, position: target);
-            // Use a named launcher to isolate the projectile. Generating a ghoul in the populated
-            // test colony can throw in Pawn_MutantTracker.Turn before the shot, with all DLC.
-            Pawn launcher = MakeColonist("Fenn", map, position: from);
+            Pawn victim = MakeColonist(patient, map, position: target);
+            // Isolate each real liquid projectile from the gene, animal or mutant that fires it.
+            Pawn launcher = MakeColonist(shooter, map, position: from);
             // The spray targets cells. A direct hit on a pawn would exclude it from the liquid's splash.
-            var fluid = (Projectile_Liquid)GenSpawn.Spawn(ThingDef.Named("Proj_CorrosiveFluid"), from, map);
+            var fluid = (Projectile_Liquid)GenSpawn.Spawn(ThingDef.Named(projectile), from, map);
             fluid.Launch(launcher, target, target, ProjectileHitFlags.IntendedTarget);
             PastArmor(victim, () =>
             {
@@ -930,8 +938,8 @@ namespace OWTest
                     fluid.DoTick();
                 }
             });
-            Check(fluid.Destroyed, "the corrosive fluid reaches Nila's cell");
-            AcidWounds(victim, launcher, "Fenn", "corrosive spray");
+            Check(fluid.Destroyed, ability + " reaches " + patient + "'s cell");
+            AcidWounds(victim, launcher, shooter, ability);
         }
 
         private void AcidWounds(Pawn victim, Pawn source, string expected, string what)
@@ -948,6 +956,7 @@ namespace OWTest
                 string tip = Tip(wound, victim);
                 Check(Cause(wound) is WoundCause c && c.Evidence == Evidence.Observed && c.damageDef == DamageDefOf.AcidBurn.defName
                     && c.sourceId == source.thingIDNumber && c.Attacker == expected && c.Tick == Find.TickManager.TicksGame
+                    && c.Place == victim.MapHeld.Parent.LabelCap && c.WeaponDef == null
                     && CountOf(tip, "Cause:") == 1 && ModLines(tip).Contains(expected) && HasTimeSince(tip)
                     && tip.Contains(GenDate.DateFullStringAt(GenTicks.TicksAbs, Find.WorldGrid.LongLatOf(source.Map.Tile))),
                     what + " credits " + expected + " and dates the wound on " + wound.Part?.Label, Describe(wound) + "\n" + tip);

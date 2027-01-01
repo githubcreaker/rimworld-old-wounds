@@ -117,6 +117,8 @@ namespace OldWounds
             return GenLabel.BestKindLabel(def, gender);
         }
 
+        internal bool IsThing(ThingDef def) => thing != null && thing == def?.defName;
+
         /// <summary>Whether two say the same, or neither says anything.</summary>
         internal static bool Same(SavedLabel a, SavedLabel b) =>
             a == null || b == null ? a == b
