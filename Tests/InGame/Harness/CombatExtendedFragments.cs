@@ -209,6 +209,68 @@ namespace OWTest
             }
         }
 
+        // Fox took fragments from a single charged rocket on consecutive ticks. Direct four pieces
+        // from one batch at two torsos so neither the scatter nor the frame rate decides the timing.
+        private void FragmentMergeChecks(Map map, Pawn vex)
+        {
+            Rand.PushState(142147);
+            try
+            {
+                // The HE-C round belongs to Combat Extended. Supply a launcher even without Vanilla Weapons Expanded.
+                ThingDef launcher = DefDatabase<ThingDef>.GetNamedSilentFail("VWE_Gun_ChargeRocketLauncher") ?? ThingDef.Named("Gun_TripleRocket");
+                Thing rocket = Fired(map, ThingDef.Named("Bullet_AntiGrainRocket"), vex, Rated(launcher, QualityCategory.Good), CombatCell(map), height: 4f);
+                var held = HoldingFragments(() => CreatedBlasts(map, () => Hit(rocket, null)).ForEach(DropBlast));
+                var pieces = held.SelectMany(r => LaunchBatch(map, r)).Where(t => t.def.defName == "Fragment_Small").ToList();
+                if (!Check(pieces.Count >= 4, "one HE-C rocket provides four small fragments for the merge checks")) return;
+                Pair("Tandem", pieces[0], pieces[1], delayed: false);
+                Pair("Stagger", pieces[2], pieces[3], delayed: true);
+
+                void Pair(string name, Thing first, Thing second, bool delayed)
+                {
+                    Pawn target = MakeColonist(name, map, position: CombatCell(map));
+                    BodyPartRecord torso = PartNamed(target, "Torso");
+                    var burst = new BurstMerges(target);
+                    var withoutSecondTick = new BurstMerges(target);
+                    int tick = Find.TickManager.TicksGame;
+                    void Land(Thing fragment)
+                    {
+                        Over(fragment, target.Position);
+                        AimHit(target, torso, () => PastArmor(target, () => Hit(fragment, target)));
+                    }
+
+                    Land(first);
+                    Hediff wound = ListedWounds(target).SingleOrDefault(h => h.Part == torso && h.def.defName == "Shredded");
+                    if (!Check(wound != null, name + "'s first fragment tore the torso", Details(target))) return;
+                    float severity = wound.Severity;
+                    if (delayed)
+                    {
+                        burst.Watch(tick);
+                        withoutSecondTick.Watch(tick);
+                        Find.TickManager.DebugSetTicksGame(tick + 1);
+                    }
+                    Land(second);
+                    burst.Watch(Find.TickManager.TicksGame);
+                    bool FromRocket(WoundCause c) => c?.Evidence == Evidence.Observed && c.Attacker == "Vex"
+                        && c.WeaponDef == launcher.defName && c.quality == (int)QualityCategory.Good && c.damageDef == "Fragment";
+                    WoundCause cause = Cause(wound);
+                    Check(target.health.hediffSet.hediffs.Contains(wound) && wound.Severity > severity
+                        && FromRocket(cause) && cause.Tick == tick && (delayed
+                            ? cause.Merges == 1 && FromRocket(cause.Last) && cause.Last.Tick == tick + 1
+                            : cause.Merges == 0 && cause.Last == null),
+                        delayed ? "a fragment arriving one tick later worsens the same wound exactly once"
+                            : "two fragments hitting the same wound in one tick count as one event", Details(target));
+                    var problems = burst.Problems(1, 1).ToList();
+                    Check(problems.Count == 0, name + "'s fragment hits pass the one-shot burst check", string.Join("\n", problems));
+                    if (delayed)
+                    {
+                        Check(withoutSecondTick.Problems(1, 1).Any() && burst.Problems(1, 0).Any(),
+                            "a fragment merge still needs a shot and an observed later hit");
+                    }
+                }
+            }
+            finally { Rand.PopState(); }
+        }
+
         private void ExplosiveFragmentChecks(Map map, Pawn vex)
         {
             var before = Flying(map);
@@ -216,6 +278,7 @@ namespace OWTest
             {
                 WithExplosionMerging(false, () =>
                 {
+                    FragmentMergeChecks(map, vex);
                     ThingDef cannon = ThingDef.Named("Gun_ThumpCannon");
                     Thing shell = Fired(map, cannon.Verbs[0].defaultProjectile, vex, Rated(cannon, QualityCategory.Normal), CombatCell(map));
                     var held = HoldingFragments(() => CreatedBlasts(map, () => Hit(shell, null)).ForEach(DropBlast));

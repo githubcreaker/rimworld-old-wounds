@@ -2443,15 +2443,75 @@ namespace OWTest
             (HeavyWeaponsId, "VWE_Gun_HandheldMortar", "Lin", false),
         };
 
+        // Follow each wound through one burst. A CE rocket can send several fragments into the same
+        // wound on different ticks. Count those hits only when the game also made the wound worse.
+        private sealed class BurstMerges
+        {
+            private readonly Pawn target;
+            private readonly Dictionary<Hediff, int> atStart;
+            private readonly Dictionary<Hediff, (int count, float severity, int laterFragments)> seen = new();
+            private readonly List<string> problems = new();
+
+            private IEnumerable<Hediff> Eligible => target.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible);
+
+            internal BurstMerges(Pawn target)
+            {
+                this.target = target;
+                atStart = Eligible.ToDictionary(h => h, h => Cause(h)?.Merges ?? 0);
+                foreach (var (h, count) in atStart) seen[h] = (count, h.Severity, 0);
+            }
+
+            internal void Watch(int tick)
+            {
+                foreach (Hediff h in Eligible)
+                {
+                    WoundCause first = Cause(h);
+                    int now = first?.Merges ?? 0;
+                    bool known = seen.TryGetValue(h, out var before);
+                    if (now > before.count + (known ? 1 : 0))
+                    {
+                        problems.Add("tick " + tick + ": " + Describe(h) + " made worse " + (now - before.count)
+                            + " times in one tick" + (known ? "" : ", the one it was made in"));
+                    }
+                    int later = before.laterFragments;
+                    if (known && now == before.count + 1 && h.Severity > before.severity
+                        && h.sourceDef?.projectile?.damageDef?.defName == "Fragment" && WithCombatExtended
+                        && first?.damageDef == "Fragment" && first.Tick < tick && first.Last is WoundCause last
+                        && last.damageDef == "Fragment" && last.Tick == tick
+                        && last.Attacker == first.Attacker && last.WeaponDef == first.WeaponDef)
+                    {
+                        later++;
+                    }
+                    seen[h] = (now, h.Severity, later);
+                }
+            }
+
+            internal IEnumerable<string> Problems(int burst, int shots)
+            {
+                foreach (string problem in problems) yield return problem;
+                foreach (Hediff h in Eligible)
+                {
+                    bool old = atStart.TryGetValue(h, out int was);
+                    int increase = (Cause(h)?.Merges ?? 0) - was;
+                    int limit = Math.Max(0, old ? shots : shots - 1);
+                    if (shots > 0 && seen.TryGetValue(h, out var hits)) limit = Math.Max(limit, hits.laterFragments);
+                    if (increase > limit)
+                    {
+                        yield return "burst " + burst + " of " + shots + " shots: " + Describe(h) + " made worse " + increase + " times";
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// With Vanilla Weapons Expanded or its Heavy Weapons loaded: Wes, a crack shot, fires each of their weapons here,
         /// of good quality, at a colonist of his own, through the weapon's own verb, as a colonist ordered to attack does:
         /// warm-up, burst, the projectiles flying and any blast spreading while the game runs; from far enough for the
         /// weapon's minimum range. Until one of the weapon's shots wounds the colonist, twelve bursts at most, each from the
-        /// same distance. Each wound of every burst, and the latest injury merged into it, records Wes and the weapon, and
-        /// none is made worse by the shot that made it. Only a flamethrower's wounds can lack the weapon: burns from a fire
-        /// it started, which record that fire, or Wes where the fire knows who lit it. With no flame, a wound is made worse
-        /// only by a later shot, once each, as its count of merges, watched tick by tick and burst by burst, shows.
+        /// same distance. Each wound of every burst, and the latest injury merged into it, records Wes and the weapon.
+        /// Only a flamethrower's wounds can lack the weapon: burns from a fire it started, which record that fire, or Wes
+        /// where the fire knows who lit it. With no flame, only a later shot or a fragment arriving on a later tick can
+        /// make a wound worse, at most once per tick.
         /// </summary>
         private void ModWeaponChecks(Map map)
         {
@@ -2500,30 +2560,7 @@ namespace OWTest
                 }
                 lanes.Add(from);
                 Pawn target = MakeColonist(name, map);
-                // With no flame, each wound's count of merges is watched tick by tick: none goes up in the tick the wound
-                // was made, nor by more than one in a tick, as a projectile lands in a tick of its own; and in a burst, by
-                // no more than its shots that came after the wound.
-                Dictionary<Hediff, int> seen = new Dictionary<Hediff, int>();
                 List<string> problems = new List<string>();
-                int MergesOf(Hediff h) => Cause(h)?.Merges ?? 0;
-                List<Hediff> Eligible() => target.health.hediffSet.hediffs.Where(OldWounds.Capture.Eligible).ToList();
-                void Watch(int tick)
-                {
-                    if (fire)
-                    {
-                        return;
-                    }
-                    foreach (Hediff h in Eligible())
-                    {
-                        int now = MergesOf(h);
-                        if (!seen.TryGetValue(h, out int was) ? now > 0 : now > was + 1)
-                        {
-                            problems.Add("tick " + tick + ": " + Describe(h) + " made worse " + (now - was) + " times in one tick"
-                                + (seen.ContainsKey(h) ? "" : ", the one it was made in"));
-                        }
-                        seen[h] = now;
-                    }
-                }
                 // The shot's record in a wound: its cause, or the latest injury merged into it, as where a flame lands on
                 // a burn the fire it started gave.
                 WoundCause ByWeapon(Hediff h) => Cause(h) is WoundCause c
@@ -2554,17 +2591,10 @@ namespace OWTest
                     }
                     Stand(wes, from);
                     Stand(target, to);
-                    Dictionary<Hediff, int> atStart = Eligible().ToDictionary(h => h, MergesOf);
-                    wounds.AddRange(Shoot(wes, weapon, target, Watch, out int burstShots).Except(wounds));
+                    var merges = fire ? null : new BurstMerges(target);
+                    wounds.AddRange(Shoot(wes, weapon, target, tick => merges?.Watch(tick), out int burstShots).Except(wounds));
                     bursts.Add(burstShots);
-                    foreach (Hediff h in fire ? new List<Hediff>() : Eligible())
-                    {
-                        bool old = atStart.TryGetValue(h, out int was);
-                        if (MergesOf(h) - was > Math.Max(0, old ? burstShots : burstShots - 1))
-                        {
-                            problems.Add("burst " + (burst + 1) + " of " + burstShots + " shots: " + Describe(h) + " made worse " + (MergesOf(h) - was) + " times");
-                        }
-                    }
+                    if (merges != null) problems.AddRange(merges.Problems(burst + 1, burstShots));
                 }
                 Log.Message(P + "the " + weapon.label + " (" + verb.verbClass?.FullName + ") gave " + name + ", in bursts of "
                     + string.Join(", ", bursts) + " shots: " + (wounds.Count == 0 ? "nothing" : string.Join("; ", wounds.Select(Describe))));
@@ -2596,10 +2626,10 @@ namespace OWTest
                     && under.All(h => Cause(h) == null || Shots(h, Cause(h))),
                     "every wound it gave " + name + ", and the latest merged into it, records the shot"
                     + (fire ? ", or is a burn from a fire it started" : ""), all);
-                // No wound is made worse by the shot that made it: a blast's pieces on one part are one event.
+                // Pieces of a blast hitting the same wound at once are one event.
                 Check(problems.Count == 0 && wounds.All(h => !(Cause(h) is WoundCause m) || m.Merges == 0
                     || m.Last != null && (m.Last.Tick != m.Tick || m.Last.Attacker != m.Attacker || m.Last.WeaponDef != m.WeaponDef)),
-                    "no wound it gave " + name + " is made worse since by the shot that made it" + (fire ? "" : ", nor more than once by a later one"),
+                    "no wound it gave " + name + " counts the same hit twice" + (fire ? "" : " or more than one later hit per tick"),
                     all + (problems.Count > 0 ? "\n" + string.Join("\n", problems) : ""));
                 string tip = its.Count > 0 ? Tip(its[0], target) : "";
                 Check(CountOf(tip, "Cause:") == 1 && HasTimeSince(tip), "the tooltip of " + name + "'s wound from it has one cause line and the time since", tip);
