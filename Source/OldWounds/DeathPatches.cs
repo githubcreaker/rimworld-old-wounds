@@ -77,7 +77,7 @@ namespace OldWounds
         [HarmonyPatch(typeof(JobDriver_ExtractSkull), "MakeNewToils")]
         private static class SkullExtraction
         {
-            private static void Postfix(JobDriver_ExtractSkull __instance, ref IEnumerable<Toil> __result)
+            private static void Postfix(JobDriver_ExtractSkull __instance, ref IEnumerable<Toil?>? __result)
             {
                 if (__result != null)
                 {
@@ -87,12 +87,11 @@ namespace OldWounds
 
             // The iterator returns before the job runs. Only the final action is
             // bound to this driver. Resolve its target when the action starts.
-            private static IEnumerable<Toil> WithExtraction(JobDriver_ExtractSkull driver, IEnumerable<Toil> toils)
+            private static IEnumerable<Toil?> WithExtraction(JobDriver_ExtractSkull driver, IEnumerable<Toil?> toils)
             {
-                foreach (Toil toil in toils)
+                foreach (Toil? toil in toils)
                 {
-                    Action init = toil?.initAction;
-                    if (init?.Target == driver)
+                    if (toil?.initAction is Action init && init.Target == driver)
                     {
                         toil.initAction = () =>
                         {

@@ -44,16 +44,16 @@ namespace OldWounds
         internal static readonly Dictionary<string, Rect> LastControls = new Dictionary<string, Rect>();
 
         /// <summary>For the tests: the preview's time lines the last draw showed, in its order, as drawn.</summary>
-        internal static readonly List<string> LastPreview = new List<string>();
+        internal static readonly List<string?> LastPreview = new List<string?>();
 
         /// <summary>
         /// For the tests: the warning the last draw showed at the top, where "Who shot my leg off?" is loaded, or null; its
         /// box is <c>LastControls["warning"]</c>.
         /// </summary>
-        internal static string LastWarning { get; private set; }
+        internal static string? LastWarning { get; private set; }
 
         /// <summary>For the tests: the cause line the last draw showed over the older example wound's time line.</summary>
-        internal static string LastPreviewCause { get; private set; }
+        internal static string? LastPreviewCause { get; private set; }
 
         // The older example wound's cause: a named attacker, of a faction, with a good assault rifle.
         private static readonly WoundCause SampleCause = new WoundCause
@@ -148,7 +148,7 @@ namespace OldWounds
         }
 
         /// <summary>A warning, in the game's readable red, in a box of its own across the page.</summary>
-        private static void Warning(Listing_Standard listing, string text)
+        private static void Warning(Listing_Standard listing, string? text)
         {
             const float Across = 8f;
             const float Down = 5f;
@@ -306,7 +306,7 @@ namespace OldWounds
             return CauseText.CauseLine(CauseText.Description(SampleCause, null));
         }
 
-        private static void Preview(Listing_Standard listing, string key, string line, string cause = null)
+        private static void Preview(Listing_Standard listing, string key, string? line, string? cause = null)
         {
             LastPreview.Add(line);
             listing.Label(key.Translate());

@@ -10,7 +10,7 @@ namespace OldWounds
     internal static class Regrowth
     {
         // Only IDs and the body's own record of the part. Never hold the pawn or its wound here.
-        [ThreadStatic] private static BodyPartRecord part;
+        [ThreadStatic] private static BodyPartRecord? part;
         [ThreadStatic] private static int pawnId;
         [ThreadStatic] private static int tick;
 
@@ -28,13 +28,13 @@ namespace OldWounds
             // The hand and fingers go with an arm. They have no record while the health tab lists only the arm. Once it
             // is back the tab lists the hand, which the same event took. A hand lost before the arm kept its own record
             // (LostParts). An arm from before the mod has only the game's sentence and time to give.
-            bool recorded = WoundCauses.TryGet(lost, out WoundCause cause);
-            LostParts.GameRecord known = LostParts.Known(lost);
+            WoundCauses.TryGet(lost, out WoundCause? cause);
+            LostParts.GameRecord? known = LostParts.Known(lost);
             foreach (Hediff hediff in pawn.health.hediffSet.hediffs)
             {
                 if (hediff is Hediff_MissingPart under && under.Part?.parent == lost.Part && !WoundCauses.TryGet(under, out _))
                 {
-                    if (recorded)
+                    if (cause != null)
                     {
                         WoundCauses.Set(under, cause.Copy());
                     }

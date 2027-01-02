@@ -11,7 +11,8 @@
     <RootNamespace>OldWounds</RootNamespace>
     <Version>1.1.0</Version>
     <LangVersion>latest</LangVersion>
-    <Nullable>disable</Nullable>
+    <!-- Publish the nullable contracts. The shared analysis build also checks them. -->
+    <Nullable>annotations</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <Deterministic>true</Deterministic>
     <!-- Without this the version string ends in the current git commit, so each commit would change the committed DLL. -->

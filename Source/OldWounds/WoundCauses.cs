@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Verse;
 
@@ -32,9 +33,9 @@ namespace OldWounds
 
         private sealed class CopiedCause
         {
-            internal WoundCause cause;
+            internal WoundCause? cause;
             /// <summary>For a lost part, the records of the parts missing under it: the game makes new conditions for them.</summary>
-            internal List<LostParts.EarlierLoss> under;
+            internal List<LostParts.EarlierLoss>? under;
         }
 
         /// <summary>
@@ -42,7 +43,7 @@ namespace OldWounds
         /// holds on to after the game removed it can still give its cause. A <see cref="Evidence.Hidden"/> one says
         /// nothing.
         /// </summary>
-        public static bool TryGet(Hediff hediff, out WoundCause cause)
+        public static bool TryGet(Hediff? hediff, [NotNullWhen(true)] out WoundCause? cause)
         {
             if (hediff == null)
             {
@@ -66,7 +67,7 @@ namespace OldWounds
         }
 
         /// <summary>The wounds an arriving injury merged into, once: the entry is removed.</summary>
-        internal static bool TakeMerge(Hediff arriving, out List<Hediff> receivers)
+        internal static bool TakeMerge(Hediff arriving, [NotNullWhen(true)] out List<Hediff>? receivers)
         {
             if (!mergedInto.TryGetValue(arriving, out receivers))
             {
@@ -80,7 +81,7 @@ namespace OldWounds
         internal static void NoteCopy(Hediff copy, Hediff source) =>
             copies.AddOrUpdate(copy, new CopiedCause
             {
-                cause = causes.TryGetValue(source, out WoundCause cause) ? cause.Copy() : null,
+                cause = causes.TryGetValue(source, out WoundCause? cause) ? cause.Copy() : null,
                 under = source is Hediff_MissingPart ? LostParts.Under(source.pawn?.health?.hediffSet, source.Part, forCopy: true) : null,
             });
 
@@ -88,9 +89,9 @@ namespace OldWounds
         /// Whether this wound is a copy, the cause it is to have, null for none, and the records of the parts missing under
         /// it, once: the entry is removed.
         /// </summary>
-        internal static bool TakeCopy(Hediff hediff, out WoundCause cause, out List<LostParts.EarlierLoss> under)
+        internal static bool TakeCopy(Hediff hediff, out WoundCause? cause, out List<LostParts.EarlierLoss>? under)
         {
-            if (!copies.TryGetValue(hediff, out CopiedCause copied))
+            if (!copies.TryGetValue(hediff, out CopiedCause? copied))
             {
                 cause = null;
                 under = null;
@@ -107,7 +108,7 @@ namespace OldWounds
         {
             if (Scribe.mode == LoadSaveMode.Saving)
             {
-                if (!causes.TryGetValue(hediff, out WoundCause cause) || !Scribe.EnterNode(NodeName))
+                if (!causes.TryGetValue(hediff, out WoundCause? cause) || !Scribe.EnterNode(NodeName))
                 {
                     return;
                 }
@@ -147,7 +148,7 @@ namespace OldWounds
         /// Where reports go in place of the log while the in-game tests set it, around a finder or holder they make throw: an error
         /// in the log fails their run. Null in play.
         /// </summary>
-        internal static Action<string, Exception> reportTo;
+        internal static Action<string, Exception>? reportTo;
 
         internal static void ReportOnce(string where, Exception e)
         {

@@ -16,7 +16,7 @@ namespace OldWounds
         [HarmonyPatch(typeof(JobDriver_ExtractBioferrite), "MakeNewToils")]
         private static class BioferriteExtraction
         {
-            private static void Postfix(JobDriver_ExtractBioferrite __instance, ref IEnumerable<Toil> __result)
+            private static void Postfix(JobDriver_ExtractBioferrite __instance, ref IEnumerable<Toil?>? __result)
             {
                 if (__result != null)
                 {
@@ -24,12 +24,11 @@ namespace OldWounds
                 }
             }
 
-            private static IEnumerable<Toil> WithExtraction(JobDriver_ExtractBioferrite driver, IEnumerable<Toil> toils)
+            private static IEnumerable<Toil?> WithExtraction(JobDriver_ExtractBioferrite driver, IEnumerable<Toil?> toils)
             {
-                foreach (Toil toil in toils)
+                foreach (Toil? toil in toils)
                 {
-                    Action init = toil?.initAction;
-                    if (init?.Target == driver)
+                    if (toil?.initAction is Action init && init.Target == driver)
                     {
                         toil.initAction = () =>
                         {
@@ -109,12 +108,12 @@ namespace OldWounds
 
         // Scarify gets a patient and a part, but no doer. Carry the driver only while its own toil
         // is executing. A direct call, including one from another mod, need not have a performer.
-        [ThreadStatic] private static JobDriver_Scarify scarifying;
+        [ThreadStatic] private static JobDriver_Scarify? scarifying;
 
         [HarmonyPatch(typeof(JobDriver_Scarify), "MakeNewToils")]
         private static class ScarificationJob
         {
-            private static void Postfix(JobDriver_Scarify __instance, ref IEnumerable<Toil> __result)
+            private static void Postfix(JobDriver_Scarify __instance, ref IEnumerable<Toil?>? __result)
             {
                 if (__result != null)
                 {
@@ -122,16 +121,15 @@ namespace OldWounds
                 }
             }
 
-            private static IEnumerable<Toil> WithDriver(JobDriver_Scarify driver, IEnumerable<Toil> toils)
+            private static IEnumerable<Toil?> WithDriver(JobDriver_Scarify driver, IEnumerable<Toil?> toils)
             {
-                foreach (Toil toil in toils)
+                foreach (Toil? toil in toils)
                 {
-                    Action init = toil?.initAction;
-                    if (init != null)
+                    if (toil?.initAction is Action init)
                     {
                         toil.initAction = () =>
                         {
-                            JobDriver_Scarify previous = scarifying;
+                            JobDriver_Scarify? previous = scarifying;
                             scarifying = driver;
                             try { init(); }
                             finally { scarifying = previous; }
@@ -155,7 +153,7 @@ namespace OldWounds
                         __state = ActionContexts.PushOldScar(pawn, part);
                         return;
                     }
-                    Pawn doer = scarifying?.job?.targetA.Thing == pawn ? scarifying?.pawn : null;
+                    Pawn? doer = scarifying?.job?.targetA.Thing == pawn ? scarifying?.pawn : null;
                     __state = Ritual(WoundContext.Scarification, pawn, part, doer);
                 }
                 catch (Exception e)
@@ -169,19 +167,19 @@ namespace OldWounds
 
         // The game brings back a pawn who left the map as a new visitor, raider or quest pawn, and gives them the scars
         // their ideoligion asks for by then. They got those while away, so the moment the game adds them isn't their date.
-        [ThreadStatic] private static Pawn redressed;
+        [ThreadStatic] private static Pawn? redressed;
 
         [HarmonyPatch(typeof(PawnGenerator), nameof(PawnGenerator.RedressPawn))]
         private static class ReturningPawn
         {
-            private static void Prefix(Pawn pawn, out Pawn __state)
+            private static void Prefix(Pawn pawn, out Pawn? __state)
             {
                 __state = redressed;
                 redressed = pawn;
             }
 
             // Where another mod's prefix skipped this one, the mark isn't this pawn's to end.
-            private static void Finalizer(Pawn pawn, Pawn __state)
+            private static void Finalizer(Pawn pawn, Pawn? __state)
             {
                 if (redressed == pawn)
                 {
@@ -190,7 +188,7 @@ namespace OldWounds
             }
         }
 
-        private static int Ritual(WoundContext context, Pawn patient, BodyPartRecord part = null, Pawn performer = null, PsychicRitual ritual = null)
+        private static int Ritual(WoundContext context, Pawn? patient, BodyPartRecord? part = null, Pawn? performer = null, PsychicRitual? ritual = null)
         {
             try
             {
@@ -320,10 +318,9 @@ namespace OldWounds
         [HarmonyPatch(typeof(JobDriver_Fish), "CompleteFishingToil")]
         private static class FishingJob
         {
-            private static void Postfix(JobDriver_Fish __instance, Toil __result)
+            private static void Postfix(JobDriver_Fish __instance, Toil? __result)
             {
-                Action finish = __result?.initAction;
-                if (finish != null)
+                if (__result?.initAction is Action finish)
                 {
                     __result.initAction = () => FishingInjury.Run(__instance.pawn, finish);
                 }

@@ -18,12 +18,12 @@ namespace OldWounds
         private const string Name = "Who shot my leg off?";
 
         private static bool looked;
-        private static ModMetaData mod;
+        private static ModMetaData? mod;
 
         /// <summary>
         /// The loaded mod, or null. Looked for once: the active mods don't change while the game runs.
         /// </summary>
-        internal static ModMetaData Mod
+        internal static ModMetaData? Mod
         {
             get
             {

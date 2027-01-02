@@ -67,7 +67,7 @@ namespace OldWounds
         internal SincePrecision precision = SincePrecision.TwoUnits;
 
         /// <summary>What goes between the parts, or null for the translation's own, which changes with the language.</summary>
-        internal string separator;
+        internal string? separator;
 
         /// <summary>Names in a cause in the game's color for names, as the game's own cause line has them.</summary>
         internal bool highlightNames = true;
@@ -192,7 +192,7 @@ namespace OldWounds
             Scribe_Values.Look(ref highlightTime, "highlightTime", true);
             // In brackets: the game reads its XML without keeping whitespace, so a separator of spaces alone would come back
             // empty, and one with spaces around it could lose them.
-            string bracketed = separator == null ? null : "[" + separator + "]";
+            string? bracketed = separator == null ? null : "[" + separator + "]";
             Scribe_Values.Look(ref bracketed, "separator");
             if (Scribe.mode == LoadSaveMode.LoadingVars)
             {

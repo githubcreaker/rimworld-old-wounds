@@ -7,14 +7,14 @@ namespace OldWounds
     /// A medical bill as the player saw it. Keep its original wording even when we know how to read it in another
     /// language. The patient's health can change during the operation, so never ask a recipe to inspect them again.
     /// </summary>
-    internal sealed record SavedOperation(string Original, string Recipe = null, string Body = null, int Index = -1,
-        string Part = null, string Side = null, string Wording = null, string Implant = null)
+    internal sealed record SavedOperation(string Original, string? Recipe = null, string? Body = null, int Index = -1,
+        string? Part = null, string? Side = null, string? Wording = null, string? Implant = null)
     {
         internal static SavedOperation Of(Bill_Medical bill)
         {
             string label = bill.Label;
             RecipeDef recipe = bill.recipe;
-            BodyPartRecord part = bill.Part;
+            BodyPartRecord? part = bill.Part;
             if (label.NullOrEmpty() || !bill.uniqueRequiredIngredients.NullOrEmpty() || part != null && part.body == null)
             {
                 return new SavedOperation(label);
@@ -57,14 +57,14 @@ namespace OldWounds
 
         internal string Now => Label() ?? Original;
 
-        private string Label()
+        private string? Label()
         {
-            RecipeDef recipe = Recipe == null ? null : DefDatabase<RecipeDef>.GetNamedSilentFail(Recipe);
+            RecipeDef? recipe = Recipe == null ? null : DefDatabase<RecipeDef>.GetNamedSilentFail(Recipe);
             if (recipe == null)
             {
                 return null;
             }
-            BodyPartRecord part = null;
+            BodyPartRecord? part = null;
             if (Body != null || Index != -1 || Part != null || Side != null)
             {
                 // An index alone could point to the other arm after a race mod changes the body.
@@ -74,10 +74,10 @@ namespace OldWounds
                     return null;
                 }
             }
-            string text;
+            string? text;
             if (Implant != null)
             {
-                string implant = DefDatabase<HediffDef>.GetNamedSilentFail(Implant)?.label;
+                string? implant = DefDatabase<HediffDef>.GetNamedSilentFail(Implant)?.label;
                 if (implant.NullOrEmpty())
                 {
                     return null;
@@ -102,17 +102,17 @@ namespace OldWounds
             return part == null || recipe.hideBodyPartNames ? text : $"{text} ({part.Label})";
         }
 
-        internal static void Look(ref SavedOperation saved)
+        internal static void Look(ref SavedOperation? saved)
         {
             // The original field is sufficient for older readers and for bills with custom wording.
-            string original = saved?.Original;
+            string? original = saved?.Original;
             Scribe_Values.Look(ref original, "operation");
             if (original == null)
             {
                 return;
             }
-            string recipe = saved?.Recipe, body = saved?.Body, part = saved?.Part, side = saved?.Side;
-            string wording = saved?.Wording, implant = saved?.Implant;
+            string? recipe = saved?.Recipe, body = saved?.Body, part = saved?.Part, side = saved?.Side;
+            string? wording = saved?.Wording, implant = saved?.Implant;
             int index = saved?.Index ?? -1;
             Scribe_Values.Look(ref recipe, "operationRecipe");
             Scribe_Values.Look(ref body, "operationBody");

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using RimWorld;
 using Verse;
 
@@ -20,21 +21,21 @@ namespace OldWounds
         internal struct Frame
         {
             public WoundContext context;
-            public Pawn patient;
-            public Pawn doctor;
-            public SavedOperation operation;
+            public Pawn? patient;
+            public Pawn? doctor;
+            public SavedOperation? operation;
             public bool failed;
             /// <summary>The animal whose quills they are, or the pawn performing an action.</summary>
-            public Thing source;
-            public Building_HoldingPlatform platform;
-            public Map origin;
+            public Thing? source;
+            public Building_HoldingPlatform? platform;
+            public Map? origin;
             public IntVec3 cell;
-            public string skyfallerDef;
+            public string? skyfallerDef;
             /// <summary>What a blast that names its attacker came from, on its frame and on that of its hit.</summary>
-            public BlastSource blast;
-            public BodyPartRecord part;
-            public PsychicRitualDef ritual;
-            public List<Pawn> questTargets;
+            public BlastSource? blast;
+            public BodyPartRecord? part;
+            public PsychicRitualDef? ritual;
+            public List<Pawn>? questTargets;
             /// <summary>The wound is from before the game adds it, at a time and place it doesn't say.</summary>
             public bool undated;
             /// <summary>
@@ -56,16 +57,17 @@ namespace OldWounds
         }
 
         // One stack per thread: the game adds hediffs on its main thread, but a frame must never leak to another.
-        [ThreadStatic] private static Frame[] stack;
+        [ThreadStatic] private static Frame[]? stack;
+        private static Frame[] Stack => stack ??= new Frame[8];
         [ThreadStatic] private static int depth;
 
         /// <summary>Pushes a frame and returns its token, which the finalizer gives back to <see cref="PopTo"/>.</summary>
-        internal static int Push(WoundContext context, Pawn patient, Pawn doctor = null, SavedOperation operation = null, Thing source = null, BodyPartRecord part = null) =>
+        internal static int Push(WoundContext context, Pawn? patient, Pawn? doctor = null, SavedOperation? operation = null, Thing? source = null, BodyPartRecord? part = null) =>
             Push(new Frame { context = context, patient = patient, doctor = doctor, operation = operation, source = source, part = part });
 
         // This frame has no patient and cannot claim wounds. Check the occupant and power only
         // when the platform deals damage, not on every tick of every platform.
-        internal static int BeginPlatformAction(WoundContext context, Building_HoldingPlatform platform, Pawn performer = null) =>
+        internal static int BeginPlatformAction(WoundContext context, Building_HoldingPlatform platform, Pawn? performer = null) =>
             Push(new Frame { context = context, platform = platform, source = performer });
 
         /// <summary>
@@ -75,21 +77,21 @@ namespace OldWounds
         internal static int PushHit(Pawn patient, DamageInfo dinfo)
         {
             // The blast's own hit names no one where the game lost the attacker (BlastSource.OnDamage).
-            bool blastHit = depth > 0 && IsBlastHit(in stack[depth - 1], patient, dinfo);
+            bool blastHit = depth > 0 && IsBlastHit(in Stack[depth - 1], patient, dinfo);
             // A reconstructed EMP shell names nobody. Keep the hit until its electrical damage has been applied.
             if (blastHit || Capture.NamesAttacker(dinfo) || dinfo.Def == DamageDefOf.EMP && CombatExtended.shellHit.patient == patient)
             {
                 Frame hit = new Frame { patient = patient, hit = true, damage = dinfo };
                 if (blastHit)
                 {
-                    hit.blast = stack[depth - 1].blast;
-                    hit.source = stack[depth - 1].source;
+                    hit.blast = Stack[depth - 1].blast;
+                    hit.source = Stack[depth - 1].source;
                 }
-                else if (CombatExtended.ArmorPatient == patient && HitOn(patient) is >= 0 and int around && CombatExtended.IsArmorBlow(stack[around].damage, dinfo))
+                else if (CombatExtended.ArmorPatient == patient && HitOn(patient) is >= 0 and int around && CombatExtended.IsArmorBlow(Stack[around].damage, dinfo))
                 {
-                    hit.damage = Within(stack[around].damage, dinfo);
-                    hit.blast = stack[around].blast;
-                    hit.source = stack[around].source;
+                    hit.damage = Within(Stack[around].damage, dinfo);
+                    hit.blast = Stack[around].blast;
+                    hit.source = Stack[around].source;
                     hit.armorBlow = true;
                 }
                 return Push(hit);
@@ -115,21 +117,21 @@ namespace OldWounds
 
         // The anonymous burn has no hit frame of its own. Only its enclosing EMP can identify it.
         internal static bool FromEmp(Pawn patient, DamageInfo damage) =>
-            depth > 0 && stack[depth - 1].hit && stack[depth - 1].patient == patient
-            && CombatExtended.IsEmpBurn(stack[depth - 1].damage, damage);
+            depth > 0 && Stack[depth - 1].hit && Stack[depth - 1].patient == patient
+            && CombatExtended.IsEmpBurn(Stack[depth - 1].damage, damage);
 
-        private static bool IsBy(DamageInfo dinfo, Thing attacker, ThingDef weapon = null) =>
+        private static bool IsBy(DamageInfo dinfo, Thing? attacker, ThingDef? weapon = null) =>
             dinfo.Instigator == attacker && dinfo.Weapon == weapon && dinfo.WeaponLinkedHediff == null;
 
         /// <summary>
         /// What the blast came from whose hit on this pawn dealt this damage, and the blast, or null: for damage of any other
         /// hit, one dealt inside the blast's among them.
         /// </summary>
-        internal static BlastSource BlastOf(Pawn patient, DamageInfo dinfo, out Thing explosion)
+        internal static BlastSource? BlastOf(Pawn patient, DamageInfo dinfo, out Thing? explosion)
         {
             int hit = HitOn(patient);
-            explosion = hit >= 0 ? stack[hit].source : null;
-            return hit >= 0 && stack[hit].blast != null && IsBy(dinfo, stack[hit].damage.Instigator, stack[hit].damage.Weapon) ? stack[hit].blast : null;
+            explosion = hit >= 0 ? Stack[hit].source : null;
+            return hit >= 0 && Stack[hit].blast != null && IsBy(dinfo, Stack[hit].damage.Instigator, Stack[hit].damage.Weapon) ? Stack[hit].blast : null;
         }
 
         /// <summary>The innermost hit being applied to this pawn, by its place in the stack, or -1.</summary>
@@ -137,7 +139,7 @@ namespace OldWounds
         {
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient == patient && stack[i].hit)
+                if (Stack[i].patient == patient && Stack[i].hit)
                 {
                     return i;
                 }
@@ -155,9 +157,9 @@ namespace OldWounds
         {
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient == patient && (stack[i].struck || IsActionHit(stack[i].context)))
+                if (Stack[i].patient == patient && (Stack[i].struck || IsActionHit(Stack[i].context)))
                 {
-                    return stack[i].context != WoundContext.None;
+                    return Stack[i].context != WoundContext.None;
                 }
             }
             return false;
@@ -165,7 +167,7 @@ namespace OldWounds
 
         private static int PushActionHit(Pawn patient, DamageInfo dinfo)
         {
-            ref Frame caller = ref stack[depth - 1];
+            ref Frame caller = ref Stack[depth - 1];
             // The blast's frame is pushed as it reaches the pawn, just before its hit.
             if (caller.patient == patient && !caller.struck && BlastSource.IsBlast(caller.context)
                 && caller.source is Explosion blast && dinfo.Def == blast.damType)
@@ -220,7 +222,7 @@ namespace OldWounds
             context == WoundContext.BioferriteExtraction && damage == DamageDefOf.SurgicalCut
             || context == WoundContext.Electroharvester && damage == DamageDefOf.ElectricalBurn;
 
-        internal static int PushRitual(WoundContext context, Pawn patient, BodyPartRecord part, Pawn performer = null, PsychicRitualDef ritual = null) =>
+        internal static int PushRitual(WoundContext context, Pawn patient, BodyPartRecord? part, Pawn? performer = null, PsychicRitualDef? ritual = null) =>
             Push(new Frame { context = context, patient = patient, part = part, source = performer, ritual = ritual });
 
         /// <summary>A scar a pawn the game brings back got while away.</summary>
@@ -270,7 +272,7 @@ namespace OldWounds
             {
                 return 0;
             }
-            Frame caller = stack[depth - 1];
+            Frame caller = Stack[depth - 1];
             if (caller.patient != null)
             {
                 return 0;
@@ -294,15 +296,11 @@ namespace OldWounds
 
         private static int Push(Frame frame)
         {
-            if (stack == null)
-            {
-                stack = new Frame[8];
-            }
-            else if (depth == stack.Length)
+            if (depth == Stack.Length)
             {
                 Array.Resize(ref stack, depth * 2);
             }
-            stack[depth] = frame;
+            Stack[depth] = frame;
             return ++depth;
         }
 
@@ -362,33 +360,34 @@ namespace OldWounds
             bool struck = false;
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient != patient)
+                ref readonly Frame candidate = ref Stack[i];
+                if (candidate.patient != patient)
                 {
                     continue;
                 }
-                if (stack[i].hit)
+                if (candidate.hit)
                 {
-                    if (IsAnonymous(dinfo) || stack[i].armorBlow && dinfo.HasValue && IsBy(dinfo.Value, stack[i].damage.Instigator))
+                    if (IsAnonymous(dinfo) || candidate.armorBlow && dinfo.HasValue && IsBy(dinfo.Value, candidate.damage.Instigator))
                     {
-                        dinfo = Within(stack[i].damage, dinfo.Value);
+                        dinfo = Within(candidate.damage, dinfo.Value);
                     }
                 }
-                else if (!found && stack[i].context != WoundContext.None && !(struck && IsActionHit(stack[i].context))
-                    && MatchesAction(in stack[i], hediff, dinfo)
-                    && (stack[i].context != WoundContext.Downed || IsBrainLost(hediff))
-                    && (stack[i].context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo))
-                    && (!IsExposure(stack[i].context) || IsAnonymous(dinfo))
-                    && (!IsProcedure(stack[i].context) || IsProcedureDamage(dinfo, stack[i].context, stack[i].doctor)))
+                else if (!found && candidate.context != WoundContext.None && !(struck && IsActionHit(candidate.context))
+                    && MatchesAction(in candidate, patient, hediff, dinfo)
+                    && (candidate.context != WoundContext.Downed || IsBrainLost(hediff))
+                    && (candidate.context != WoundContext.PorcupineDefense || IsDefenseQuill(patient, hediff, dinfo))
+                    && (!IsExposure(candidate.context) || IsAnonymous(dinfo))
+                    && (!IsProcedure(candidate.context) || IsProcedureDamage(dinfo, candidate.context, candidate.doctor)))
                 {
-                    frame = stack[i];
+                    frame = candidate;
                     found = true;
                 }
-                struck |= stack[i].struck;
+                struck |= candidate.struck;
             }
             return found;
         }
 
-        private static bool MatchesAction(in Frame frame, Hediff hediff, DamageInfo? dinfo)
+        private static bool MatchesAction(in Frame frame, Pawn patient, Hediff hediff, DamageInfo? dinfo)
         {
             switch (frame.context)
             {
@@ -412,7 +411,7 @@ namespace OldWounds
                 case WoundContext.SkullExtraction:
                     return DirectLoss(hediff, dinfo) && hediff.Part.def == BodyPartDefOf.Head;
                 case WoundContext.Luciferium:
-                    return DirectLoss(hediff, dinfo) && frame.patient.Dead && hediff.Part == frame.part;
+                    return DirectLoss(hediff, dinfo) && patient.Dead && hediff.Part == frame.part;
                 case WoundContext.PowerCellDepleted:
                     return DirectLoss(hediff, dinfo) && hediff.Part.def.tags.Contains(BodyPartTagDefOf.BloodPumpingSource);
                 case WoundContext.DeathAcidifier:
@@ -432,7 +431,7 @@ namespace OldWounds
                         return false;
                     }
                     // The game damages a living pawn's organ. On a body it adds the decayed organ itself, with no damage.
-                    return frame.patient.Dead
+                    return patient.Dead
                         ? !dinfo.HasValue && InjuryOf(hediff) == HediffDefOf.Decayed
                         : hediff is Hediff_MissingPart && IsAnonymous(dinfo) && dinfo.Value.HitPart == frame.part
                             && !dinfo.Value.AllowDamagePropagation && dinfo.Value.Def?.defName == "Decayed";
@@ -468,14 +467,14 @@ namespace OldWounds
         }
 
         // A missing part keeps the injury that used up the last of its health.
-        private static HediffDef InjuryOf(Hediff hediff) =>
+        private static HediffDef? InjuryOf(Hediff? hediff) =>
             hediff is Hediff_Injury ? hediff.def : (hediff as Hediff_MissingPart)?.lastInjury;
 
-        private static bool DirectLoss(Hediff hediff, DamageInfo? dinfo, HediffDef injury = null) =>
+        private static bool DirectLoss(Hediff hediff, DamageInfo? dinfo, HediffDef? injury = null) =>
             !dinfo.HasValue && hediff is Hediff_MissingPart lost && lost.def == HediffDefOf.MissingBodyPart
             && lost.Part != null && lost.lastInjury == injury;
 
-        private static bool BrainHit(in Frame frame, Hediff hediff, DamageInfo? dinfo, DamageDef kind) =>
+        private static bool BrainHit(in Frame frame, Hediff hediff, [NotNullWhen(true)] DamageInfo? dinfo, DamageDef kind) =>
             IsAnonymous(dinfo) && dinfo.Value.Def == kind && frame.part != null
             && dinfo.Value.HitPart == frame.part && hediff?.Part == frame.part;
 
@@ -485,11 +484,11 @@ namespace OldWounds
         private static bool IsExposure(WoundContext context) =>
             context == WoundContext.Cold || context == WoundContext.Heat || context == WoundContext.BurningGround || context == WoundContext.Vacuum;
 
-        private static bool IsAnonymous(DamageInfo? dinfo) => dinfo.HasValue && !Capture.NamesAttacker(dinfo.Value);
+        private static bool IsAnonymous([NotNullWhen(true)] DamageInfo? dinfo) => dinfo.HasValue && !Capture.NamesAttacker(dinfo.Value);
 
         private static bool IsProcedure(WoundContext context) => context == WoundContext.Operation || context == WoundContext.Emergence;
 
-        private static bool IsProcedureDamage(DamageInfo? dinfo, WoundContext context, Pawn doctor) =>
+        private static bool IsProcedureDamage(DamageInfo? dinfo, WoundContext context, Pawn? doctor) =>
             !dinfo.HasValue || !Capture.NamesAttacker(dinfo.Value)
             || context == WoundContext.Operation && doctor != null && dinfo.Value.Instigator == doctor;
 
@@ -497,13 +496,13 @@ namespace OldWounds
             hediff is Hediff_MissingPart && hediff.Part?.def.tags?.Contains(BodyPartTagDefOf.ConsciousnessSource) == true;
 
         /// <summary>The innermost operation under way on this patient, or null for none.</summary>
-        internal static SavedOperation Operation(Pawn patient)
+        internal static SavedOperation? Operation(Pawn patient)
         {
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient == patient && stack[i].context == WoundContext.Operation)
+                if (Stack[i].patient == patient && Stack[i].context == WoundContext.Operation)
                 {
-                    return stack[i].operation;
+                    return Stack[i].operation;
                 }
             }
             return null;
@@ -514,9 +513,9 @@ namespace OldWounds
         {
             for (int i = depth - 1; i >= 0; i--)
             {
-                if (stack[i].patient == patient && stack[i].context == WoundContext.Operation)
+                if (Stack[i].patient == patient && Stack[i].context == WoundContext.Operation)
                 {
-                    stack[i].failed = true;
+                    Stack[i].failed = true;
                     return;
                 }
             }

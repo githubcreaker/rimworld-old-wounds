@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -33,23 +34,23 @@ namespace OldWounds
         {
             internal int id;
             internal readonly System.WeakReference hediff = new System.WeakReference(null);
-            internal Name patientName;
+            internal Name? patientName;
             internal Gender patientGender;
             internal int tick;
             internal bool gameShowsCause;
             internal bool gameSaysSince;
-            internal string sentence;
-            internal WoundCause cause;
+            internal string? sentence;
+            internal WoundCause? cause;
             internal int merges;
-            internal WoundCause last;
-            internal LoadedLanguage language;
-            internal string quality;
-            internal string lastQuality;
+            internal WoundCause? last;
+            internal LoadedLanguage? language;
+            internal string? quality;
+            internal string? lastQuality;
             internal bool labelNames;
             internal bool lastLabelNames;
             internal long settings;
-            internal string separator;
-            internal string block;
+            internal string? separator;
+            internal string? block;
         }
 
         private static readonly Kept[] kept = Enumerable.Range(0, 16).Select(_ => new Kept()).ToArray();
@@ -59,45 +60,45 @@ namespace OldWounds
         /// The block for this wound, or null for none: lines joined with "\n". A condition that isn't a wound never has a
         /// cause, so it gets what a wound from before the mod gets.
         /// </summary>
-        internal static string For(Hediff hediff, out bool gameShowsCause)
+        internal static string? For(Hediff hediff, out bool gameShowsCause)
         {
-            string sentence = hediff.combatLogText;
+            string? sentence = hediff.combatLogText;
             // What the game's cause line shows, as Hediff.GetTooltip asks for it: through HealthCardUtility.GetCombatLogInfo,
             // so that a mod that changes it, as "Who shot my leg off?" does to show the sentence once the battle log has
             // dropped the fight, has its line counted and the sentence isn't given twice.
-            string gameCause = GameCause(hediff);
+            string? gameCause = GameCause(hediff);
             gameShowsCause = gameCause != null;
             // With that mod, a line with more than the sentence has its time since: Old Wounds leaves out its own.
             bool gameSaysSince = gameShowsCause && WhoShot.Loaded && Strip(gameCause) != Strip(sentence);
-            bool recorded = WoundCauses.TryGet(hediff, out WoundCause cause);
-            if (recorded && cause.evidence == Evidence.Hidden)
+            WoundCauses.TryGet(hediff, out WoundCause? cause);
+            if (cause?.evidence == Evidence.Hidden)
             {
                 return null;
             }
             int tick = Find.TickManager?.TicksGame ?? -1;
             OldWoundsSettings settings = TimeLine.Settings;
             long stamp = settings.Stamp();
-            string quality = QualityLabel(cause);
-            string lastQuality = QualityLabel(cause?.last);
+            string? quality = QualityLabel(cause);
+            string? lastQuality = QualityLabel(cause?.last);
             bool labelNames = cause != null && LabelNames(hediff, cause);
             bool lastLabelNames = cause?.last != null && LabelNames(hediff, cause.last);
             int merges = cause?.merges ?? 0;
-            WoundCause last = cause?.last;
+            WoundCause? last = cause?.last;
             LoadedLanguage language = LanguageDatabase.activeLanguage;
-            Name patientName = hediff.pawn?.Name;
+            Name? patientName = hediff.pawn?.Name;
             Gender patientGender = hediff.pawn?.gender ?? Gender.None;
             int id = RuntimeHelpers.GetHashCode(hediff);
             foreach (Kept k in kept)
             {
                 if (k.id == id && k.tick == tick && k.settings == stamp && stamp >= 0 && k.cause == cause && k.merges == merges && k.last == last
-                    && k.gameShowsCause == gameShowsCause && k.gameSaysSince == gameSaysSince && (object)k.sentence == sentence && k.language == language && k.quality == quality
+                    && k.gameShowsCause == gameShowsCause && k.gameSaysSince == gameSaysSince && ReferenceEquals(k.sentence, sentence) && k.language == language && k.quality == quality
                     && k.lastQuality == lastQuality && k.labelNames == labelNames && k.lastLabelNames == lastLabelNames && k.separator == settings.separator && k.patientName == patientName && k.patientGender == patientGender
                     && k.hediff.Target == hediff)
                 {
                     return k.block;
                 }
             }
-            string block = Build(hediff, sentence, gameShowsCause, gameSaysSince, recorded ? cause : null);
+            string? block = Build(hediff, sentence, gameShowsCause, gameSaysSince, cause);
             // The fishing letter can still supply the outcome later in this action.
             if (stamp >= 0 && !FishingInjury.Active)
             {
@@ -127,14 +128,14 @@ namespace OldWounds
         }
 
         /// <summary>The game's label for a cause's weapon quality, or null for none.</summary>
-        private static string QualityLabel(WoundCause cause) => cause != null ? QualityLabel(cause.quality) : null;
+        private static string? QualityLabel(WoundCause? cause) => cause != null ? QualityLabel(cause.quality) : null;
 
         /// <summary>
         /// The game's label for a weapon quality, or null: for none, and for one the game can't label, as one a mod added
         /// and was then removed, or a damaged save, for which the game's own label throws. A mod that labels its own
         /// qualities, by patching the game's label, still has them labeled.
         /// </summary>
-        private static string QualityLabel(int quality)
+        private static string? QualityLabel(int quality)
         {
             // The game's qualities are a byte: a larger number, as from a damaged save, would wrap round to another one.
             if (quality < 0 || quality > byte.MaxValue)
@@ -155,7 +156,7 @@ namespace OldWounds
         /// The text of the game's cause line on this wound's tooltip, as the game gets it, tags included, or null where the
         /// game shows none.
         /// </summary>
-        private static string GameCause(Hediff hediff)
+        private static string? GameCause(Hediff hediff)
         {
             if (!HealthCardUtility.GetCombatLogInfo(Gen.YieldSingle(hediff), out TaggedString text, out LogEntry _) || text.NullOrEmpty())
             {
@@ -164,13 +165,13 @@ namespace OldWounds
             return text.RawText;
         }
 
-        private static string Strip(string text) => text?.StripTags().Trim();
+        private static string? Strip(string? text) => text?.StripTags().Trim();
 
         /// <summary>
         /// Only our own line. A language without a translation for it keeps the game's label. The sentence or
         /// description already has its final wording and colors, so insert it without processing it a second time.
         /// </summary>
-        internal static string CauseLine(string text) => "OldWounds.CauseLine".CanTranslate()
+        internal static string CauseLine(string? text) => "OldWounds.CauseLine".CanTranslate()
             ? PutIn("OldWounds.CauseLine".Translate().RawText, new[] { text.Named("CAUSE") })
             : "Cause".Translate().RawText + ": " + text;
 
@@ -178,36 +179,35 @@ namespace OldWounds
         /// The lines. <paramref name="gameSaysSince"/>: the game's cause line says how long ago, as another mod has it, so
         /// the wound's own time line gives no time since, and a wound from before the mod no time on record.
         /// </summary>
-        private static string Build(Hediff hediff, string sentence, bool gameShowsCause, bool gameSaysSince, WoundCause cause)
+        private static string? Build(Hediff hediff, string? sentence, bool gameShowsCause, bool gameSaysSince, WoundCause? cause)
         {
-            bool recorded = cause != null;
-            bool beforeMod = !recorded || cause.evidence == Evidence.BeforeMod;
+            bool beforeMod = cause == null || cause.evidence == Evidence.BeforeMod;
             // A wound of a kind that can be hidden, with nothing of its own recorded, as one saved without the mod: it may
             // have been hidden when the game wrote its sentence and added it, and the hidden marker that would say so is
             // saved only with the mod (section 4.6). Neither is shown; what the mod saw merge into it since, shown, is.
             bool concealed = beforeMod && hediff.def != null && Capture.CanBeHidden(hediff.def);
-            List<string> lines = new List<string>(3);
+            List<string?> lines = new List<string?>(3);
             if (!gameShowsCause)
             {
-                string text = !concealed && !string.IsNullOrWhiteSpace(sentence) ? Sentence(sentence)
-                    : recorded ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
+                string? text = !concealed && !string.IsNullOrWhiteSpace(sentence) ? Sentence(sentence)
+                    : cause != null ? Description(cause, hediff) : "OldWounds.Unrecorded".Translate().RawText;
                 lines.Add(CauseLine(text));
             }
             // The battle sentence describes the blast, but the explosion's origin
             // isn't part of it. Without that sentence the cause line already names it.
-            if (recorded && (gameShowsCause || !string.IsNullOrWhiteSpace(sentence)) && BlastText(cause, hediff) is string blast)
+            if (cause != null && (gameShowsCause || !string.IsNullOrWhiteSpace(sentence)) && BlastText(cause, hediff) is string blast)
             {
                 lines.Add(Fill("OldWounds.BlastSource", blast.Named("CAUSE")));
             }
             // A part lost as the pawn was downed: what downed them.
-            if (recorded && cause.evidence == Evidence.Contextual && cause.context == WoundContext.Downed && Attacked(cause))
+            if (cause != null && cause.evidence == Evidence.Contextual && cause.context == WoundContext.Downed && Attacked(cause))
             {
                 lines.Add(Fill("OldWounds.DownedBy", AttackText(cause, hediff).Named("CAUSE")));
             }
-            if (!beforeMod)
+            if (cause != null && !beforeMod)
             {
-                string when = WhenLine(cause, since: !gameSaysSince);
-                if (!when.NullOrEmpty())
+                string? when = WhenLine(cause, since: !gameSaysSince);
+                if (!string.IsNullOrEmpty(when))
                 {
                     lines.Add(when);
                 }
@@ -217,18 +217,18 @@ namespace OldWounds
                 // Saved before the mod: the game knows only when it added the wound, which for a pawn it made is when it
                 // made the pawn, so this says how long it has been on record, not when it happened.
                 int ticks = Find.TickManager.TicksGame - hediff.tickAdded;
-                string onRecord = ticks >= 0 ? TimeLine.OnRecord(TimeLine.Settings, ticks) : null;
+                string? onRecord = ticks >= 0 ? TimeLine.OnRecord(TimeLine.Settings, ticks) : null;
                 if (onRecord != null)
                 {
                     lines.Add(onRecord);
                 }
             }
-            if (recorded && cause.merges > 0 && cause.last != null)
+            if (cause != null && cause.merges > 0 && cause.last != null)
             {
                 // On a wound from before the mod, "made worse since" would have no since: the count is of what the mod
                 // has seen, and says so. A porcupine quill isn't made worse by another, which hurts no more: it counts
                 // quills.
-                string lastCause = Description(cause.last, hediff);
+                string? lastCause = Description(cause.last, hediff);
                 bool quill = hediff is Hediff_PorcupineQuill;
                 string once = quill ? (beforeMod ? "OldWounds.QuillFurtherOnce" : "OldWounds.QuillMergedOnce")
                     : beforeMod ? "OldWounds.FurtherOnce" : "OldWounds.MergedOnce";
@@ -237,8 +237,8 @@ namespace OldWounds
                 lines.Add(cause.merges == 1
                     ? Fill(once, lastCause.Named("CAUSE"))
                     : Fill(many, cause.merges.Named("COUNT"), lastCause.Named("CAUSE")));
-                string lastWhen = WhenLine(cause.last);
-                if (!lastWhen.NullOrEmpty())
+                string? lastWhen = WhenLine(cause.last);
+                if (!string.IsNullOrEmpty(lastWhen))
                 {
                     lines.Add(lastWhen);
                 }
@@ -283,7 +283,7 @@ namespace OldWounds
         /// and nothing it puts in read again. A token inside another's options is put in only once one of them is chosen,
         /// so a colon or a semicolon in an argument, as in "operation by Mara: remove part", never ends an option.
         /// </remarks>
-        internal static string Fill(string key, params NamedArgument[] args)
+        internal static string? Fill(string key, params NamedArgument[] args)
         {
             return RichText.Through(PutIn(key.Translate().RawText, args), Find.ActiveLanguageWorker.PostProcessed);
         }
@@ -309,7 +309,7 @@ namespace OldWounds
         }
 
         /// <summary>What the token from <paramref name="open"/> to <paramref name="close"/> reads as, or null for one that stays as it is.</summary>
-        private static string Resolved(string template, int open, int close, NamedArgument[] args)
+        private static string? Resolved(string template, int open, int close, NamedArgument[] args)
         {
             string token = template.Substring(open + 1, close - open - 1);
             int i = System.Array.FindIndex(args, a => a.label == token);
@@ -334,7 +334,7 @@ namespace OldWounds
                 return null;
             }
             int question = token.IndexOf('?');
-            string options = question < 0 ? null : token.Substring(question + 1);
+            string? options = question < 0 ? null : token.Substring(question + 1);
             string symbol = token[end] == '?' ? "" : question < 0 ? token.Substring(end + 1) : token.Substring(end + 1, question - end - 1).TrimEnd(' ');
             object arg = args[i].arg;
             if (arg is Noun noun && OfNoun(noun, symbol, options, args, template) is string own)
@@ -344,11 +344,12 @@ namespace OldWounds
             if (symbol == "replace" && options != null && (arg is string || arg is Noun word && word.pawn == null))
             {
                 // Its options hold the text to look for and to put in, so what is inside them goes in first.
-                List<string> all = new List<string> { RichText.Plain(arg.ToString()) };
-                all.AddRange(Parts(options, ':', args).ConvertAll(RichText.Plain));
-                return RichText.OnResult(Find.ActiveLanguageWorker.ResolveReplace(all) ?? "", arg.ToString(), wordForm: true);
+                string shown = arg is Noun wordArg ? wordArg.ToString() : (string)arg;
+                List<string> all = new List<string> { RichText.Plain(shown) };
+                all.AddRange(Parts(options, ':', args).ConvertAll(part => RichText.Plain(part)));
+                return RichText.OnResult(Find.ActiveLanguageWorker.ResolveReplace(all) ?? "", shown, wordForm: true);
             }
-            return resolveToken != null ? ByTheGame(template, open, close, args, i, symbol, options) : null;
+            return resolveToken != null ? ByTheGame(resolveToken, template, open, close, args, i, symbol, options) : null;
         }
 
         /// <summary>
@@ -356,7 +357,7 @@ namespace OldWounds
         /// female, or null for any other: the game would take the noun's text for a word, so that "{NAME_definite}" would
         /// give "the Vex", and "{NAME_gender ? … : …}" always the first.
         /// </summary>
-        private static string OfNoun(Noun noun, string symbol, string options, NamedArgument[] args, string template)
+        private static string? OfNoun(Noun noun, string symbol, string? options, NamedArgument[] args, string template)
         {
             if (symbol == "gender")
             {
@@ -396,7 +397,7 @@ namespace OldWounds
         /// word its lists have, and they go back on after; and a pawn that is still there as the pawn, so that a
         /// translation can ask all it can in the game's own texts.
         /// </summary>
-        private static string ByTheGame(string template, int open, int close, NamedArgument[] args, int asked, string symbol, string options)
+        private static string? ByTheGame(ResolveToken resolve, string template, int open, int close, NamedArgument[] args, int asked, string symbol, string? options)
         {
             List<string> labels = new List<string>(args.Length);
             List<object> objects = new List<object>(args.Length);
@@ -412,7 +413,7 @@ namespace OldWounds
                 template = template.Substring(0, close - options.Length) + Hold(options, held) + template.Substring(close);
             }
             StringBuilder result = new StringBuilder();
-            resolveToken(template, open, result, labels, objects, true);
+            resolve(template, open, result, labels, objects, true);
             string made = result.ToString();
             // A pawn's name comes with the game's own tag for one.
             if (made.IndexOf("(*", System.StringComparison.Ordinal) >= 0)
@@ -431,7 +432,7 @@ namespace OldWounds
             int colon = token.IndexOf(':');
             string name = token.Substring(0, colon);
             List<string> shown = Parts(token.Substring(colon + 1), ';', args);
-            List<string> plain = shown.ConvertAll(RichText.Plain);
+            List<string> plain = shown.ConvertAll(part => RichText.Plain(part));
             // A language can change the list it is given.
             string made = Find.ActiveLanguageWorker.ResolveFunction(name, new List<string>(plain), template) ?? "";
             return RichText.OnResult(name == "lookup" ? NotLowered(made, plain) : made, shown[0], wordForm: true);
@@ -444,7 +445,7 @@ namespace OldWounds
         /// </summary>
         private static string NotLowered(string made, List<string> lookup)
         {
-            Dictionary<string, string[]> table = lookup.Count < 2 ? null : LanguageDatabase.activeLanguage.WordInfo.GetLookupTable(lookup[1]);
+            Dictionary<string, string[]>? table = lookup.Count < 2 ? null : LanguageDatabase.activeLanguage.WordInfo.GetLookupTable(lookup[1]);
             if (table == null)
             {
                 return made;
@@ -454,14 +455,14 @@ namespace OldWounds
             int found = 0;
             for (int end = word.Length; end > 0; end = word.LastIndexOf(' ', end - 1))
             {
-                if (table.TryGetValue(word.Substring(0, end).ToLower(), out string[] forms))
+                if (table.TryGetValue(word.Substring(0, end).ToLower(CultureInfo.CurrentCulture), out var forms))
                 {
                     found = index >= 0 && index < forms.Length ? end : 0;
                     break;
                 }
             }
             string rest = word.Substring(found);
-            string lowered = rest.ToLower();
+            string lowered = rest.ToLower(CultureInfo.CurrentCulture);
             return made.EndsWith(lowered, System.StringComparison.Ordinal) ? made.Substring(0, made.Length - lowered.Length) + rest : made;
         }
 
@@ -581,13 +582,13 @@ namespace OldWounds
         /// at an offset resolves to, tokens inside it included, and returns how far the token runs. An error in the token
         /// is the game's to log, as for its own texts.
         /// </summary>
-        private static readonly ResolveToken resolveToken = MakeResolveToken();
+        private static readonly ResolveToken? resolveToken = MakeResolveToken();
 
-        private static ResolveToken MakeResolveToken()
+        private static ResolveToken? MakeResolveToken()
         {
             try
             {
-                System.Reflection.MethodInfo method = HarmonyLib.AccessTools.Method(typeof(GrammarResolverSimple), "TryResolveInner",
+                System.Reflection.MethodInfo? method = HarmonyLib.AccessTools.Method(typeof(GrammarResolverSimple), "TryResolveInner",
                     new[] { typeof(TaggedString), typeof(int), typeof(StringBuilder), typeof(List<string>), typeof(List<object>), typeof(bool) });
                 return method != null ? (ResolveToken)System.Delegate.CreateDelegate(typeof(ResolveToken), method) : null;
             }
@@ -602,7 +603,7 @@ namespace OldWounds
         private static Color? NameColor => TimeLine.Settings.highlightNames ? ColoredText.NameColor : (Color?)null;
 
         /// <summary>What caused it, as it reads after "Cause: ".</summary>
-        internal static string Description(WoundCause cause, Hediff hediff)
+        internal static string? Description(WoundCause cause, Hediff? hediff)
         {
             // A wound from before the pawn was first seen, or a part lost as they were downed, names the pawn as it is now:
             // the player can rename it, and a translation can ask anything else about it. So it isn't kept with the cause,
@@ -634,7 +635,7 @@ namespace OldWounds
             bool names = TimeLine.Settings.highlightNames;
             // The game's label for the weapon's quality, which a mod such as Quality Colors colors, and can recolor while
             // the game runs.
-            string quality = QualityLabel(cause.quality);
+            string? quality = QualityLabel(cause.quality);
             // Whether the wound's own label names the weapon, which decides whether the line does: another mod can change
             // the wound's source after it was first shown.
             bool labelNames = LabelNames(hediff, cause);
@@ -643,14 +644,14 @@ namespace OldWounds
             {
                 return cause.cachedDescription;
             }
-            string text;
+            string? text;
             switch (cause.evidence)
             {
                 case Evidence.Contextual:
                     text = ContextText(cause);
                     break;
                 case Evidence.Inferred:
-                    string disease = Label<HediffDef>(cause.contextDef, cause.contextLabel);
+                    string? disease = Label<HediffDef>(cause.contextDef, cause.contextLabel);
                     text = disease.NullOrEmpty() ? "OldWounds.Unrecorded".Translate().RawText
                         : Fill("OldWounds.ProbableDisease", disease.Named("DISEASE"));
                     break;
@@ -661,7 +662,7 @@ namespace OldWounds
                     text = AttackText(cause, hediff);
                     break;
                 default:
-                    string damage = Label<DamageDef>(cause.damageDef, cause.damageLabel);
+                    string? damage = Label<DamageDef>(cause.damageDef, cause.damageLabel);
                     text = damage.NullOrEmpty() ? "OldWounds.Unrecorded".Translate().RawText : Fill("OldWounds.UnrecordedDamage", damage.Named("DAMAGE"));
                     break;
             }
@@ -674,7 +675,7 @@ namespace OldWounds
         }
 
         /// <summary>The patient as a cause names them: in the color for names if it is a name, not "Colonist 3".</summary>
-        private static Noun Patient(Pawn pawn) =>
+        private static Noun Patient(Pawn? pawn) =>
             pawn == null ? Noun.Name("?")
             : pawn.Name == null ? Noun.Label(pawn.LabelShort, pawn)
             : Noun.Name(pawn.LabelShort, pawn.Name.Numerical ? null : NameColor, pawn: pawn);
@@ -683,23 +684,23 @@ namespace OldWounds
         /// An attacker or a doctor as a cause names them: by the name or number saved, only a name in the color for names;
         /// or, with neither, as what they were, "warg", to which the text adds an article. Null for no one.
         /// </summary>
-        private static Noun Who(string name, bool named, SavedLabel what)
+        private static Noun? Who(string? name, bool named, SavedLabel? what)
         {
-            if (!name.NullOrEmpty())
+            if (!string.IsNullOrEmpty(name))
             {
                 return Noun.Name(name, named ? NameColor : null, what?.Gender, animal: what?.Animal ?? false);
             }
-            string label = what?.Now;
-            return label.NullOrEmpty() ? null : Noun.Label(label);
+            string? label = what?.Now;
+            return string.IsNullOrEmpty(label) ? null : Noun.Label(label);
         }
 
-        private static string Performed(WoundCause cause, string action, string by)
+        private static string? Performed(WoundCause cause, string action, string by)
         {
-            Noun performer = Who(cause.performer, cause.performerNamed, cause.performerIs);
+            Noun? performer = Who(cause.performer, cause.performerNamed, cause.performerIs);
             return performer == null ? action.Translate().RawText : Fill(by, performer.Named("PERFORMER"));
         }
 
-        private static string ContextText(WoundCause cause)
+        private static string? ContextText(WoundCause cause)
         {
             switch (cause.context)
             {
@@ -754,7 +755,7 @@ namespace OldWounds
                 case WoundContext.Tutorial:
                     return "OldWounds.Tutorial".Translate().RawText;
                 case WoundContext.Fishing:
-                    string outcome = cause.contextDef.NullOrEmpty() ? null
+                    string? outcome = cause.contextDef.NullOrEmpty() ? null
                         : DefDatabase<NegativeFishingOutcomeDef>.GetNamedSilentFail(cause.contextDef)?.letterLabel;
                     if (outcome.NullOrEmpty())
                     {
@@ -763,12 +764,12 @@ namespace OldWounds
                     return outcome.NullOrEmpty() ? "OldWounds.Fishing".Translate().RawText
                         : Fill("OldWounds.FishingNamed", outcome.Named("OUTCOME"));
                 case WoundContext.PsychicRitual:
-                    string ritual = Label<PsychicRitualDef>(cause.contextDef, cause.contextLabel);
+                    string? ritual = Label<PsychicRitualDef>(cause.contextDef, cause.contextLabel);
                     return ritual.NullOrEmpty() ? "OldWounds.PsychicRitual".Translate().RawText
                         : Fill("OldWounds.PsychicRitualNamed", ritual.Named("RITUAL"));
                 case WoundContext.Operation:
                     string operation = cause.Operation ?? "?";
-                    Noun doctor = Who(cause.doctor, cause.doctorNamed, cause.doctorIs);
+                    Noun? doctor = Who(cause.doctor, cause.doctorNamed, cause.doctorIs);
                     if (doctor == null)
                     {
                         return Fill(cause.failed ? "OldWounds.FailedOperation" : "OldWounds.Operation", operation.Named("OPERATION"));
@@ -779,12 +780,12 @@ namespace OldWounds
                 case WoundContext.Heat:
                     return "OldWounds.ExtremeHeat".Translate().RawText;
                 case WoundContext.BurningGround:
-                    string terrain = Label<TerrainDef>(cause.terrainDef, cause.terrainLabel);
+                    string? terrain = Label<TerrainDef>(cause.terrainDef, cause.terrainLabel);
                     return terrain.NullOrEmpty() ? "OldWounds.BurningGround".Translate().RawText : Fill("OldWounds.BurningGroundOf", terrain.Named("TERRAIN"));
                 case WoundContext.Vacuum:
                     return "OldWounds.Vacuum".Translate().RawText;
                 case WoundContext.Emergence:
-                    string during = cause.Operation;
+                    string? during = cause.Operation;
                     return during.NullOrEmpty()
                         ? "OldWounds.Emerged".Translate().RawText
                         : Fill("OldWounds.EmergedDuring", during.Named("OPERATION"));
@@ -793,8 +794,8 @@ namespace OldWounds
                     {
                         return "OldWounds.QuillsUnseen".Translate().RawText;
                     }
-                    string animal = Label<ThingDef>(cause.weaponDef, cause.weaponLabel);
-                    return animal.NullOrEmpty()
+                    string? animal = Label<ThingDef>(cause.weaponDef, cause.weaponLabel);
+                    return string.IsNullOrEmpty(animal)
                         ? "OldWounds.QuillsAny".Translate().RawText
                         : Fill("OldWounds.Quills", Noun.Label(animal).Named("ANIMAL"));
                 default:
@@ -810,7 +811,7 @@ namespace OldWounds
         /// What a blast came from, where the game's sentence leaves it out: what set off one that names no attacker, or what
         /// exploded or the weapon that fired where it names only the attacker. Null for any other cause.
         /// </summary>
-        private static string BlastText(WoundCause cause, Hediff hediff)
+        private static string? BlastText(WoundCause cause, Hediff hediff)
         {
             if (BlastSource.IsBlast(cause.context))
             {
@@ -820,14 +821,14 @@ namespace OldWounds
             {
                 return null;
             }
-            string from = cause.explodedIs != null ? cause.Exploded
+            string? from = cause.explodedIs != null ? cause.Exploded
                 : cause.blastWeapon && !LabelNames(hediff, cause) ? WeaponText(cause) : null;
             return from.NullOrEmpty() ? null : from;
         }
 
-        private static string AttackText(WoundCause cause, Hediff hediff)
+        private static string? AttackText(WoundCause cause, Hediff? hediff)
         {
-            string attacker = cause.unseen ? "OldWounds.UnseenAttacker".Translate().RawText : AttackerText(cause);
+            string? attacker = cause.unseen ? "OldWounds.UnseenAttacker".Translate().RawText : AttackerText(cause);
             if (cause.Exploded is string exploded && exploded.Length > 0)
             {
                 // Without the attacker, lost as the game was saved, what exploded is all there is to blame.
@@ -845,7 +846,7 @@ namespace OldWounds
             }
             // An injury's own label already names its weapon, as "Gunshot (revolver)", so the line names it only where the
             // label doesn't: on a missing part, or for a later injury merged into the wound with another weapon.
-            string weapon = LabelNames(hediff, cause) ? null : WeaponText(cause);
+            string? weapon = LabelNames(hediff, cause) ? null : WeaponText(cause);
             return weapon.NullOrEmpty() ? attacker : Fill("OldWounds.AttackerWithWeapon", attacker.Named("ATTACKER"), weapon.Named("WEAPON"));
         }
 
@@ -853,16 +854,16 @@ namespace OldWounds
         /// Who attacked, with what it was, where it has a name, and its faction: "Vex (pirate gunner, Red Fang Band)", "a
         /// warg". A number says what it was already, "Warg 3 (New Hope)". Null for no attacker.
         /// </summary>
-        private static string AttackerText(WoundCause cause)
+        private static string? AttackerText(WoundCause cause)
         {
-            Noun attacker = Who(cause.attacker, cause.attackerNamed, cause.attackerIs);
+            Noun? attacker = Who(cause.attacker, cause.attackerNamed, cause.attackerIs);
             if (attacker == null)
             {
                 return null;
             }
-            string kind = cause.attackerNamed ? cause.attackerIs?.Now : null;
-            string faction = cause.attackerFaction;
-            string details = kind.NullOrEmpty() ? faction : faction.NullOrEmpty() ? kind
+            string? kind = cause.attackerNamed ? cause.attackerIs?.Now : null;
+            string? faction = cause.attackerFaction;
+            string? details = kind.NullOrEmpty() ? faction : faction.NullOrEmpty() ? kind
                 : Fill("OldWounds.KindAndFaction", kind.Named("KIND"), faction.Named("FACTION"));
             return details.NullOrEmpty()
                 ? Fill("OldWounds.Attacker", attacker.Named("NAME"))
@@ -874,7 +875,7 @@ namespace OldWounds
         /// attacker's body part it hit with, or the hediff that is its weapon, as an implanted claw, from the damage that
         /// made the wound. A later injury that merged into it may have hit with something else.
         /// </summary>
-        private static bool LabelNames(Hediff hediff, WoundCause cause)
+        private static bool LabelNames(Hediff? hediff, WoundCause cause)
         {
             if (!(hediff is Hediff_Injury injury))
             {
@@ -909,17 +910,17 @@ namespace OldWounds
                 : cause.bodyWeapon == injury.sourceBodyPartGroup?.LabelShort;
         }
 
-        private static string WeaponText(WoundCause cause)
+        private static string? WeaponText(WoundCause cause)
         {
             if (cause.weaponDef != null)
             {
-                string label = Label<ThingDef>(cause.weaponDef, cause.weaponLabel);
+                string? label = Label<ThingDef>(cause.weaponDef, cause.weaponLabel);
                 // No name, as for a def no longer loaded with no label saved: no weapon, rather than "with (good)".
                 if (label.NullOrEmpty())
                 {
                     return null;
                 }
-                string quality = QualityLabel(cause.quality);
+                string? quality = QualityLabel(cause.quality);
                 return quality.NullOrEmpty() ? label : Fill("OldWounds.WeaponQuality", label.Named("WEAPON"), quality.Named("QUALITY"));
             }
             if (cause.bodyWeaponHediff != null)
@@ -937,7 +938,7 @@ namespace OldWounds
         /// When and where, as the settings have it (<see cref="TimeLine"/>), or null for nothing; with no time since where
         /// <paramref name="since"/> is false, as where the game's cause line says it.
         /// </summary>
-        internal static string WhenLine(WoundCause cause, bool since = true)
+        internal static string? WhenLine(WoundCause cause, bool since = true)
         {
             if (cause.tick < 0 || Find.TickManager == null)
             {
@@ -966,7 +967,7 @@ namespace OldWounds
         }
 
         /// <summary>A def's label in the current language, or the one saved where the def is gone.</summary>
-        private static string Label<T>(string defName, string saved) where T : Def
+        private static string? Label<T>(string? defName, string? saved) where T : Def
         {
             if (defName.NullOrEmpty())
             {

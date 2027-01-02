@@ -31,7 +31,7 @@ namespace OldWounds
         /// <paramref name="place"/> null when unknown. Without <paramref name="since"/>, the time is the date alone, and
         /// none where the settings show only the time since: something else on the tooltip says how long ago.
         /// </summary>
-        internal static string Format(OldWoundsSettings settings, string date, int ticksAgo, int age, string place, bool since = true)
+        internal static string? Format(OldWoundsSettings settings, string? date, int ticksAgo, int age, string? place, bool since = true)
         {
             List<string> parts = new List<string>(3);
             bool placeStarts = false;
@@ -41,7 +41,7 @@ namespace OldWounds
                 {
                     continue;
                 }
-                string text;
+                string? text;
                 switch (part)
                 {
                     case TimeLinePart.Time:
@@ -51,10 +51,10 @@ namespace OldWounds
                         text = age >= 0 ? CauseText.Fill("OldWounds.Age", age.Named("AGE")) : null;
                         break;
                     default:
-                        text = place.NullOrEmpty() ? null : CauseText.Fill("OldWounds.Place", RichText.Keep(place).Named("PLACE"));
+                        text = string.IsNullOrEmpty(place) ? null : CauseText.Fill("OldWounds.Place", RichText.Keep(place).Named("PLACE"));
                         break;
                 }
-                if (!text.NullOrEmpty())
+                if (!string.IsNullOrEmpty(text))
                 {
                     placeStarts |= parts.Count == 0 && part == TimeLinePart.Place
                         && "OldWounds.Place".Translate().RawText.StartsWith("{PLACE}", StringComparison.Ordinal);
@@ -75,7 +75,7 @@ namespace OldWounds
         /// For a wound saved before the mod: how long the game has had it, "On record for 1 year, 2 quadrums", or null when
         /// the settings don't show how long ago.
         /// </summary>
-        internal static string OnRecord(OldWoundsSettings settings, int ticks)
+        internal static string? OnRecord(OldWoundsSettings settings, int ticks)
         {
             if (!settings.ShowsSince)
             {
@@ -85,13 +85,13 @@ namespace OldWounds
             return CauseText.Fill("OldWounds.OnRecord", Noun.Name(period, Color(settings)).Named("PERIOD"));
         }
 
-        private static string Time(OldWoundsSettings settings, string date, int ticksAgo)
+        private static string? Time(OldWoundsSettings settings, string? date, int ticksAgo)
         {
             if (settings.timeStyle == TimeStyle.DateOnly)
             {
                 return date;
             }
-            string since = Since(settings, ticksAgo);
+            string? since = Since(settings, ticksAgo);
             switch (settings.timeStyle)
             {
                 case TimeStyle.SinceAndDate:
@@ -104,7 +104,7 @@ namespace OldWounds
         }
 
         /// <summary>"1 year, 2 quadrums ago", or "just now" under an hour: the period, or "just now", highlighted if set.</summary>
-        private static string Since(OldWoundsSettings settings, int ticksAgo)
+        private static string? Since(OldWoundsSettings settings, int ticksAgo)
         {
             if (ticksAgo < JustNowTicks)
             {

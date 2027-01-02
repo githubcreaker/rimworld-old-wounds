@@ -12,28 +12,31 @@ namespace OldWounds
     /// </summary>
     internal sealed class FishingInjury
     {
-        [ThreadStatic] private static FishingInjury current;
-        private Pawn angler;
-        private List<NegativeFishingOutcomeDef> candidates;
-        private HashSet<Letter> previousLetters;
-        private List<WoundCause> wounds;
+        [ThreadStatic] private static FishingInjury? current;
+        private readonly Pawn angler;
+        private List<NegativeFishingOutcomeDef>? candidates;
+        private HashSet<Letter>? previousLetters;
+        private List<WoundCause>? wounds;
+
+        private FishingInjury(Pawn angler) => this.angler = angler;
 
         internal static bool Active => current != null;
 
         internal static void Run(Pawn pawn, Action finish)
         {
-            FishingInjury outer = current;
-            current = new FishingInjury { angler = pawn };
+            FishingInjury? outer = current;
+            FishingInjury action = new FishingInjury(pawn);
+            current = action;
             try
             {
                 finish();
-                try { current.Identify(); }
+                try { action.Identify(); }
                 catch (Exception e) { WoundCauses.ReportOnce("fishing letter", e); }
             }
             finally { current = outer; }
         }
 
-        internal static void Candidates(Pawn pawn, List<NegativeFishingOutcomeDef> outcomes)
+        internal static void Candidates(Pawn pawn, List<NegativeFishingOutcomeDef>? outcomes)
         {
             // The game reuses the list, including for other anglers.
             if (current != null && current.angler == pawn && current.previousLetters == null)
@@ -45,7 +48,7 @@ namespace OldWounds
         // Called at TakeDamage before armor or the damage worker changes the amount or part.
         internal static bool Matches(Pawn pawn, DamageInfo hit)
         {
-            FishingInjury action = current;
+            FishingInjury? action = current;
             if (action?.candidates == null || action.angler != pawn || action.previousLetters != null
                 || hit.HitPart != null || hit.Depth != BodyPartDepth.Outside || hit.Height != BodyPartHeight.Undefined
                 || pawn.Map?.waterBodyTracker?.lastNegativeCatchTick != Find.TickManager.TicksGame)
@@ -75,11 +78,11 @@ namespace OldWounds
 
         private void Identify()
         {
-            if (wounds == null || wounds.Count == 0)
+            if (wounds == null || wounds.Count == 0 || previousLetters == null || candidates == null)
             {
                 return;
             }
-            NegativeFishingOutcomeDef found = null;
+            NegativeFishingOutcomeDef? found = null;
             foreach (Letter letter in Find.LetterStack.LettersListForReading)
             {
                 if (previousLetters.Contains(letter) || letter.lookTargets?.PrimaryTarget.Thing != angler)

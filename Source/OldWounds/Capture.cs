@@ -72,13 +72,13 @@ namespace OldWounds
             }
             try
             {
-                Type visibleBy = def.hediffClass?.GetProperty(nameof(Hediff.Visible), Type.EmptyTypes)?.GetGetMethod()?.DeclaringType;
+                Type? visibleBy = def.hediffClass?.GetProperty(nameof(Hediff.Visible), Type.EmptyTypes)?.GetGetMethod()?.DeclaringType;
                 hidden |= visibleBy != typeof(Hediff) && visibleBy != typeof(HediffWithComps);
                 if (def.comps != null)
                 {
                     foreach (HediffCompProperties comp in def.comps)
                     {
-                        Type disallowBy = comp?.compClass?.GetMethod(nameof(HediffComp.CompDisallowVisible), Type.EmptyTypes)?.DeclaringType;
+                        Type? disallowBy = comp?.compClass?.GetMethod(nameof(HediffComp.CompDisallowVisible), Type.EmptyTypes)?.DeclaringType;
                         hidden |= comp?.compClass != null && disallowBy != typeof(HediffComp);
                     }
                 }
@@ -93,9 +93,9 @@ namespace OldWounds
 
         // MissingPart.PostAdd removes the condition. Take only an unambiguous, visible candidate on this
         // exact part before then. A current stage can explain a loss but cannot prove what removed the part.
-        internal static HediffDef PossibleDisease(HediffSet set, BodyPartRecord part)
+        internal static HediffDef? PossibleDisease(HediffSet set, BodyPartRecord part)
         {
-            HediffDef candidate = null;
+            HediffDef? candidate = null;
             foreach (Hediff h in set.hediffs)
             {
                 if (h.Part != part || h.CurStage?.destroyPart != true || !h.Visible)
@@ -115,8 +115,8 @@ namespace OldWounds
         /// After <see cref="HediffSet.AddDirect"/>: records the cause of the hediff it added. <paramref name="earlier"/> are
         /// what was known of the parts already missing under a part being lost (<see cref="LostParts"/>).
         /// </summary>
-        internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo, HediffDef disease = null,
-            List<LostParts.EarlierLoss> earlier = null)
+        internal static void AfterAdd(HediffSet set, Hediff hediff, DamageInfo? dinfo, HediffDef? disease = null,
+            List<LostParts.EarlierLoss>? earlier = null)
         {
             if (hediff == null || !Eligible(hediff))
             {
@@ -129,28 +129,28 @@ namespace OldWounds
             }
             // A copy of a wound, as on a pawn Anomaly duplicates: the source's cause, with its own date and place, not
             // one dated now; and none if the source had none, as a wound from before the mod.
-            bool isCopy = WoundCauses.TakeCopy(hediff, out WoundCause copiedCause, out var copiedUnder);
+            bool isCopy = WoundCauses.TakeCopy(hediff, out WoundCause? copiedCause, out var copiedUnder);
             // Merged into a wound the pawn had: that wound keeps its first cause and gains this one as the latest. A
             // merge while the pawn is being made is part of the old wound, so it isn't counted. Nor is one where either
             // wound is hidden (section 4.6): the visible wound's tooltip would tell of the hidden one. Where it merged
             // into more than one, each gets it, as its own copy, and notes it as shared, by an ID for its event.
-            if (WoundCauses.TakeMerge(hediff, out List<Hediff> receivers))
+            if (WoundCauses.TakeMerge(hediff, out List<Hediff>? receivers))
             {
                 if (!hediff.Visible)
                 {
                     return;
                 }
-                WoundCause latest = null;
+                WoundCause? latest = null;
                 // The wounds given it, each with the cause it keeps and the event of its own that this is part of, if any.
-                List<(WoundCause first, WoundCause sameEvent)> given = null;
+                List<(WoundCause first, WoundCause? sameEvent)>? given = null;
                 foreach (Hediff receiver in receivers)
                 {
                     if (!receiver.Visible || !set.hediffs.Contains(receiver))
                     {
                         continue;
                     }
-                    bool known = WoundCauses.TryGet(receiver, out WoundCause first);
-                    if (known && first.evidence == Evidence.Hidden)
+                    WoundCauses.TryGet(receiver, out WoundCause? first);
+                    if (first?.evidence == Evidence.Hidden)
                     {
                         continue;
                     }
@@ -161,9 +161,9 @@ namespace OldWounds
                     if (isCopy)
                     {
                         WoundCause copy = copiedCause?.Copy() ?? WoundCause.BeforeModMarker();
-                        if (copy.evidence != Evidence.Hidden && (known || copy.evidence == Evidence.PreExisting || copy.RecordedEvents > 0))
+                        if (copy.evidence != Evidence.Hidden && (first != null || copy.evidence == Evidence.PreExisting || copy.RecordedEvents > 0))
                         {
-                            WoundCauses.Set(receiver, WoundCause.CombineCopies(known ? first : WoundCause.BeforeModMarker(), copy));
+                            WoundCauses.Set(receiver, WoundCause.CombineCopies(first ?? WoundCause.BeforeModMarker(), copy));
                         }
                         continue;
                     }
@@ -175,18 +175,18 @@ namespace OldWounds
                     // The same event as the wound's latest, at the same moment from the same source, as the pieces of one
                     // blast that land on one part, or two crush wounds a failed operation leaves on one organ: it didn't
                     // make the wound worse since, and is no event of its own. Not for a quill, which is counted as one.
-                    WoundCause previous = known ? (first.merges > 0 ? first.last : first) : null;
-                    WoundCause sameEvent = known && !(receiver is Hediff_PorcupineQuill) && latest.SameEventAs(previous) ? previous : null;
+                    WoundCause? previous = first?.merges > 0 ? first.last : first;
+                    WoundCause? sameEvent = first != null && !(receiver is Hediff_PorcupineQuill) && latest.SameEventAs(previous) ? previous : null;
                     // A wound from before the mod has no cause to add to: it gets one that knows nothing of the wound
                     // itself, only of what merges into it from now on (section 4.7).
-                    if (!known)
+                    if (first == null)
                     {
                         first = WoundCause.BeforeModMarker();
                         WoundCauses.Set(receiver, first);
                     }
-                    (given ?? (given = new List<(WoundCause, WoundCause)>())).Add((first, sameEvent));
+                    (given ??= new List<(WoundCause, WoundCause?)>()).Add((first, sameEvent));
                 }
-                if (given == null)
+                if (given == null || latest == null)
                 {
                     return;
                 }
@@ -195,7 +195,7 @@ namespace OldWounds
                 // of all take that one, so that each event is noted once, however many pieces it came in, and duplication,
                 // merging the wounds' copies, counts it once (WoundCause.CombineCopies).
                 int eventId = hediff.loadID;
-                foreach ((WoundCause _, WoundCause sameEvent) in given)
+                foreach ((WoundCause _, WoundCause? sameEvent) in given)
                 {
                     if (sameEvent != null && sameEvent.eventId >= 0)
                     {
@@ -206,8 +206,8 @@ namespace OldWounds
                 // The event may have taken other IDs in wounds given its pieces apart, as where another mod changes which
                 // wounds can merge between them: every wound on the pawn that has one, as its event's or noted as shared,
                 // takes the one chosen, so that the event is still one ID.
-                List<int> others = null;
-                foreach ((WoundCause _, WoundCause sameEvent) in given)
+                List<int>? others = null;
+                foreach ((WoundCause _, WoundCause? sameEvent) in given)
                 {
                     if (sameEvent != null && sameEvent.eventId >= 0 && sameEvent.eventId != eventId)
                     {
@@ -218,7 +218,7 @@ namespace OldWounds
                 {
                     foreach (Hediff wound in set.hediffs)
                     {
-                        if (WoundCauses.TryGet(wound, out WoundCause known))
+                        if (WoundCauses.TryGet(wound, out WoundCause? known))
                         {
                             known.RenameEvent(others, eventId);
                         }
@@ -226,7 +226,7 @@ namespace OldWounds
                 }
                 latest.eventId = eventId;
                 bool used = false;
-                foreach ((WoundCause first, WoundCause sameEvent) in given)
+                foreach ((WoundCause first, WoundCause? sameEvent) in given)
                 {
                     if (sameEvent != null)
                     {
@@ -307,7 +307,7 @@ namespace OldWounds
         /// back now, with no damage, and its time and cause are as unknown as those of a wound a pawn is made with. Damage
         /// dealt meanwhile, as by another mod, is new, and recorded as any other.
         /// </summary>
-        [ThreadStatic] private static List<Pawn> rebuilding;
+        [ThreadStatic] private static List<Pawn>? rebuilding;
 
         /// <summary>Marks the pawn's wounds as being added again, until <see cref="EndRebuild"/> with the token given.</summary>
         internal static int BeginRebuild(Pawn pawn)
@@ -328,7 +328,7 @@ namespace OldWounds
         private static bool Rebuilding(Pawn pawn) => rebuilding != null && rebuilding.Count > 0 && rebuilding.Contains(pawn);
 
         /// <summary>The cause of a wound being added now.</summary>
-        internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report, HediffDef disease = null)
+        internal static WoundCause Record(Pawn pawn, Hediff hediff, DamageInfo? dinfo, bool report, HediffDef? disease = null)
         {
             if (CombatExtended.EarlierShelling(pawn, dinfo))
             {
@@ -378,6 +378,7 @@ namespace OldWounds
                     case WoundContext.SkyfallerImpact:
                     case WoundContext.DeathExplosion:
                         // One ID per blast, even if two identical blasts hit in the same tick.
+                        System.Diagnostics.Debug.Assert(frame.source is Explosion); // Required by ActionContexts for these matches.
                         cause.sourceId = frame.source.thingIDNumber;
                         cause.contextDef = frame.skyfallerDef;
                         break;
@@ -470,7 +471,7 @@ namespace OldWounds
             return cause;
         }
 
-        private static void StampTimeAndPlace(WoundCause cause, Pawn pawn, Map origin)
+        private static void StampTimeAndPlace(WoundCause cause, Pawn pawn, Map? origin)
         {
             cause.tick = Find.TickManager.TicksGame;
             cause.absTick = GenTicks.TicksAbs;
@@ -491,7 +492,7 @@ namespace OldWounds
             }
         }
 
-        private static void StampPlace(WoundCause cause, Pawn pawn, Map origin)
+        private static void StampPlace(WoundCause cause, Pawn pawn, Map? origin)
         {
             // The game's tile for the pawn, taken for none where the world hasn't it, as another mod's holder could give:
             // on a layer the world doesn't have, whose lookup throws, or past its layer's tiles (Whereabouts.OnPlanet).
@@ -513,7 +514,7 @@ namespace OldWounds
             // On no map and in no caravan, as at another mod's outpost: the world object a finder says it is at, if one
             // does. On no tile either, the object's tile and longitude, which the finders' own lookup checks and reads;
             // on the tile of a world object that holds it, as the game gives, only the name of one on that tile.
-            else if (Find.World != null && Whereabouts.TryFind(pawn, tile, out PlanetTile at, out float longitude, out string label))
+            else if (Find.World != null && Whereabouts.TryFind(pawn, tile, out PlanetTile at, out float longitude, out string? label))
             {
                 cause.place = label;
                 if (!tile.Valid)
@@ -543,11 +544,11 @@ namespace OldWounds
         /// </summary>
         private static bool Attribute(WoundCause cause, Pawn pawn, DamageInfo dinfo)
         {
-            Thing instigator = dinfo.Instigator;
-            ThingDef weapon = dinfo.Weapon;
+            Thing? instigator = dinfo.Instigator;
+            ThingDef? weapon = dinfo.Weapon;
             // Null lets ordinary damage supply its quality. A projectile can explicitly say it is unknown (-1).
             int? quality = null;
-            BlastSource blast = ActionContexts.BlastOf(pawn, dinfo, out Thing explosion);
+            BlastSource? blast = ActionContexts.BlastOf(pawn, dinfo, out Thing? explosion);
             if (blast == null)
             {
                 BlastSource.CompleteBullet(pawn, dinfo, ref weapon, ref quality);
@@ -629,7 +630,7 @@ namespace OldWounds
         /// The fallback for hits with no verified projectile. Normal can also mean unset here.
         /// Prefer a stated quality, then a weapon of the same kind in hand, or -1 for unknown.
         /// </summary>
-        private static int Quality(Thing instigator, ThingDef weapon, DamageInfo dinfo)
+        private static int Quality(Thing? instigator, ThingDef weapon, DamageInfo dinfo)
         {
             if (dinfo.WeaponQuality != QualityCategory.Normal)
             {
@@ -648,7 +649,7 @@ namespace OldWounds
         /// one with neither, which reads as what it is (<see cref="SavedLabel"/>). Only a name that isn't a number is
         /// <paramref name="named"/>, shown in the color for names.
         /// </summary>
-        private static string Who(Pawn pawn, out bool named)
+        private static string? Who(Pawn pawn, out bool named)
         {
             named = pawn.Name != null && !pawn.Name.Numerical;
             return pawn.Name != null ? pawn.LabelShortCap : null;
@@ -661,7 +662,7 @@ namespace OldWounds
                 cause.attacker = Who(pawn, out cause.attackerNamed);
             }
             cause.attackerIs = SavedLabel.Of(instigator);
-            string faction = instigator.Faction?.Name;
+            string? faction = instigator.Faction?.Name;
             cause.attackerFaction = faction.NullOrEmpty() ? null : faction;
         }
 
@@ -683,9 +684,9 @@ namespace OldWounds
             Assembly own = typeof(Capture).Assembly;
             foreach (StackFrame frame in frames)
             {
-                MethodBase method = frame.GetMethod();
-                Type type = method?.DeclaringType;
-                if (type == null || type.Assembly == own || type == typeof(HediffSet) || type == typeof(Pawn_HealthTracker)
+                MethodBase? method = frame.GetMethod();
+                Type? type = method?.DeclaringType;
+                if (method == null || type == null || type.Assembly == own || type == typeof(HediffSet) || type == typeof(Pawn_HealthTracker)
                     || type.FullName?.StartsWith("HarmonyLib", StringComparison.Ordinal) == true)
                 {
                     continue;

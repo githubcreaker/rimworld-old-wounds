@@ -58,7 +58,7 @@ namespace OldWounds
         private static class HediffSet_AddDirect
         {
             private static void Prefix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo,
-                out (HediffDef disease, List<LostParts.EarlierLoss> earlier) __state)
+                out (HediffDef? disease, List<LostParts.EarlierLoss>? earlier) __state)
             {
                 __state = default;
                 try
@@ -80,7 +80,7 @@ namespace OldWounds
             }
 
             private static void Postfix(HediffSet __instance, Hediff hediff, DamageInfo? dinfo,
-                (HediffDef disease, List<LostParts.EarlierLoss> earlier) __state)
+                (HediffDef? disease, List<LostParts.EarlierLoss>? earlier) __state)
             {
                 try
                 {
@@ -181,7 +181,7 @@ namespace OldWounds
                     {
                         return;
                     }
-                    string block = CauseText.For(__instance, out bool gameShowsCause);
+                    string? block = CauseText.For(__instance, out bool gameShowsCause);
                     if (block.NullOrEmpty())
                     {
                         return;
@@ -192,8 +192,8 @@ namespace OldWounds
                     // In dev mode the game's debug text comes last: the block goes before it, beside the cause.
                     if (showHediffsDebugInfo)
                     {
-                        string debug = __instance.DebugString()?.TrimEndNewlines().TrimEnd();
-                        if (!debug.NullOrEmpty() && __result.EndsWith(debug, StringComparison.Ordinal))
+                        string? debug = __instance.DebugString()?.TrimEndNewlines().TrimEnd();
+                        if (!string.IsNullOrEmpty(debug) && __result.EndsWith(debug, StringComparison.Ordinal))
                         {
                             string before = __result.Substring(0, __result.Length - debug.Length).TrimEnd();
                             __result = before + separator + block + "\n\n" + debug;
@@ -437,7 +437,7 @@ namespace OldWounds
         {
             // Its method, `static void SetHediffsFromSeparatedString(this Pawn, string)`, looked up once by that exact
             // signature, as Prepare runs again before patching: an overload or a changed signature is no match.
-            private static MethodInfo target;
+            private static MethodBase? target;
 
             private const string PackageId = "void.charactereditor";
 
@@ -452,7 +452,7 @@ namespace OldWounds
                 return target != null;
             }
 
-            private static MethodBase TargetMethod() => target;
+            private static MethodBase? TargetMethod() => target;
 
             /// <summary>Notes Character Editor as used, for the developer summary, where Old Wounds' patch is on its method.</summary>
             internal static void NoteUse() =>

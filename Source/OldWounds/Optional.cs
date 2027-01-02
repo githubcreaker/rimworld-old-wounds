@@ -30,9 +30,9 @@ namespace OldWounds
         /// Wounds' own; a method Old Wounds found but failed to patch, or another mod's patch on it alone, isn't use.
         /// Whether it was noted.
         /// </summary>
-        internal static bool UsedIfPatched(string packageId, MethodBase method, string what, params MethodBase[] required)
+        internal static bool UsedIfPatched(string packageId, MethodBase? method, string what, params MethodBase?[] required)
         {
-            static bool Installed(MethodBase target) => target != null && Harmony.GetPatchInfo(target)?.Owners.Contains(OldWoundsMod.HarmonyId) == true;
+            static bool Installed(MethodBase? target) => target != null && Harmony.GetPatchInfo(target)?.Owners.Contains(OldWoundsMod.HarmonyId) == true;
             if (!Installed(method) || !required.All(Installed))
             {
                 return false;
@@ -42,7 +42,7 @@ namespace OldWounds
         }
 
         /// <summary>The active mod with this package ID, or null.</summary>
-        internal static ModMetaData Active(string packageId) => ModLister.GetActiveModWithIdentifier(packageId, ignorePostfix: true);
+        internal static ModMetaData? Active(string packageId) => ModLister.GetActiveModWithIdentifier(packageId, ignorePostfix: true);
 
         /// <summary>
         /// A method of a loaded mod's, declared by the type of that full name, with that name and exactly that signature:
@@ -51,17 +51,17 @@ namespace OldWounds
         /// more than one, as after an update that changed it, which is warned of once, with what goes without it. Never
         /// throws: a lookup that does is taken for none.
         /// </summary>
-        internal static MethodInfo Method(string packageId, string type, string name, bool isStatic, Type returns, Type[] parameters, string without)
+        internal static MethodInfo? Method(string packageId, string type, string name, bool isStatic, Type returns, Type[] parameters, string without)
         {
             if (Active(packageId) == null)
             {
                 return null;
             }
-            MethodInfo method = null;
+            MethodInfo? method = null;
             int matches = 0;
             try
             {
-                Type declaring = AccessTools.TypeByName(type);
+                Type? declaring = AccessTools.TypeByName(type);
                 BindingFlags flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
                     | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
                 foreach (MethodInfo candidate in declaring?.GetMethods(flags) ?? Array.Empty<MethodInfo>())

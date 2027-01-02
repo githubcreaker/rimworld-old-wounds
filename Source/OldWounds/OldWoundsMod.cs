@@ -16,10 +16,10 @@ namespace OldWounds
         internal const string HarmonyId = "githubcreaker.OldWounds";
 
         /// <summary>How the time line reads, loaded when the game creates the mod.</summary>
-        internal static OldWoundsSettings Settings { get; private set; }
+        internal static OldWoundsSettings? Settings { get; private set; }
 
         /// <summary>The version in About.xml, or else the one in the DLL, for the developer summary.</summary>
-        internal static string Version { get; private set; }
+        internal static string? Version { get; private set; }
 
         /// <summary>The patch classes that failed to go in, each reported once, for the developer summary.</summary>
         internal static IReadOnlyList<string> FailedPatches { get; private set; } = new List<string>();
@@ -59,6 +59,6 @@ namespace OldWounds
         /// </summary>
         public override string SettingsCategory() => "OldWounds.Settings.Title".Translate();
 
-        public override void DoSettingsWindowContents(Rect inRect) => SettingsWindow.Draw(inRect, Settings);
+        public override void DoSettingsWindowContents(Rect inRect) => SettingsWindow.Draw(inRect, TimeLine.Settings);
     }
 }

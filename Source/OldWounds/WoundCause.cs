@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using Verse;
 
 namespace OldWounds
@@ -100,11 +101,11 @@ namespace OldWounds
 
         internal Evidence evidence = Evidence.Unrecorded;
         internal WoundContext context = WoundContext.None;
-        internal string contextDef;
-        internal string contextLabel;
-        internal string performer;
+        internal string? contextDef;
+        internal string? contextLabel;
+        internal string? performer;
         internal bool performerNamed;
-        internal SavedLabel performerIs;
+        internal SavedLabel? performerIs;
 
         // When: the game tick, the absolute tick and the longitude of the place, for the date there, and the pawn's
         // biological age. tick is -1 where unknown.
@@ -115,17 +116,17 @@ namespace OldWounds
         internal int age = -1;
 
         // Where: the place's name, and its world tile as PlanetTile writes it ("tile,layer").
-        internal string place;
-        internal string tile;
+        internal string? place;
+        internal string? tile;
 
         // Who: `attacker` is its name, "Vex", or the number the game gives a colony's animal, "Warg 3", and null for one
         // with neither, as a wild animal or a turret. `attackerNamed`: a name, not a number. `attackerIs`: what it was,
         // "warg" or "pirate gunner", with no article, which is for the translation to add. `attackerFaction`: its faction's
         // name then. `unseen`: the player couldn't see it, and nothing else about it is kept.
-        internal string attacker;
+        internal string? attacker;
         internal bool attackerNamed;
-        internal SavedLabel attackerIs;
-        internal string attackerFaction;
+        internal SavedLabel? attackerIs;
+        internal string? attackerFaction;
         internal bool unseen;
 
         // With what: a weapon def and its quality (-1 where it has none), or what a natural attack used. `bodyWeapon` is
@@ -133,19 +134,19 @@ namespace OldWounds
         // `bodyWeaponHediff`; a tool's, as teeth, which the game itself keeps only as text; or, with no tool, a body
         // part group's, whose def is `bodyWeaponGroup`. Where its def is still loaded, the def's label is shown, in the
         // game's language now.
-        internal string weaponDef;
-        internal string weaponLabel;
+        internal string? weaponDef;
+        internal string? weaponLabel;
         internal int quality = -1;
-        internal string bodyWeapon;
-        internal string bodyWeaponHediff;
-        internal string bodyWeaponGroup;
-        internal string damageDef;
-        internal string damageLabel;
+        internal string? bodyWeapon;
+        internal string? bodyWeaponHediff;
+        internal string? bodyWeaponGroup;
+        internal string? damageDef;
+        internal string? damageLabel;
 
         // A blast that names its attacker, but not where it came from (BlastSource). `explodedIs`: the thing that exploded,
         // as an IED trap the attacker stepped on. `blastWeapon`: the weapon above is one the damage left out, as a hellcat
         // rifle's burner, so that neither the wound's label nor the game's sentence names it.
-        internal SavedLabel explodedIs;
+        internal SavedLabel? explodedIs;
         internal bool blastWeapon;
 
         // Who or what dealt it, by the game's ID for the attacker, doctor, animal or explosion.
@@ -162,33 +163,33 @@ namespace OldWounds
         // happened during. The doctor's fields are as the attacker's: a name, "Mara", or a number, "Paramedic 1", or null;
         // whether it is a name; and what they were, "paramedic". `doctorNamed` is true when not saved: before it was, every
         // doctor was taken for a name.
-        internal SavedOperation operation;
-        internal string doctor;
+        internal SavedOperation? operation;
+        internal string? doctor;
         internal bool doctorNamed = true;
-        internal SavedLabel doctorIs;
+        internal SavedLabel? doctorIs;
         internal bool failed;
 
         // Burning ground: the terrain.
-        internal string terrainDef;
-        internal string terrainLabel;
+        internal string? terrainDef;
+        internal string? terrainLabel;
 
         // Later injuries the game merged into this wound: how many, and the cause of the latest. `sharedMerges`: the
         // events that merged into another wound too, as one can where another mod keeps two wounds on a part apart, each
         // by one ID, the game's for an injury of it (`eventId`), so that where duplication merges the two wounds' copies,
         // each counts once (CombineCopies). Null for none, as for nearly every wound, and saved only when there are some.
         internal int merges;
-        internal WoundCause last;
-        internal List<int> sharedMerges;
+        internal WoundCause? last;
+        internal List<int>? sharedMerges;
 
         // The cause line and the date, built once per language: neither changes. The elapsed time does, so it isn't kept.
         // `cachedNames`: whether the cause line has its names highlighted, which the settings can change. `cachedQuality`:
         // the weapon quality's label it was built with, which a mod can recolor. `cachedLabelNames`: whether the wound's
         // label named the weapon then, which leaves it out of the line.
-        internal string cachedDescription;
-        internal string cachedDate;
-        internal LoadedLanguage cachedLanguage;
+        internal string? cachedDescription;
+        internal string? cachedDate;
+        internal LoadedLanguage? cachedLanguage;
         internal bool cachedNames;
-        internal string cachedQuality;
+        internal string? cachedQuality;
         internal bool cachedLabelNames;
 
         public Evidence Evidence => evidence;
@@ -196,10 +197,10 @@ namespace OldWounds
         public WoundContext Context => context;
 
         /// <summary>The disease, psychic ritual, fishing outcome or recognized incoming object's <c>defName</c>, where known.</summary>
-        public string ContextDef => contextDef;
+        public string? ContextDef => contextDef;
 
         /// <summary>Who ate a body part, extracted a skull or bioferrite, blinded or scarified a pawn, if known and visible.</summary>
-        public string Performer => performer ?? performerIs?.Now;
+        public string? Performer => performer ?? performerIs?.Now;
 
         /// <summary>Whether <see cref="Performer"/> is a pawn's name; false for no performer.</summary>
         public bool PerformerNamed => performerNamed && performer != null;
@@ -208,37 +209,37 @@ namespace OldWounds
         public int Tick => tick;
 
         /// <summary>The attacker's name or number, or what it was where it had neither, "warg"; null for none.</summary>
-        public string Attacker => attacker ?? attackerIs?.Now;
+        public string? Attacker => attacker ?? attackerIs?.Now;
 
         /// <summary>Whether <see cref="Attacker"/> is a pawn's name.</summary>
         public bool AttackerNamed => attackerNamed;
 
         public bool Unseen => unseen;
 
-        public string WeaponDef => weaponDef;
+        public string? WeaponDef => weaponDef;
 
         /// <summary>
         /// What exploded, such as "IED trap", when someone set it off or the game lost the attacker on reload.
         /// Null while <see cref="Attacker"/> already names the explosive, and for other wounds.
         /// </summary>
-        public string Exploded => explodedIs?.Now;
+        public string? Exploded => explodedIs?.Now;
 
         /// <summary>The operation in the current language when possible, otherwise the bill's original wording.</summary>
-        public string Operation => operation?.Now;
+        public string? Operation => operation?.Now;
 
         /// <summary>The doctor's name or number, or what they were where they had neither; null for none.</summary>
-        public string Doctor => doctor ?? doctorIs?.Now;
+        public string? Doctor => doctor ?? doctorIs?.Now;
 
         /// <summary>Whether <see cref="Doctor"/> is a pawn's name; false for no doctor.</summary>
         public bool DoctorNamed => doctorNamed && doctor != null;
 
         public bool Failed => failed;
 
-        public string Place => place;
+        public string? Place => place;
 
         public int Merges => merges;
 
-        public WoundCause Last => last;
+        public WoundCause? Last => last;
 
         internal static WoundCause HiddenMarker() => new WoundCause { evidence = Evidence.Hidden };
 
@@ -273,7 +274,7 @@ namespace OldWounds
         /// between parts, and a part can be picked twice), or the crush wounds a failed operation leaves on one organ
         /// (HealthUtility.GiveRandomSurgeryInjuries can pick one part twice).
         /// </summary>
-        internal bool SameEventAs(WoundCause other) =>
+        internal bool SameEventAs(WoundCause? other) =>
             other != null && OwnRecorded && other.OwnRecorded && absTick == other.absTick && tick == other.tick
             && sourceId == other.sourceId && evidence == other.evidence && context == other.context && damageDef == other.damageDef
             && attacker == other.attacker && attackerNamed == other.attackerNamed && SavedLabel.Same(attackerIs, other.attackerIs)
@@ -322,7 +323,7 @@ namespace OldWounds
                     first.NoteShared(id);
                 }
             }
-            WoundCause newest = Later(first.last, Later(other.last, other.OwnRecorded ? other : null));
+            WoundCause? newest = Later(first.last, Later(other.last, other.OwnRecorded ? other : null));
             // Now one of the merges, if not dropped: as a merge, it holds none of its own.
             other.merges = 0;
             other.last = null;
@@ -333,7 +334,7 @@ namespace OldWounds
             return first;
         }
 
-        private static WoundCause Later(WoundCause a, WoundCause b) => a == null ? b : b == null || b.tick <= a.tick ? a : b;
+        private static WoundCause? Later(WoundCause? a, WoundCause? b) => a == null ? b : b == null || b.tick <= a.tick ? a : b;
 
         /// <summary>How many of the events merged into <paramref name="b"/> merged into <paramref name="a"/> too.</summary>
         private static int SharedWith(WoundCause a, WoundCause b)
@@ -394,6 +395,7 @@ namespace OldWounds
             }
         }
 
+        [MemberNotNull(nameof(last))]
         internal void AddMerge(WoundCause cause)
         {
             merges++;

@@ -53,6 +53,69 @@ internal static class ModProperties
             }
         });
 
+        suite.Add("wound-copies", sample =>
+        {
+            var source = new Hediff_Injury();
+            var copy = new Hediff_Injury();
+            if (WoundCauses.TryGet(null, out var missing) || missing != null || WoundCauses.TryGet(source, out _))
+                throw new Exception("A missing or unrecorded wound supplied a cause");
+
+            WoundCauses.NoteCopy(copy, source);
+            if (!WoundCauses.TakeCopy(copy, out var empty, out var under) || empty != null || under != null
+                || WoundCauses.TakeCopy(copy, out _, out _))
+                throw new Exception("A copy without a cause should be recognized exactly once");
+
+            var cause = WoundCause.BeforeModMarker();
+            int count = sample.Int("merges", 1, 6);
+            for (int i = 1; i <= count; i++)
+                cause.AddMerge(new WoundCause { eventId = i });
+            WoundCauses.Set(source, cause);
+            WoundCauses.NoteCopy(copy, source);
+            if (cause.Last == null)
+                throw new Exception("The latest merge was lost");
+            cause.Last.eventId = -1;
+            if (!WoundCauses.TakeCopy(copy, out var saved, out under) || under != null
+                || saved?.evidence != Evidence.BeforeMod || saved.RecordedEvents != count
+                || saved.Last?.eventId != count || saved.Last.Last != null || saved.Last.Attacker != null)
+                throw new Exception("A copied wound should keep its own last event, even without an attacker");
+        });
+
+        suite.Add("operation-context", sample =>
+        {
+            var other = new Pawn();
+            var procedure = new SavedOperation("outer");
+            int depth = sample.Int("depth", 9, 23);
+            int token = ActionContexts.Push(WoundContext.Operation, patient, operation: procedure);
+            try
+            {
+                int inner = ActionContexts.Push(WoundContext.Operation, patient);
+                for (int i = 0; i < depth; i++)
+                    ActionContexts.Push(WoundContext.Operation, other, operation: new SavedOperation("other"));
+                DamageInfo? damage = null;
+                if (!ActionContexts.TryFind(patient, new Hediff_Injury(), ref damage, out var frame)
+                    || frame.operation != null || frame.doctor != null || frame.patient != patient
+                    || ActionContexts.Operation(patient) != null)
+                    throw new Exception("An unnamed operation inherited a different procedure");
+                ActionContexts.PopTo(inner);
+                if (ActionContexts.Operation(patient) != procedure || ActionContexts.Operation(other) != null)
+                    throw new Exception("Popping the inner operation did not restore the outer one");
+            }
+            finally { ActionContexts.PopTo(token); }
+            if (ActionContexts.Operation(patient) != null)
+                throw new Exception("An operation escaped its scope");
+        });
+
+        suite.Add("anonymous-blasts", sample =>
+        {
+            var gun = new ThingDef { defName = "TestGun", label = "test gun" };
+            var a = new Explosion { weapon = gun };
+            var b = new Explosion { weapon = sample.Pick("same", true, false) ? gun : null };
+            var common = BlastSource.Common(a, b);
+            if (!common.Combined || common.SharedAttacker(null) != null || common.ExplodedBesides(null) != null
+                || common.PublicWeapon(null) != b.weapon?.defName)
+                throw new Exception("Merged anonymous blasts should keep only a shared weapon");
+        });
+
         var complete = typeof(OldWoundsSettings).GetMethod("Complete", BindingFlags.NonPublic | BindingFlags.Static)
             .CreateDelegate<Func<List<TimeLinePart>, List<TimeLinePart>>>();
         suite.Add("timeline-order", sample =>
@@ -82,6 +145,11 @@ internal static class ModProperties
             string restored = RichText.Through(phrase, value => value.Replace("by ", "from "));
             if (RichText.Plain(text) != name || restored != $"from {text} near {name}")
                 throw new Exception($"The wound label changed: {restored}");
+
+            string broken = sample.Pick("markup", $"<b>{name}", $"{name}</b>", $"<i>{name}</b>");
+            if (RichText.Through(broken, value => "[" + value + "]") != "[" + broken + "]"
+                || RichText.OnResult(name, null, wordForm: true) != name)
+                throw new Exception("Incomplete markup or a missing argument changed the label");
         });
     }
 }

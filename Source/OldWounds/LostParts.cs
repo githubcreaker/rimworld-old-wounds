@@ -15,29 +15,29 @@ namespace OldWounds
         /// What the condition of a missing part had: its record, null for one that went with a part above it, and what the
         /// game knew of it. A copy has none of the last, as the game doesn't copy it.
         /// </summary>
-        internal sealed record EarlierLoss(BodyPartRecord Part, WoundCause Cause, GameRecord Known);
+        internal sealed record EarlierLoss(BodyPartRecord Part, WoundCause? Cause, GameRecord? Known);
 
         /// <summary>The game's battle sentence on a condition, or null for none, and when the game added the condition.</summary>
-        internal sealed record GameRecord(string Sentence, int TickAdded);
+        internal sealed record GameRecord(string? Sentence, int TickAdded);
 
         /// <summary>
         /// The parts missing under this one, or null for none. A part the health tab lists with no record, as one lost
         /// before the mod was added, gets one that says so: it wasn't lost with this one.
         /// </summary>
-        internal static List<EarlierLoss> Under(HediffSet set, BodyPartRecord part, bool forCopy = false)
+        internal static List<EarlierLoss>? Under(HediffSet? set, BodyPartRecord? part, bool forCopy = false)
         {
             if (set == null || part == null || part.parts.Count == 0)
             {
                 return null;
             }
-            List<EarlierLoss> found = null;
+            List<EarlierLoss>? found = null;
             foreach (Hediff hediff in set.hediffs)
             {
                 if (!(hediff is Hediff_MissingPart) || !IsUnder(hediff.Part, part))
                 {
                     continue;
                 }
-                WoundCause cause = WoundCauses.TryGet(hediff, out WoundCause known) ? known.Copy()
+                WoundCause? cause = WoundCauses.TryGet(hediff, out WoundCause? known) ? known.Copy()
                     : !Capture.TabShowsMissing(set, hediff.Part) ? null
                     // One that may have been hidden shows no time on record either, and its new condition can't be hidden.
                     : Capture.CanBeHidden(hediff.def) ? new WoundCause() : WoundCause.BeforeModMarker();
@@ -51,7 +51,7 @@ namespace OldWounds
         /// was lost by copying another pawn's condition, <paramref name="copied"/> are that pawn's losses: they count only
         /// for parts this one still had.
         /// </summary>
-        internal static void Restore(HediffSet set, List<EarlierLoss> earlier, List<EarlierLoss> copied)
+        internal static void Restore(HediffSet set, List<EarlierLoss>? earlier, List<EarlierLoss>? copied)
         {
             if (earlier == null && copied == null)
             {
@@ -63,7 +63,7 @@ namespace OldWounds
                 {
                     continue;
                 }
-                EarlierLoss loss = earlier?.Find(l => l.Part == hediff.Part) ?? copied?.Find(l => l.Part == hediff.Part);
+                EarlierLoss? loss = earlier?.Find(l => l.Part == hediff.Part) ?? copied?.Find(l => l.Part == hediff.Part);
                 if (loss?.Cause != null)
                 {
                     WoundCauses.Set(hediff, loss.Cause);
@@ -77,9 +77,9 @@ namespace OldWounds
         /// then leaves both out (section 4.6). The new condition can't be hidden: without its hidden marker, as after a save
         /// made without the mod, its tooltip would show them.
         /// </summary>
-        internal static GameRecord Known(Hediff hediff)
+        internal static GameRecord? Known(Hediff hediff)
         {
-            bool hidden = WoundCauses.TryGet(hediff, out WoundCause cause) && cause.evidence != Evidence.BeforeMod
+            bool hidden = WoundCauses.TryGet(hediff, out WoundCause? cause) && cause.evidence != Evidence.BeforeMod
                 ? cause.evidence == Evidence.Hidden : !hediff.Visible || Capture.CanBeHidden(hediff.def);
             return hidden ? null : new GameRecord(hediff.combatLogText, hediff.tickAdded);
         }
@@ -90,7 +90,7 @@ namespace OldWounds
         /// ago it was. The text is enough for the sentence: the battle log's own entry stays with the old condition. With
         /// null the new one keeps its own time, when the part above it was lost.
         /// </summary>
-        internal static void SetKnown(Hediff hediff, GameRecord known)
+        internal static void SetKnown(Hediff hediff, GameRecord? known)
         {
             if (known == null)
             {
@@ -103,9 +103,9 @@ namespace OldWounds
             hediff.tickAdded = known.TickAdded;
         }
 
-        private static bool IsUnder(BodyPartRecord part, BodyPartRecord above)
+        private static bool IsUnder(BodyPartRecord? part, BodyPartRecord above)
         {
-            for (BodyPartRecord p = part?.parent; p != null; p = p.parent)
+            for (BodyPartRecord? p = part?.parent; p != null; p = p.parent)
             {
                 if (p == above)
                 {

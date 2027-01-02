@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using Verse;
@@ -31,9 +32,9 @@ namespace OldWounds
         internal readonly bool animal;
 
         /// <summary>The pawn itself, where it is still there for a translation to ask anything the game knows of one.</summary>
-        internal readonly Pawn pawn;
+        internal readonly Pawn? pawn;
 
-        private Noun(string text, bool proper, Color? color, Gender? gender, bool animal, Pawn pawn)
+        private Noun(string text, bool proper, Color? color, Gender? gender, bool animal, Pawn? pawn)
         {
             this.text = text;
             this.proper = proper;
@@ -44,10 +45,10 @@ namespace OldWounds
         }
 
         /// <summary>What something is, "warg".</summary>
-        internal static Noun Label(string label, Pawn pawn = null) => new Noun(label, false, null, pawn?.gender, pawn?.RaceProps.Animal ?? false, pawn);
+        internal static Noun Label(string label, Pawn? pawn = null) => new Noun(label, false, null, pawn?.gender, pawn?.RaceProps.Animal ?? false, pawn);
 
         /// <summary>A name or a number, or any text that takes no article, as a period.</summary>
-        internal static Noun Name(string name, Color? color = null, Gender? gender = null, bool animal = false, Pawn pawn = null) =>
+        internal static Noun Name(string name, Color? color = null, Gender? gender = null, bool animal = false, Pawn? pawn = null) =>
             new Noun(name, true, color, gender ?? pawn?.gender, pawn?.RaceProps.Animal ?? animal, pawn);
 
         internal string WithArticle(bool definite)
@@ -98,7 +99,8 @@ namespace OldWounds
         internal static string Keep(string name) => KeepStart + name + KeepEnd;
 
         /// <summary>The text without its tags.</summary>
-        internal static string Plain(string text) => text == null || text.IndexOfAny(TagStarts) < 0 ? text : Tag.Replace(text, "");
+        [return: NotNullIfNotNull(nameof(text))]
+        internal static string? Plain(string? text) => text == null || text.IndexOfAny(TagStarts) < 0 ? text : Tag.Replace(text, "");
 
         /// <summary>
         /// The text changed with its tags out of the way, then put back around the same words. Where that can't be done, as
@@ -106,7 +108,7 @@ namespace OldWounds
         /// to keep is out of the way too, with only its ends there; where the change reaches into those, the text stays as
         /// it was.
         /// </summary>
-        internal static string Through(string text, Func<string, string> change)
+        internal static string? Through(string? text, Func<string?, string> change)
         {
             if (text == null || text.IndexOf(KeepStart) < 0)
             {
@@ -138,7 +140,7 @@ namespace OldWounds
         }
 
         /// <summary>The names back in place of what stands for them, in order, or null where one of those was changed.</summary>
-        private static string PutNames(string text, List<string> names)
+        private static string? PutNames(string text, List<string> names)
         {
             int from = 0;
             foreach (string name in names)
@@ -155,7 +157,7 @@ namespace OldWounds
             return text.IndexOf(Kept) < 0 ? text : null;
         }
 
-        private static string ThroughTags(string text, Func<string, string> change)
+        private static string ThroughTags(string? text, Func<string?, string> change)
         {
             if (text == null || text.IndexOf('<') < 0)
             {
@@ -173,10 +175,10 @@ namespace OldWounds
         /// on the whole form of a word they were on the whole of, and on the part of a text that stayed as it was, as a
         /// weapon's quality after another form of the weapon. One on a part whose place can't be told is left out.
         /// </summary>
-        internal static string OnResult(string result, string argument, bool wordForm)
+        internal static string OnResult(string result, string? argument, bool wordForm)
         {
-            string plain = Plain(argument);
-            if (result.NullOrEmpty() || plain.NullOrEmpty() || plain == argument || Plain(result) != result)
+            string? plain = Plain(argument);
+            if (result.NullOrEmpty() || argument == null || string.IsNullOrEmpty(plain) || plain == argument || Plain(result) != result)
             {
                 return result;
             }
@@ -217,18 +219,22 @@ namespace OldWounds
         {
             plain = Plain(text);
             marks = new List<Mark>();
-            Match open = null;
+            Match? open = null;
             // How much shorter the plain text is, up to here.
             int removed = 0;
             foreach (Match tag in Tag.Matches(text))
             {
                 bool closes = tag.Groups[1].Length > 0 || tag.Value[0] == KeepEnd;
-                if (closes != (open != null) || closes && !string.Equals(tag.Groups[2].Value, open.Groups[2].Value, StringComparison.OrdinalIgnoreCase))
+                if (closes != (open != null))
                 {
                     return false;
                 }
-                if (closes)
+                if (open != null)
                 {
+                    if (!string.Equals(tag.Groups[2].Value, open.Groups[2].Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return false;
+                    }
                     int from = open.Index + open.Length;
                     if (tag.Index > from)
                     {
@@ -245,7 +251,7 @@ namespace OldWounds
         /// The changed text with each mark around the words it was around: the same one of their occurrences, as "Vex" may be
         /// there twice. Null where there are more or fewer of them than before, or two marks would cross.
         /// </summary>
-        private static string PutBack(string changed, string plain, List<Mark> marks)
+        private static string? PutBack(string changed, string plain, List<Mark> marks)
         {
             int[] starts = new int[marks.Count];
             int end = 0;

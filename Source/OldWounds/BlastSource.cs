@@ -16,13 +16,13 @@ namespace OldWounds
 
         // An anonymous blast: what set it off.
         internal readonly WoundContext Context;
-        internal readonly string SkyfallerDef;
+        internal readonly string? SkyfallerDef;
 
         // A blast whose damage names only who set it off or fired it: the thing that exploded, such as an IED trap, or the
         // weapon, such as a hellcat rifle's burner. The context is None, as the attacker is the cause.
-        internal readonly SavedLabel Exploded;
-        internal readonly string Weapon;
-        internal readonly string WeaponLabel;
+        internal readonly SavedLabel? Exploded;
+        internal readonly string? Weapon;
+        internal readonly string? WeaponLabel;
         internal readonly int Quality = -1;
         // When the explosive itself is the attacker, its label is needed only if the game loses that reference.
         private readonly bool fallbackOnly;
@@ -33,16 +33,16 @@ namespace OldWounds
         // A CE merge can erase the attacker or choose one side. -1 for an ordinary blast, 0 for no common
         // attacker. Remember a shared attacker weakly so visibility can still be checked when the blast hits.
         private int combinedBy = -1;
-        private System.WeakReference<Thing> shared;
+        private System.WeakReference<Thing?>? shared;
         internal bool Combined => combinedBy >= 0;
 
-        private BlastSource(WoundContext context, string skyfallerDef)
+        private BlastSource(WoundContext context, string? skyfallerDef)
         {
             Context = context;
             SkyfallerDef = skyfallerDef;
         }
 
-        private BlastSource(SavedLabel exploded, string weapon, string weaponLabel, int quality, bool fallbackOnly = false,
+        private BlastSource(SavedLabel? exploded, string? weapon, string? weaponLabel, int quality, bool fallbackOnly = false,
             bool fromRound = false, bool anonymousWeapon = false)
         {
             Exploded = exploded;
@@ -64,13 +64,13 @@ namespace OldWounds
         internal static int QualityOf(Thing weapon) => weapon.TryGetQuality(out QualityCategory quality) ? (int)quality : -1;
 
         /// <summary>For damage that leaves out the thing that exploded; null for no label.</summary>
-        internal static BlastSource Of(SavedLabel exploded) => exploded == null ? null : new BlastSource(exploded, null, null, -1);
+        internal static BlastSource? Of(SavedLabel? exploded) => exploded == null ? null : new BlastSource(exploded, null, null, -1);
 
         /// <summary>
         /// What an exploding thing is, by its defs alone, as its own label can hold how damaged it is; null for a pawn the
         /// player can't see.
         /// </summary>
-        internal static SavedLabel LabelOf(Thing exploding) => exploding is Pawn pawn ? pawn.IsHiddenFromPlayer() ? null : SavedLabel.Of(pawn)
+        internal static SavedLabel? LabelOf(Thing exploding) => exploding is Pawn pawn ? pawn.IsHiddenFromPlayer() ? null : SavedLabel.Of(pawn)
             : SavedLabel.Of(exploding.def, exploding.Stuff);
 
         internal bool HasAttacker => Context == WoundContext.None;
@@ -80,7 +80,7 @@ namespace OldWounds
 
         // The incoming def is public. Never inspect the cargo, the obelisk subtype or a
         // mod's private identifiers. Other incoming objects get a generic description.
-        internal static string ImpactKey(string name) => name switch
+        internal static string? ImpactKey(string? name) => name switch
         {
             "MeteoriteIncoming" or "MeteoriteCraterIncoming" => "OldWounds.Meteorite",
             "ShipChunkIncoming" or "ShipChunkIncoming_SmallExplosion" => "OldWounds.ShipChunk",
@@ -93,7 +93,7 @@ namespace OldWounds
             _ => null
         };
 
-        private static string KnownObject(string name) => ImpactKey(name) != null ? name : null;
+        private static string? KnownObject(string? name) => ImpactKey(name) != null ? name : null;
 
         private static bool Anonymous(Explosion blast) =>
             blast.instigator == null && blast.weapon == null && blast.projectile == null && blast.intendedTarget == null;
@@ -137,7 +137,7 @@ namespace OldWounds
                 ExposeNamed(blast, source);
                 return;
             }
-            string name = source?.SkyfallerDef;
+            string? name = source?.SkyfallerDef;
             if (context == WoundContext.SkyfallerImpact)
             {
                 Scribe_Values.Look(ref name, "oldWoundsIncoming");
@@ -148,9 +148,9 @@ namespace OldWounds
             }
         }
 
-        private static void ExposeNamed(Explosion blast, BlastSource source)
+        private static void ExposeNamed(Explosion blast, BlastSource? source)
         {
-            BlastSource saved = LookNamed(source);
+            BlastSource? saved = LookNamed(source);
             if (saved != null)
             {
                 sources.AddOrUpdate(blast, saved);
@@ -159,9 +159,9 @@ namespace OldWounds
 
         // A CE fragment can outlive its parent and detonate after a save. Use the same fields and
         // visibility rules as a pending explosion. Only loading creates a source.
-        internal static BlastSource LookNamed(BlastSource source)
+        internal static BlastSource? LookNamed(BlastSource? source)
         {
-            SavedLabel exploded = source?.Exploded;
+            SavedLabel? exploded = source?.Exploded;
             int combined = source?.combinedBy ?? -1;
             bool fromRound = source?.fromRound == true;
             bool anonymous = source?.anonymousWeapon == true;
@@ -172,7 +172,7 @@ namespace OldWounds
                 // Scribe drops a destroyed attacker. The label still has to know that it stood for that attacker.
                 Scribe_Values.Look(ref fallback, "oldWoundsExplodedFallback");
             }
-            LookWeapon(source, out string weapon, out string weaponLabel, out int quality);
+            LookWeapon(source, out string? weapon, out string? weaponLabel, out int quality);
             Scribe_Values.Look(ref combined, "oldWoundsCombinedBy", -1);
             if (weapon != null)
             {
@@ -187,7 +187,7 @@ namespace OldWounds
             return null;
         }
 
-        private static void LookWeapon(BlastSource source, out string weapon, out string label, out int quality)
+        private static void LookWeapon(BlastSource? source, out string? weapon, out string? label, out int quality)
         {
             weapon = source?.Weapon;
             label = source?.WeaponLabel;
@@ -205,16 +205,16 @@ namespace OldWounds
         // scope even for a pawn's own ability if it runs inside the weapon's. Never guess between two matches.
         internal sealed class Launch
         {
-            [ThreadStatic] private static Launch current;
-            private readonly Launch outer;
-            private readonly BlastSource source;
+            [ThreadStatic] private static Launch? current;
+            private readonly Launch? outer;
+            private readonly BlastSource? source;
             private readonly Pawn shooter;
             private readonly ThingDef round;
             private readonly LocalTargetInfo target;
-            private Projectile_Explosive launched;
+            private Projectile_Explosive? launched;
             private bool ambiguous;
 
-            private Launch(Thing weapon, Pawn shooter, ThingDef round, LocalTargetInfo target)
+            private Launch(Thing? weapon, Pawn shooter, ThingDef round, LocalTargetInfo target)
             {
                 source = weapon != null ? FromRound(weapon.def, QualityOf(weapon)) : null;
                 this.shooter = shooter;
@@ -224,12 +224,12 @@ namespace OldWounds
                 current = this;
             }
 
-            internal static Launch Begin(Thing weapon, Pawn shooter, ThingDef round, LocalTargetInfo target) =>
+            internal static Launch? Begin(Thing? weapon, Pawn shooter, ThingDef round, LocalTargetInfo target) =>
                 weapon == null && current == null ? null : new Launch(weapon, shooter, round, target);
 
             internal static void Fired(Projectile shot)
             {
-                Launch scan = current;
+                Launch? scan = current;
                 if (scan?.source != null && shot is Projectile_Explosive explosive && shot.def == scan.round
                     && shot.Launcher == scan.shooter && shot.EquipmentDef == null && shot.intendedTarget == scan.target
                     && shot.Spawned && shot.Map == scan.shooter.Map && shot.Position == scan.shooter.Position)
@@ -244,7 +244,7 @@ namespace OldWounds
                 if (current == this)
                 {
                     current = outer;
-                    if (completed && !ambiguous && launched != null)
+                    if (completed && !ambiguous && launched != null && source != null)
                     {
                         rounds.AddOrUpdate(launched, source);
                     }
@@ -280,7 +280,7 @@ namespace OldWounds
                 return;
             }
             rounds.TryGetValue(round, out var source);
-            LookWeapon(source, out string weapon, out string label, out int quality);
+            LookWeapon(source, out string? weapon, out string? label, out int quality);
             if (Scribe.mode == LoadSaveMode.LoadingVars && weapon != null)
             {
                 rounds.AddOrUpdate(round, new BlastSource(null, weapon, label, quality, fromRound: true));
@@ -289,11 +289,11 @@ namespace OldWounds
 
         // A bullet sets the primary hit's quality, even Normal. Its extra damage can leave that field unset.
         // Restrict the launch information to this bullet's victim and gun, including inside nested impacts.
-        [ThreadStatic] internal static (Bullet shot, Pawn target, QualityCategory grade) bullet;
+        [ThreadStatic] internal static (Bullet? shot, Pawn? target, QualityCategory grade) bullet;
 
-        internal static void CompleteBullet(Pawn patient, DamageInfo damage, ref ThingDef weapon, ref int? quality)
+        internal static void CompleteBullet(Pawn patient, DamageInfo damage, ref ThingDef? weapon, ref int? quality)
         {
-            if (bullet.target != patient || weapon == null || bullet.shot.EquipmentDef != weapon
+            if (bullet.target != patient || weapon == null || bullet.shot == null || bullet.shot.EquipmentDef != weapon
                 || bullet.shot.Launcher != damage.Instigator || damage.WeaponLinkedHediff != null)
             {
                 return;
@@ -310,25 +310,25 @@ namespace OldWounds
 
         // Only open while the game creates an explosion. Nested events get their own
         // scope. Take at most one matching blast, plus the bomb from a large discharge.
-        [ThreadStatic] private static Creation current;
+        [ThreadStatic] private static Creation? current;
 
         internal sealed class Creation
         {
-            private readonly Creation previous;
+            private readonly Creation? previous;
             private readonly WoundContext context;
-            private readonly Map map;
+            private readonly Map? map;
             private readonly IntVec3 cell;
-            private readonly Thing thing;
+            private readonly Thing? thing;
             // For a blast that names an attacker: its source, and the attacker it has to name.
-            private readonly BlastSource named;
-            private readonly Thing attacker;
-            private readonly ThingDef projectile;
-            private readonly ThingDef gun;
+            private readonly BlastSource? named;
+            private readonly Thing? attacker;
+            private readonly ThingDef? projectile;
+            private readonly ThingDef? gun;
             private int fireBlasts;
-            private DamageDef expected;
+            private DamageDef? expected;
             private float radius;
 
-            internal Creation(WoundContext context, Map map, IntVec3 cell, DamageDef damage, float radius = 0, Thing thing = null)
+            internal Creation(WoundContext context, Map? map, IntVec3 cell, DamageDef damage, float radius = 0, Thing? thing = null)
             {
                 this.context = context;
                 this.map = map;
@@ -340,8 +340,8 @@ namespace OldWounds
                 current = this;
             }
 
-            private Creation(BlastSource named, Thing attacker, Map map, IntVec3 cell, DamageDef damage, float radius, ThingDef projectile = null,
-                ThingDef gun = null)
+            private Creation(BlastSource named, Thing? attacker, Map? map, IntVec3 cell, DamageDef damage, float radius, ThingDef? projectile = null,
+                ThingDef? gun = null)
                 : this(WoundContext.None, map, cell, damage, radius)
             {
                 this.named = named;
@@ -354,7 +354,7 @@ namespace OldWounds
             /// Match the attacker CompExplosive.Detonate will name, before it destroys the thing and clears its wick.
             /// The game credits the explosive itself if it goes off alone or an enemy of its non-player owner sets it off.
             /// </summary>
-            internal static Creation Detonating(Thing exploding, Thing setOffBy, Map map, DamageDef damage, float radius)
+            internal static Creation? Detonating(Thing exploding, Thing? setOffBy, Map? map, DamageDef damage, float radius)
             {
                 bool self = setOffBy == null || setOffBy == exploding
                     || exploding.Faction != Faction.OfPlayer && setOffBy.HostileTo(exploding.Faction);
@@ -363,7 +363,7 @@ namespace OldWounds
                 {
                     return null;
                 }
-                SavedLabel label = LabelOf(exploding);
+                SavedLabel? label = LabelOf(exploding);
                 // Out of a container or a pawn's hands, the game takes its place only once it is destroyed.
                 IntVec3 cell = exploding.Spawned ? exploding.Position : IntVec3.Invalid;
                 return label == null ? null : new Creation(new BlastSource(label, null, null, -1, fallbackOnly: self),
@@ -371,7 +371,7 @@ namespace OldWounds
             }
 
             /// <summary>A weapon that sprays fire or emits an EMP pulse, omitted from the damage. Null for no weapon.</summary>
-            internal static Creation Firing(Thing weapon, Thing shooter, IntVec3 cell, DamageDef damage)
+            internal static Creation? Firing(Thing? weapon, Thing? shooter, IntVec3 cell, DamageDef damage)
             {
                 if (weapon == null || shooter == null)
                 {
@@ -383,7 +383,7 @@ namespace OldWounds
             /// <summary>
             /// Ordinary rounds carry their gun. An ability's round needs the weapon noted by <see cref="Launch"/>.
             /// </summary>
-            internal static Creation Exploding(Projectile round, QualityCategory grade)
+            internal static Creation? Exploding(Projectile round, QualityCategory grade)
             {
                 if (round.EquipmentDef is ThingDef gun)
                 {
@@ -432,7 +432,7 @@ namespace OldWounds
                     sources.AddOrUpdate(blast, named);
                     return;
                 }
-                string name = context == WoundContext.SkyfallerImpact ? KnownObject(thing.def.defName) : null;
+                string? name = context == WoundContext.SkyfallerImpact ? KnownObject(thing?.def.defName) : null;
                 if (context == WoundContext.ShortCircuit && thing == null && expected == DamageDefOf.Flame && blast.radius > 3.5f)
                 {
                     expected = DamageDefOf.Bomb;
@@ -473,7 +473,7 @@ namespace OldWounds
             }
         }
 
-        internal Thing SharedAttacker(Explosion blast)
+        internal Thing? SharedAttacker(Explosion? blast)
         {
             if (combinedBy <= 0)
             {
@@ -482,7 +482,7 @@ namespace OldWounds
             // Only after loading a pending merge. Never look outside its map or guess from names.
             if (shared == null && blast?.Map != null)
             {
-                Thing found = null;
+                Thing? found = null;
                 foreach (Thing candidate in blast.Map.listerThings.AllThings)
                 {
                     if (candidate.thingIDNumber == combinedBy)
@@ -493,17 +493,17 @@ namespace OldWounds
                 }
                 // Cache a miss too. Keep the ID across more hits and saves: zero would mean there never
                 // was a shared attacker whose visibility needed checking.
-                shared = new System.WeakReference<Thing>(found);
+                shared = new System.WeakReference<Thing?>(found);
             }
-            return shared != null && shared.TryGetTarget(out Thing by) ? by : null;
+            return shared != null && shared.TryGetTarget(out Thing? by) ? by : null;
         }
 
         // A weapon can identify a hidden attacker. When a shared attacker can't be found, even a later
         // merge mustn't promote that weapon to one shared by different, visible shooters.
-        internal string PublicWeapon(Thing attacker) => attacker != null || combinedBy == 0 || anonymousWeapon ? Weapon : null;
+        internal string? PublicWeapon(Thing? attacker) => attacker != null || combinedBy == 0 || anonymousWeapon ? Weapon : null;
 
         /// <summary>What exploded, unless it is the attacker itself: two merged blasts of one ammunition stack share both.</summary>
-        internal SavedLabel ExplodedBesides(Thing attacker) => fallbackOnly && attacker != null ? null : Exploded;
+        internal SavedLabel? ExplodedBesides(Thing? attacker) => fallbackOnly && attacker != null ? null : Exploded;
 
         // Read the original attribution before CE changes either explosion. A third merge must compare against
         // the facts common to the first two, even when all of those facts were lost.
@@ -511,9 +511,9 @@ namespace OldWounds
         {
             sources.TryGetValue(a, out var left);
             sources.TryGetValue(b, out var right);
-            Thing Attacker(Explosion blast, ref BlastSource source) =>
+            Thing? Attacker(Explosion blast, ref BlastSource? source) =>
                 source?.Combined == true ? source.SharedAttacker(blast) : CombatExtended.Shooter(blast.instigator, blast.weapon, ref source);
-            string Gun(Explosion blast, BlastSource source, Thing attacker)
+            string? Gun(Explosion blast, BlastSource? source, Thing? attacker)
             {
                 if (source?.Combined == true || source?.Weapon != null || source?.Exploded != null)
                 {
@@ -522,20 +522,20 @@ namespace OldWounds
                 return blast.weapon == attacker?.def ? null : blast.weapon?.defName;
             }
 
-            Thing first = Attacker(a, ref left);
-            Thing second = Attacker(b, ref right);
-            Thing by = first == second ? first : null;
-            SavedLabel exploded = left?.Exploded != null && SavedLabel.Same(left.Exploded, right?.Exploded) ? left.Exploded : null;
-            string weapon = Gun(a, left, first);
+            Thing? first = Attacker(a, ref left);
+            Thing? second = Attacker(b, ref right);
+            Thing? by = first == second ? first : null;
+            SavedLabel? exploded = left?.Exploded != null && SavedLabel.Same(left.Exploded, right?.Exploded) ? left.Exploded : null;
+            string? weapon = Gun(a, left, first);
             // If there's no shared shooter, there won't be a visibility check on them when the damage lands.
             bool sameGun = weapon != null && weapon == Gun(b, right, second) && (by != null
                 || !(first is Pawn p && p.IsHiddenFromPlayer() || second is Pawn q && q.IsHiddenFromPlayer()));
             return new BlastSource(exploded, sameGun ? weapon : null, sameGun ? left?.WeaponLabel ?? a.weapon?.label : null,
                 sameGun && left != null && left.Quality == right?.Quality ? left.Quality : -1,
-                fallbackOnly: exploded != null && (left.fallbackOnly || right.fallbackOnly))
+                fallbackOnly: exploded != null && (left?.fallbackOnly == true || right?.fallbackOnly == true))
             {
                 combinedBy = by?.thingIDNumber ?? 0,
-                shared = by != null ? new System.WeakReference<Thing>(by) : null
+                shared = by != null ? new System.WeakReference<Thing?>(by) : null
             };
         }
 
@@ -571,48 +571,48 @@ namespace OldWounds
         private static class Lightning
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Map map, IntVec3 strikeLoc, out BlastSource.Creation __state) =>
+            private static void Prefix(Map map, IntVec3 strikeLoc, out BlastSource.Creation? __state) =>
                 __state = new BlastSource.Creation(WoundContext.Lightning, map, strikeLoc, DamageDefOf.Flame, 1.9f);
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         [HarmonyPatch(typeof(ShortCircuitUtility), "DrainBatteriesAndCauseExplosion")]
         private static class Discharge
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Building culprit, out BlastSource.Creation __state)
+            private static void Prefix(Building culprit, out BlastSource.Creation? __state)
             {
                 __state = null;
                 try { __state = new BlastSource.Creation(WoundContext.ShortCircuit, culprit.Map, culprit.Position, DamageDefOf.Flame); }
                 catch (Exception e) { WoundCauses.ReportOnce("short circuit", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         [HarmonyPatch(typeof(ShortCircuitUtility), nameof(ShortCircuitUtility.TryShortCircuitInRain))]
         private static class RainShort
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Thing thing, out BlastSource.Creation __state)
+            private static void Prefix(Thing thing, out BlastSource.Creation? __state)
             {
                 __state = null;
                 try { __state = new BlastSource.Creation(WoundContext.ShortCircuit, thing.Map, thing.Position, DamageDefOf.Flame, 1.9f, thing); }
                 catch (Exception e) { WoundCauses.ReportOnce("rain short circuit", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         [HarmonyPatch(typeof(Building_Battery), "Tick")]
         private static class Battery
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Building_Battery __instance, int ___ticksToExplode, out BlastSource.Creation __state)
+            private static void Prefix(Building_Battery __instance, int ___ticksToExplode, out BlastSource.Creation? __state)
             {
                 __state = null;
                 if (___ticksToExplode != 1)
@@ -627,15 +627,15 @@ namespace OldWounds
                 catch (Exception e) { WoundCauses.ReportOnce("battery explosion", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         [HarmonyPatch(typeof(Skyfaller), "Impact")]
         private static class Impact
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Skyfaller __instance, out BlastSource.Creation __state)
+            private static void Prefix(Skyfaller __instance, out BlastSource.Creation? __state)
             {
                 __state = null;
                 try
@@ -650,15 +650,15 @@ namespace OldWounds
                 catch (Exception e) { WoundCauses.ReportOnce("skyfaller impact", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         [HarmonyPatch(typeof(ScenPart_OnPawnDeathExplode), nameof(ScenPart_OnPawnDeathExplode.Notify_PawnDied))]
         private static class DeathExplosion
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Corpse corpse, float ___radius, DamageDef ___damage, out BlastSource.Creation __state)
+            private static void Prefix(Corpse corpse, float ___radius, DamageDef ___damage, out BlastSource.Creation? __state)
             {
                 __state = null;
                 try
@@ -671,8 +671,8 @@ namespace OldWounds
                 catch (Exception e) { WoundCauses.ReportOnce("explosion on death", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         // Traps, shells, turrets and anything else that explodes when damaged. The game blames whoever set it off, or the
@@ -681,15 +681,15 @@ namespace OldWounds
         private static class Detonation
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(CompExplosive __instance, Thing ___instigator, Map map, out BlastSource.Creation __state)
+            private static void Prefix(CompExplosive __instance, Thing ___instigator, Map map, out BlastSource.Creation? __state)
             {
                 __state = null;
                 try { __state = BlastSource.Creation.Detonating(__instance.parent, ___instigator, map, __instance.Props.explosiveDamageType, __instance.ExplosiveRadius()); }
                 catch (Exception e) { WoundCauses.ReportOnce("detonation", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         // The burner of a hellcat rifle or an incinerator (Anomaly), and with Odyssey too of a unique weapon, by its def or
@@ -698,7 +698,7 @@ namespace OldWounds
         private static class Burner
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(CompAbilityEffect_FireSpew __instance, LocalTargetInfo target, out BlastSource.Creation __state)
+            private static void Prefix(CompAbilityEffect_FireSpew __instance, LocalTargetInfo target, out BlastSource.Creation? __state)
             {
                 __state = null;
                 try
@@ -709,8 +709,8 @@ namespace OldWounds
                 catch (Exception e) { WoundCauses.ReportOnce("burner", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         // The grenade and incendiary launchers of unique weapons (Odyssey). The game gives their round no weapon. A pawn's
@@ -720,7 +720,7 @@ namespace OldWounds
         {
             // Before it fires: a mod's weapon can be used up by it.
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(CompAbilityEffect_LaunchProjectile __instance, LocalTargetInfo __0, out BlastSource.Launch __state)
+            private static void Prefix(CompAbilityEffect_LaunchProjectile __instance, LocalTargetInfo __0, out BlastSource.Launch? __state)
             {
                 __state = null;
                 try
@@ -731,12 +731,12 @@ namespace OldWounds
                 catch (Exception e) { WoundCauses.ReportOnce("weapon launcher", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(bool __runOriginal, BlastSource.Launch __state)
+            private static void Postfix(bool __runOriginal, BlastSource.Launch? __state)
             {
                 try { __state?.End(__runOriginal); }
                 catch (Exception e) { WoundCauses.ReportOnce("weapon launcher", e); }
             }
-            private static void Finalizer(BlastSource.Launch __state) => __state?.End(false);
+            private static void Finalizer(BlastSource.Launch? __state) => __state?.End(false);
         }
 
         [HarmonyPatch(typeof(Projectile), nameof(Projectile.Launch), typeof(Thing), typeof(UnityEngine.Vector3), typeof(LocalTargetInfo),
@@ -755,14 +755,14 @@ namespace OldWounds
         {
             [HarmonyPriority(Priority.Last)]
             private static void Prefix(Bullet __instance, Thing __0, QualityCategory ___equipmentQuality,
-                out (Bullet, Pawn, QualityCategory) __state)
+                out (Bullet?, Pawn?, QualityCategory) __state)
             {
                 __state = BlastSource.bullet;
                 BlastSource.bullet = (__instance, __0 as Pawn, ___equipmentQuality);
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix((Bullet, Pawn, QualityCategory) __state) => BlastSource.bullet = __state;
-            private static void Finalizer((Bullet, Pawn, QualityCategory) __state) => BlastSource.bullet = __state;
+            private static void Postfix((Bullet?, Pawn?, QualityCategory) __state) => BlastSource.bullet = __state;
+            private static void Finalizer((Bullet?, Pawn?, QualityCategory) __state) => BlastSource.bullet = __state;
         }
 
         [HarmonyPatch]
@@ -776,15 +776,15 @@ namespace OldWounds
             }
 
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Projectile __instance, QualityCategory ___equipmentQuality, out BlastSource.Creation __state)
+            private static void Prefix(Projectile __instance, QualityCategory ___equipmentQuality, out BlastSource.Creation? __state)
             {
                 __state = null;
                 try { __state = BlastSource.Creation.Exploding(__instance, ___equipmentQuality); }
                 catch (Exception e) { WoundCauses.ReportOnce("launched round", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         [HarmonyPatch(typeof(Projectile), nameof(Projectile.ExposeData))]
@@ -798,7 +798,7 @@ namespace OldWounds
         }
 
         /// <summary>The weapon in the pawn's hands that gives it this very ability, or null.</summary>
-        private static Thing WeaponOf(Ability ability)
+        private static ThingWithComps? WeaponOf(Ability ability)
         {
             var held = ability.pawn?.equipment?.AllEquipmentListForReading;
             for (int i = 0; held != null && i < held.Count; i++)
@@ -816,7 +816,7 @@ namespace OldWounds
         private static class FlameSpray
         {
             [HarmonyPriority(Priority.Last)]
-            private static void Prefix(Verb_SpewFire __instance, out BlastSource.Creation __state)
+            private static void Prefix(Verb_SpewFire __instance, out BlastSource.Creation? __state)
             {
                 __state = null;
                 try
@@ -830,8 +830,8 @@ namespace OldWounds
                 catch (Exception e) { WoundCauses.ReportOnce("flame spray", e); }
             }
             [HarmonyPriority(Priority.First)]
-            private static void Postfix(BlastSource.Creation __state) => __state?.End();
-            private static void Finalizer(BlastSource.Creation __state) => __state?.End();
+            private static void Postfix(BlastSource.Creation? __state) => __state?.End();
+            private static void Finalizer(BlastSource.Creation? __state) => __state?.End();
         }
 
         [HarmonyPatch(typeof(Explosion), nameof(Explosion.StartExplosion))]

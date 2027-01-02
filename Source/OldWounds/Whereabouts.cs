@@ -26,7 +26,7 @@ namespace OldWounds
         private const string FrameworkId = "OskarPotocki.VanillaFactionsExpanded.Core";
         private const string OutpostType = "Outposts.Outpost";
 
-        private static readonly List<Func<Pawn, WorldObject>> finders = new List<Func<Pawn, WorldObject>>();
+        private static readonly List<Func<Pawn, WorldObject?>> finders = new List<Func<Pawn, WorldObject?>>();
 
         /// <summary>
         /// Adds a finder for the pawns a world object of the calling mod's holds on no map and in no caravan: given a
@@ -34,7 +34,7 @@ namespace OldWounds
         /// dealt to a pawn on no map and in no caravan, whether or not the game gives the pawn a tile, and must not change
         /// anything.
         /// </summary>
-        public static void Register(Func<Pawn, WorldObject> finder)
+        public static void Register(Func<Pawn, WorldObject?>? finder)
         {
             if (finder != null && !finders.Contains(finder))
             {
@@ -54,8 +54,8 @@ namespace OldWounds
             {
                 return;
             }
-            Func<Pawn, WorldObject> finder = OutpostFinder(AccessTools.TypeByName(OutpostType), out string missing);
-            if (finder == null)
+            Func<Pawn, WorldObject?>? finder = OutpostFinder(AccessTools.TypeByName(OutpostType), out string? missing);
+            if (missing != null)
             {
                 Optional.Missing(FrameworkId, missing, "a wound dealt at an outpost will have no place or date.");
                 return;
@@ -80,14 +80,14 @@ namespace OldWounds
         /// that isn't one, or has no such method: none, a static one, a generic one, or one that takes or gives anything
         /// else. A generic one or a static one beside it is passed over.
         /// </summary>
-        internal static Func<Pawn, WorldObject> OutpostFinder(Type outpost, out string missing)
+        internal static Func<Pawn, WorldObject?>? OutpostFinder(Type? outpost, out string? missing)
         {
             if (outpost == null || !typeof(MapParent).IsAssignableFrom(outpost))
             {
                 missing = "map parent class " + (outpost?.FullName ?? OutpostType);
                 return null;
             }
-            MethodInfo has = HasMethod(outpost);
+            MethodInfo? has = HasMethod(outpost);
             if (has == null)
             {
                 missing = "method bool " + outpost.FullName + ".Has(Pawn)";
@@ -99,7 +99,7 @@ namespace OldWounds
                 object[] args = { pawn };
                 foreach (MapParent parent in Find.WorldObjects.MapParents)
                 {
-                    if (outpost.IsInstanceOfType(parent) && (bool)has.Invoke(parent, args))
+                    if (outpost.IsInstanceOfType(parent) && has.Invoke(parent, args) is true)
                     {
                         return parent;
                     }
@@ -112,11 +112,11 @@ namespace OldWounds
         /// The class's own <c>bool Has(Pawn)</c>, an instance method and not generic, or else the nearest of its base
         /// classes'; null with none, or more than one in one class. Never throws: a lookup that does is taken for none.
         /// </summary>
-        private static MethodInfo HasMethod(Type outpost)
+        private static MethodInfo? HasMethod(Type outpost)
         {
             try
             {
-                for (Type type = outpost; type != null; type = type.BaseType)
+                for (Type? type = outpost; type != null; type = type.BaseType)
                 {
                     MethodInfo[] found = type.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
                         .Where(m => m.Name == "Has" && !m.ContainsGenericParameters && m.ReturnType == typeof(bool)
@@ -140,15 +140,15 @@ namespace OldWounds
         /// object that holds it, on that tile. Its tile, the tile's longitude, for the date there, and its name. A finder
         /// that gives anything else is passed over for the next. False with no finder, or none that knows.
         /// </summary>
-        internal static bool TryFind(Pawn pawn, PlanetTile on, out PlanetTile tile, out float longitude, out string label)
+        internal static bool TryFind(Pawn pawn, PlanetTile on, out PlanetTile tile, out float longitude, out string? label)
         {
             // By index, as a finder could register another.
             for (int i = 0; i < finders.Count; i++)
             {
-                Func<Pawn, WorldObject> finder = finders[i];
+                Func<Pawn, WorldObject?> finder = finders[i];
                 try
                 {
-                    WorldObject found = finder(pawn);
+                    WorldObject? found = finder(pawn);
                     if (found == null || found.Destroyed || !found.Spawned || !OnPlanet(found.Tile) || (on.Valid && found.Tile != on))
                     {
                         continue;

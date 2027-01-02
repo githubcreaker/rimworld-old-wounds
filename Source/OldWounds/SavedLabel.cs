@@ -11,19 +11,19 @@ namespace OldWounds
     /// </summary>
     internal sealed class SavedLabel
     {
-        private string label;
+        private string? label;
 
         // A pawn's kind, with what else its label depends on: the gender, which a translation can also ask of its name, and
         // for an animal or a mech its life stage. `gender`: null where it isn't known, as for a thing, which isn't the same
         // as a mech's, none. `animal`: saved only for a label with no kind, which says it otherwise.
-        private string kind;
+        private string? kind;
         private Gender? gender;
         private int stage = -1;
         private bool animal;
 
         // Any other thing, as a turret, a trap or a fire, and what it was made of.
-        private string thing;
-        private string stuff;
+        private string? thing;
+        private string? stuff;
 
         private SavedLabel()
         {
@@ -33,7 +33,7 @@ namespace OldWounds
         /// What this pawn or thing is, or null where the game has no label for it. A pawn with no label for its kind is
         /// its own label, unless it has a name, which says who it is, not what.
         /// </summary>
-        internal static SavedLabel Of(Thing source)
+        internal static SavedLabel? Of(Thing source)
         {
             if (!(source is Pawn pawn))
             {
@@ -46,11 +46,11 @@ namespace OldWounds
                     ? new SavedLabel { label = own, thing = source.def.defName, stuff = source.Stuff?.defName }
                     : new SavedLabel { label = own };
             }
-            string text = pawn.KindLabel;
+            string? text = pawn.KindLabel;
             if (text.NullOrEmpty())
             {
                 text = pawn.Name == null ? pawn.LabelNoCount : null;
-                return text.NullOrEmpty() ? null : Worded(text, pawn);
+                return string.IsNullOrEmpty(text) ? null : Worded(text, pawn);
             }
             int at = pawn.RaceProps.Humanlike ? -1 : pawn.ageTracker?.CurLifeStageIndex ?? -1;
             return Label(pawn.kindDef, pawn.gender, at) == text
@@ -62,14 +62,14 @@ namespace OldWounds
         private static SavedLabel Worded(string text, Pawn pawn) => new SavedLabel { label = text, gender = pawn.gender, animal = pawn.RaceProps.Animal };
 
         /// <summary>What a thing is by its def and what it is made of, with nothing of its state; null for no label.</summary>
-        internal static SavedLabel Of(ThingDef def, ThingDef stuff)
+        internal static SavedLabel? Of(ThingDef def, ThingDef? stuff)
         {
             string text = GenLabel.ThingLabel(def, stuff);
             return text.NullOrEmpty() ? null : new SavedLabel { label = text, thing = def.defName, stuff = stuff?.defName };
         }
 
         /// <summary>The preview needs its attacker's gender even if another mod removes the kind.</summary>
-        internal static SavedLabel Of(PawnKindDef kind, Gender? gender = null) =>
+        internal static SavedLabel Of(PawnKindDef? kind, Gender? gender = null) =>
             new SavedLabel { label = kind?.label, kind = kind?.defName, gender = gender };
 
         /// <summary>Whether the pawn was male, female or neither, or null where that isn't known, as for a thing.</summary>
@@ -79,20 +79,20 @@ namespace OldWounds
         internal bool Animal => animal || kind != null && DefDatabase<PawnKindDef>.GetNamedSilentFail(kind)?.race?.race?.Animal == true;
 
         /// <summary>The label in the game's language now, or the one saved where a def it needs is gone.</summary>
-        internal string Now
+        internal string? Now
         {
             get
             {
-                string now = null;
+                string? now = null;
                 if (kind != null)
                 {
-                    PawnKindDef def = DefDatabase<PawnKindDef>.GetNamedSilentFail(kind);
+                    PawnKindDef? def = DefDatabase<PawnKindDef>.GetNamedSilentFail(kind);
                     now = def != null ? Label(def, gender ?? Verse.Gender.None, stage) : null;
                 }
                 else if (thing != null)
                 {
-                    ThingDef def = DefDatabase<ThingDef>.GetNamedSilentFail(thing);
-                    ThingDef madeOf = stuff != null ? DefDatabase<ThingDef>.GetNamedSilentFail(stuff) : null;
+                    ThingDef? def = DefDatabase<ThingDef>.GetNamedSilentFail(thing);
+                    ThingDef? madeOf = stuff != null ? DefDatabase<ThingDef>.GetNamedSilentFail(stuff) : null;
                     now = def != null && (stuff == null || madeOf != null) ? GenLabel.ThingLabel(def, madeOf) : null;
                 }
                 return now.NullOrEmpty() ? label : now;
@@ -108,7 +108,7 @@ namespace OldWounds
             if (def.race?.race != null && !def.RaceProps.Humanlike && def.lifeStages != null && stage >= 0 && stage < def.lifeStages.Count)
             {
                 PawnKindLifeStage of = def.lifeStages[stage];
-                string own = (gender == Verse.Gender.Male ? of.labelMale : gender == Verse.Gender.Female ? of.labelFemale : null) ?? of.label;
+                string? own = (gender == Verse.Gender.Male ? of.labelMale : gender == Verse.Gender.Female ? of.labelFemale : null) ?? of.label;
                 if (own != null)
                 {
                     return own;
@@ -117,15 +117,15 @@ namespace OldWounds
             return GenLabel.BestKindLabel(def, gender);
         }
 
-        internal bool IsThing(ThingDef def) => thing != null && thing == def?.defName;
+        internal bool IsThing(ThingDef? def) => thing != null && thing == def?.defName;
 
         /// <summary>Whether two say the same, or neither says anything.</summary>
-        internal static bool Same(SavedLabel a, SavedLabel b) =>
+        internal static bool Same(SavedLabel? a, SavedLabel? b) =>
             a == null || b == null ? a == b
             : a.label == b.label && a.kind == b.kind && a.Gender == b.Gender && a.stage == b.stage && a.animal == b.animal && a.thing == b.thing && a.stuff == b.stuff;
 
         /// <summary>Reads or writes one in the current save node, each of its fields under this prefix; nothing for none.</summary>
-        internal static void Look(ref SavedLabel saved, string prefix)
+        internal static void Look(ref SavedLabel? saved, string prefix)
         {
             if (Scribe.mode == LoadSaveMode.Saving && saved == null)
             {
