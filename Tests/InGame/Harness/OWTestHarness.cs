@@ -826,7 +826,7 @@ namespace OWTest
             OtherConditionChecks(map, zed);
 
             // A second hit dealt inside Zed's, which names no one, and an injury the game doesn't count as bad.
-            SecondHitChecks(map, zed);
+            Pawn elephant = SecondHitChecks(map, zed, out Tale wounded);
             NotBadCheck(map, zed);
 
             // Healing and cures (section 6, test 2), and cold and heat from the game's own givers.
@@ -878,6 +878,9 @@ namespace OWTest
             PutOutFires(map);
             AttackerHealthCheck(enemy);
             NamingFamily();
+            // RimWorld can cull unused Wounded tales as later tests add more. Expect only what reaches the save.
+            File.WriteAllLines(ExpectFile + ".elephant", new[] { elephant.ThingID,
+                Find.TaleManager.AllTalesListForReading.Contains(wounded) ? wounded.GetUniqueLoadID() : "" });
             SaveColony(map);
         }
 
@@ -3934,7 +3937,7 @@ namespace OWTest
         /// game's cut with the worker above, the test's own; a wound saves no damage def, and its cause only the name.
         /// Each hit on a part of its own, so that none merges into another.
         /// </summary>
-        private void SecondHitChecks(Map map, Pawn zed)
+        private Pawn SecondHitChecks(Map map, Pawn zed, out Tale wounded)
         {
             Pawn yul = MakeColonist("Yul", map);
             DamageDef claws = (DamageDef)AccessTools.Method(typeof(object), "MemberwiseClone").Invoke(DamageDefOf.Cut, null);
@@ -3961,6 +3964,7 @@ namespace OWTest
 
                 // A wild animal's, named by what it is: the article is the language's, "an elephant".
                 Pawn elephant = PawnGenerator.GeneratePawn(new PawnGenerationRequest(PawnKindDef.Named("Elephant"), null, forceGenerateNewPawn: true));
+                float ignoreChance = TaleDefOf.Wounded.ignoreChance;
                 try
                 {
                     BodyPartRecord otherLeg = yul.RaceProps.body.AllParts.Last(p => p.def.defName == "Leg");
@@ -3968,6 +3972,7 @@ namespace OWTest
                     before = yul.health.hediffSet.hediffs.ToList();
                     DamageInfo wild = new DamageInfo(claws, 3f, 0f, -1f, elephant, yul.RaceProps.body.AllParts.Last(p => p.def.defName == "Arm"));
                     wild.SetIgnoreArmor(ignoreArmor: true);
+                    TaleDefOf.Wounded.ignoreChance = 0f;
                     yul.TakeDamage(wild);
                     second = yul.health.hediffSet.hediffs.FirstOrDefault(h => !before.Contains(h) && OldWounds.Capture.Eligible(h) && h.Part == otherLeg);
                     tip = second != null ? Tip(second, yul) : "";
@@ -3977,8 +3982,14 @@ namespace OWTest
                 }
                 finally
                 {
-                    Find.WorldPawns.PassToWorld(elephant, PawnDiscardDecideMode.Discard);
+                    TaleDefOf.Wounded.ignoreChance = ignoreChance;
+                    // Yul's Wounded tale refers to this attacker even though the elephant never spawned on the map.
+                    Find.WorldPawns.PassToWorld(elephant, PawnDiscardDecideMode.KeepForever);
                 }
+                wounded = Find.TaleManager.AllTalesListForReading.FirstOrDefault(t =>
+                    t.def == TaleDefOf.Wounded && t.DominantPawn == yul && t.Concerns(elephant));
+                Check(wounded != null && Find.WorldPawns.Contains(elephant) && Find.WorldPawns.ForcefullyKeptPawns.Contains(elephant),
+                    "the world keeps the wild elephant named in Yul's Wounded tale after the second hit", elephant.ThingID);
 
                 before = yul.health.hediffSet.hediffs.ToList();
                 SecondHitWorker.At = PartNamed(yul, "Neck");
@@ -3994,6 +4005,7 @@ namespace OWTest
                 List<Hediff> after = yul.health.hediffSet.hediffs.Where(h => !before.Contains(h) && OldWounds.Capture.Eligible(h)).ToList();
                 Check(after.Count == 1 && Cause(after[0])?.Evidence == Evidence.Unrecorded && ActionContexts.Depth == 0,
                     "after Zed's hit, a cut on Yul that names no one isn't Zed's, and no frame is left open", string.Join("; ", after.Select(Describe)));
+                return elephant;
             }
             finally
             {
@@ -7902,6 +7914,21 @@ namespace OWTest
 
         // ----- load: the colony main saved, with the mod
 
+        private void CheckElephantAfterLoad(Map map)
+        {
+            string path = ExpectFile + ".elephant";
+            string[] ids = File.Exists(path) ? File.ReadAllLines(path) : Array.Empty<string>();
+            if (!Check(ids.Length == 2, "main recorded the elephant and whether its tale reached the save")) return;
+            Pawn elephant = Find.WorldPawns.ForcefullyKeptPawns.FirstOrDefault(p => p.ThingID == ids[0]);
+            if (!Check(elephant != null && Find.WorldPawns.Contains(elephant),
+                "the world still keeps the same wild elephant after reload", ids[0])) return;
+            if (ids[1].Length == 0) return;
+            Pawn yul = TestPawn(map, "Yul");
+            Check(yul != null && Find.TaleManager.AllTalesListForReading.Any(t => t.GetUniqueLoadID() == ids[1]
+                    && t.def == TaleDefOf.Wounded && t.DominantPawn == yul && t.Concerns(elephant)),
+                "Yul's saved Wounded tale still refers to the same elephant after reload", ids[1] + " / " + ids[0]);
+        }
+
         private void LoadChecks()
         {
             Check(LoadedFromMenu.Done, "the colony was loaded from the main menu");
@@ -7917,6 +7944,7 @@ namespace OWTest
             Check(lost.Count == 0 && gained.Count == 0 && expected.Count > 0, "every test wound has the cause it was saved with (" + expected.Count + " wounds)",
                 "lost: " + string.Join(" / ", lost) + "; gained: " + string.Join(" / ", gained));
             CheckAttackerHealthAfterLoad();
+            CheckElephantAfterLoad(map);
             CheckNamingFamily();
             CheckSourceReload(map);
             CheckDeathRecords(map, true);
@@ -7965,6 +7993,7 @@ namespace OWTest
         private void GermanChecks()
         {
             Check(LoadedFromMenu.Done, "the colony was loaded from the main menu");
+            CheckElephantAfterLoad(Find.CurrentMap);
             GermanTextChecks();
             GermanWoundChecks();
         }
