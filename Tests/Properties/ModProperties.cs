@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using OldWounds;
@@ -129,6 +130,33 @@ internal static class ModProperties
             var order = complete(count < 0 ? null : loaded);
             if (!order.SequenceEqual(expected) || !complete(order).SequenceEqual(order))
                 throw new Exception($"Expected {string.Join(", ", expected)}, got {string.Join(", ", order)}");
+        });
+
+        const BindingFlags hidden = BindingFlags.Static | BindingFlags.NonPublic;
+        var hold = typeof(CauseText).GetMethod("Hold", hidden)
+            .CreateDelegate<Func<string, List<string>, string>>();
+        var putHeld = typeof(CauseText).GetMethod("PutHeld", hidden)
+            .CreateDelegate<Func<string, List<string>, NamedArgument[], string>>();
+        suite.Add("translation-markers", sample =>
+        {
+            int last = sample.Int("last", 10, 32);
+            var held = new List<string>();
+            var previous = CultureInfo.CurrentCulture;
+            try
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(sample.Pick("culture", "ar-SA", "de-DE", "fa-IR", "fr-FR"));
+                string options = string.Join("|", Enumerable.Repeat("{WHO}", last)) + "|{WHERE}";
+                string[] marks = hold(options, held).Split('|');
+                if (marks.Length != last + 1 || marks[0] != "\uFDD00\uFDD1" || marks[10] != "\uFDD010\uFDD1")
+                    throw new Exception("Held tokens need stable decimal indices");
+
+                CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+                string chosen = $"{marks[last]} / {marks[0]} / {marks[last]}";
+                var args = new[] { new NamedArgument("Rae", "WHO"), new NamedArgument("Bay", "WHERE") };
+                if (putHeld(chosen, held, args) != "Bay / Rae / Bay")
+                    throw new Exception("The selected tokens were not restored in the order the translation chose");
+            }
+            finally { CultureInfo.CurrentCulture = previous; }
         });
 
         suite.Add("wound-labels", sample =>

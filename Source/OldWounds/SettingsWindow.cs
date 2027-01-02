@@ -218,13 +218,13 @@ namespace OldWounds
             if (part == TimeLinePart.Time)
             {
                 float left = LabelX + labels + Gap;
-                float width = ButtonWidth(260f, row.width - left, Array.ConvertAll((TimeStyle[])Enum.GetValues(typeof(TimeStyle)), StyleLabel));
+                float width = ButtonWidth(260f, row.width - left, Array.ConvertAll(Enum.GetValues<TimeStyle>(), StyleLabel));
                 Rect style = new Rect(row.x + left, row.y + (row.height - ButtonHeight) / 2f, width, ButtonHeight);
                 LastControls["style"] = style;
                 if (Button(style, StyleLabel(settings.timeStyle), settings.showTime))
                 {
                     List<FloatMenuOption> options = new List<FloatMenuOption>();
-                    foreach (TimeStyle choice in Enum.GetValues(typeof(TimeStyle)))
+                    foreach (TimeStyle choice in Enum.GetValues<TimeStyle>())
                     {
                         options.Add(new FloatMenuOption(StyleLabel(choice), () => settings.timeStyle = choice));
                     }
@@ -237,13 +237,13 @@ namespace OldWounds
         {
             Label(new Rect(row.x + LabelX, row.y, labels, row.height), PrecisionRowLabel, settings.ShowsSince);
             float left = LabelX + labels + Gap;
-            float width = ButtonWidth(360f, row.width - left, Array.ConvertAll((SincePrecision[])Enum.GetValues(typeof(SincePrecision)), PrecisionLabel));
+            float width = ButtonWidth(360f, row.width - left, Array.ConvertAll(Enum.GetValues<SincePrecision>(), PrecisionLabel));
             Rect button = new Rect(row.x + left, row.y + (row.height - ButtonHeight) / 2f, width, ButtonHeight);
             LastControls["precision"] = button;
             if (Button(button, PrecisionLabel(settings.precision), settings.ShowsSince))
             {
                 List<FloatMenuOption> options = new List<FloatMenuOption>();
-                foreach (SincePrecision choice in Enum.GetValues(typeof(SincePrecision)))
+                foreach (SincePrecision choice in Enum.GetValues<SincePrecision>())
                 {
                     options.Add(new FloatMenuOption(PrecisionLabel(choice), () => settings.precision = choice));
                 }

@@ -317,7 +317,7 @@ namespace OldWounds
             {
                 return args[i].arg?.ToString() ?? "";
             }
-            if (token.StartsWith("{", System.StringComparison.Ordinal))
+            if (token.StartsWith('{'))
             {
                 // The game's way to write a brace: "{{" for one, up to the first that closes.
                 return token;
@@ -416,7 +416,7 @@ namespace OldWounds
             resolve(template, open, result, labels, objects, true);
             string made = result.ToString();
             // A pawn's name comes with the game's own tag for one.
-            if (made.IndexOf("(*", System.StringComparison.Ordinal) >= 0)
+            if (made.Contains("(*", System.StringComparison.Ordinal))
             {
                 made = Sentence(made);
             }
@@ -491,6 +491,9 @@ namespace OldWounds
         private const char HeldStart = '\uFDD0';
         private const char HeldEnd = '\uFDD1';
 
+        private static string HeldMark(int index) =>
+            string.Create(CultureInfo.InvariantCulture, $"{HeldStart}{index}{HeldEnd}");
+
         /// <summary>A token's options with the tokens in them held back, for the game to choose among the options as the translation wrote them.</summary>
         private static string Hold(string options, List<string> held)
         {
@@ -498,7 +501,7 @@ namespace OldWounds
             int from = 0;
             while (NextToken(options, from, out int open, out int close))
             {
-                text.Append(options, from, open - from).Append(HeldStart).Append(held.Count).Append(HeldEnd);
+                text.Append(options, from, open - from).Append(HeldMark(held.Count));
                 held.Add(options.Substring(open, close - open + 1));
                 from = close + 1;
             }
@@ -510,7 +513,7 @@ namespace OldWounds
         {
             for (int i = 0; i < held.Count; i++)
             {
-                string mark = HeldStart + i.ToString() + HeldEnd;
+                string mark = HeldMark(i);
                 if (chosen.Contains(mark))
                 {
                     chosen = chosen.Replace(mark, PutIn(held[i], args));
