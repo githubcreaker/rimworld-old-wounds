@@ -202,6 +202,15 @@ class Settings(unittest.TestCase):
             self.assertIsNotNone(project.find("Import[@Project='$(TestBuildTargets)']"))
             self.assertEqual(project.findtext(".//HarnessSources"), sources)
 
+    def test_mod_build_uses_harmony_and_keeps_symbols_outside_release(self):
+        project = ET.parse(ROOT / CONFIG["build"]["project"])
+        self.assertEqual(project.findtext(".//RimWorldUseHarmony"), "true")
+        self.assertEqual(project.findtext(".//RimWorldKeepDebugSymbols"), "true")
+        self.assertEqual(
+            [item.get("Include") for item in project.iter("InternalsVisibleTo")],
+            ["OWTestHarness"],
+        )
+
     def test_only_the_full_harness_references_the_mod_and_harmony(self):
         plain = ET.parse(GAME / "Plain/OWTestPlain.csproj")
         self.assertFalse(plain.findall(".//ProjectReference"))

@@ -6,107 +6,23 @@
   -->
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>OldWounds</AssemblyName>
     <RootNamespace>OldWounds</RootNamespace>
     <Version>1.1.0</Version>
-    <LangVersion>latest</LangVersion>
-    <!-- Publish the nullable contracts. The shared analysis build also checks them. -->
-    <Nullable>annotations</Nullable>
-    <ImplicitUsings>disable</ImplicitUsings>
-    <Deterministic>true</Deterministic>
-    <!-- Without this the version string ends in the current git commit, so each commit would change the committed DLL. -->
-    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
-
-    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
-    <GenerateDependencyFile>false</GenerateDependencyFile>
-    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <RimWorldUseHarmony>true</RimWorldUseHarmony>
+    <RimWorldKeepDebugSymbols>true</RimWorldKeepDebugSymbols>
   </PropertyGroup>
+  <Import Project="../../Tests/ModBuild.targets" />
 
-  <!--
-    Only a Release build writes the mod's DLL, which is committed; RimWorld loads every DLL in Assemblies/, so only the
-    mod's own goes there. Any other build, such as a plain `dotnet build` or Rider's Build (Debug by default), goes to
-    bin/Debug/ here and leaves the mod's DLL alone.
-  -->
+  <!-- Debug builds stay under bin/ so an IDE build leaves the packaged DLL alone. -->
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <OutputPath>../../Old Wounds/1.7/Assemblies/</OutputPath>
-    <!-- No symbols beside the committed DLL; a Debug build keeps them, in bin/Debug/, for a debugger. -->
-    <DebugType>none</DebugType>
-    <DebugSymbols>false</DebugSymbols>
   </PropertyGroup>
 
   <!-- The in-game test harness (Tests/InGame) reads the causes the mod keeps, which other code can't. -->
   <ItemGroup>
     <InternalsVisibleTo Include="OWTestHarness" />
   </ItemGroup>
-
-  <!--
-    RimWorld's install folder, where Steam puts it by default; the game's DLLs and Mods folder are found from it.
-    On macOS, 1.7.5031 and later keep the game's Data and Mods folders inside RimWorld.app, as 1.6 did; earlier 1.7
-    builds kept them beside it.
-    Another Steam library (D:\SteamLibrary, say): dotnet build -p:RimWorldInstallDir="/path/to/RimWorld"
-    Only the macOS default is tested. On Linux it is the first of Steam's two usual folders if that exists, else the
-    second.
-  -->
-  <PropertyGroup Condition="'$(RimWorldInstallDir)' == ''">
-    <RimWorldInstallDir Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(HOME)/Library/Application Support/Steam/steamapps/common/RimWorld/</RimWorldInstallDir>
-    <RimWorldInstallDir Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(MSBuildProgramFiles32)\Steam\steamapps\common\RimWorld\</RimWorldInstallDir>
-    <RimWorldInstallDir Condition="$([MSBuild]::IsOSPlatform('Linux')) And Exists('$(HOME)/.local/share/Steam/steamapps/common/RimWorld')">$(HOME)/.local/share/Steam/steamapps/common/RimWorld/</RimWorldInstallDir>
-    <RimWorldInstallDir Condition="$([MSBuild]::IsOSPlatform('Linux')) And '$(RimWorldInstallDir)' == ''">$(HOME)/.steam/steam/steamapps/common/RimWorld/</RimWorldInstallDir>
-  </PropertyGroup>
-  <PropertyGroup>
-    <_RimWorldInstall Condition="'$(RimWorldInstallDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(RimWorldInstallDir)'))</_RimWorldInstall>
-  </PropertyGroup>
-
-  <!--
-    The folder holding RimWorld 1.7's Assembly-CSharp.dll and UnityStubs.dll. 1.7 keeps them beside the game's
-    executable, not in a *_Data/Managed folder as before: in RimWorld.app/Contents/MacOS on macOS, and in the install
-    folder itself on Windows, as 1.7 mod templates reference them. Linux is assumed to match Windows.
-    Override with: dotnet build -p:RimWorldManagedDir="/path/to/folder"
-  -->
-  <PropertyGroup Condition="'$(RimWorldManagedDir)' == '' And '$(_RimWorldInstall)' != ''">
-    <RimWorldManagedDir Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(_RimWorldInstall)RimWorld.app/Contents/MacOS/</RimWorldManagedDir>
-    <RimWorldManagedDir Condition="!$([MSBuild]::IsOSPlatform('OSX'))">$(_RimWorldInstall)</RimWorldManagedDir>
-  </PropertyGroup>
-  <PropertyGroup>
-    <_RimWorldDir Condition="'$(RimWorldManagedDir)' != ''">$([MSBuild]::EnsureTrailingSlash('$(RimWorldManagedDir)'))</_RimWorldDir>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <Reference Include="Assembly-CSharp">
-      <HintPath>$(_RimWorldDir)Assembly-CSharp.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="UnityStubs">
-      <HintPath>$(_RimWorldDir)UnityStubs.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-
-  <!--
-    Harmony's 0Harmony.dll, from the Harmony mod's Workshop copy. The mod needs Harmony (About.xml lists it as a
-    dependency) and doesn't ship it: the Harmony mod provides it. Steam keeps a game's Workshop content in the library
-    the game is installed in, so it is found from the install folder (see RimWorldInstallDir), on every system. A
-    relative install folder is from this folder, as for the game's DLLs.
-    Override with: dotnet build -p:HarmonyAssembly="/path/to/0Harmony.dll"
-  -->
-  <PropertyGroup Condition="'$(HarmonyAssembly)' == '' And '$(_RimWorldInstall)' != ''">
-    <HarmonyAssembly>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(_RimWorldInstall)../../workshop/content/294100/2009463077/1.7/Assemblies/0Harmony.dll'))</HarmonyAssembly>
-  </PropertyGroup>
-  <ItemGroup>
-    <Reference Include="0Harmony">
-      <HintPath>$(HarmonyAssembly)</HintPath>
-      <Private>false</Private>
-    </Reference>
-  </ItemGroup>
-
-  <Target Name="CheckHarmonyAssembly" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(HarmonyAssembly)')">
-    <Error Text="Harmony's 0Harmony.dll was not found at '$(HarmonyAssembly)'. Subscribe to Harmony on the Steam Workshop, or pass its path: dotnet build -p:HarmonyAssembly=&quot;/path/to/0Harmony.dll&quot;" />
-  </Target>
-
-  <Target Name="CheckRimWorldManagedDir" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(_RimWorldDir)Assembly-CSharp.dll')">
-    <Error Text="RimWorld 1.7's Assembly-CSharp.dll was not found in '$(_RimWorldDir)'. Pass the game's install folder (dotnet build -p:RimWorldInstallDir=&quot;/path/to/RimWorld&quot;) or the folder that holds the DLL, with UnityStubs.dll (dotnet build -p:RimWorldManagedDir=&quot;/path/to/folder&quot;)" />
-  </Target>
 
   <!-- A Release build can deploy offline. The shared pin supplies the target and its safety checks. -->
   <PropertyGroup Condition="'$(DeployToRimWorld)' == 'true'">
